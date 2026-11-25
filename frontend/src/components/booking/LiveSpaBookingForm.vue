@@ -1,108 +1,683 @@
 <template>
-  <form class="space-y-5" :aria-busy="busy" @submit.prevent="submit">
-    <p class="muted">Đặt dịch vụ Spa. Hotel và Combo sẽ được hỗ trợ sau.</p>
-    <div v-if="error" ref="errorSummary" class="panel text-red-800" role="alert" tabindex="-1">
-      {{ error }}<ul v-if="errors.length"><li v-for="(item, i) in errors" :key="i">{{ item.message ?? item }}</li></ul>
+  <form
+    class="grid items-start gap-5"
+    :class="internalMode ? 'grid-cols-1' : 'lg:grid-cols-[1fr_340px]'"
+    :aria-busy="busy"
+    @submit.prevent="submit"
+  >
+    <div class="space-y-5 min-w-0">
+      <p class="muted text-sm">
+        {{ internalMode ? "Tạo lịch hẹn trực tiếp tại quầy (Spa, Combo, Hotel)." : "Chọn dịch vụ Spa/Combo, phòng lưu trú Hotel và khung giờ còn trống." }}
+      </p>
+      <div v-if="error" ref="errorSummary" class="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800" role="alert" tabindex="-1">
+        {{ error }}<ul v-if="errors.length" class="mt-1 list-disc pl-5"><li v-for="(item, i) in errors" :key="i">{{ item.message ?? item }}</li></ul>
+      </div>
+
+      <!-- Step 0: Counter Customer Lookup (internalMode only) -->
+      <CounterCustomerStep
+        v-if="internalMode"
+        v-model="contact"
+        :selected-pet-ids="selectedPetIds"
+        :disabled="busy || uncertain"
+        :can-lookup="canLookup"
+        @toggle-pet="toggleSuggestedPet"
+        @add-new-pet="pets.push(newPet())"
+        @customer-changed="removeSuggestedPets"
+      />
+
+      <!-- Step 1: Pets & Catalog Selection -->
+      <fieldset v-for="(pet, i) in pets" :key="pet.key" class="panel space-y-4" :disabled="busy || uncertain">
+        <div class="flex items-center justify-between gap-2">
+          <legend class="text-sm font-semibold">
+            1. Thú cưng {{ i + 1 }}
+            <span v-if="pet.maThuCung" class="ml-1.5 text-xs font-normal text-stone-600">
+              {{ pet.tenThuCung }} · {{ pet.loaiPet === "MEO" ? "Mèo" : "Chó" }} · Hồ sơ đã lưu
+            </span>
+          </legend>
+          <button v-if="pets.length > 1" type="button" class="btn !py-1 text-xs" @click="pets.splice(i, 1)">Xóa thú cưng {{ i + 1 }}</button>
+        </div>
+
+        <div class="grid gap-3 sm:grid-cols-3">
+          <template v-if="!pet.maThuCung">
+            <label class="label">Tên thú cưng *<input v-model="pet.tenThuCung" data-testid="pet-name" class="field min-h-[44px]" required maxlength="100" /></label>
+            <label class="label">Loài *<select v-model="pet.loaiPet" class="field min-h-[44px]"><option value="CHO">Chó</option><option value="MEO">Mèo</option></select></label>
+          </template>
+          <div v-else class="sm:col-span-2 flex items-center rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-medium text-zinc-900">
+            {{ pet.tenThuCung }} · {{ pet.loaiPet === "MEO" ? "Mèo" : "Chó" }} · Hồ sơ đã lưu
+          </div>
+          <label class="label">
+            Cân nặng khai báo (kg) *
+            <input
+              v-model.number="pet.canNangKhaiBao"
+              data-testid="weight"
+              class="field min-h-[44px] tabular-nums"
+              type="number"
+              min="0.1"
+              max="150"
+              step="0.1"
+              required
+              :placeholder="pet.lastWeight != null ? `Lần trước: ${pet.lastWeight} kg` : ''"
+              :aria-invalid="submitted && !(pet.canNangKhaiBao > 0) ? 'true' : undefined"
+            />
+          </label>
+        </div>
+
+        <!-- Visual Combo Cards -->
+        <div v-if="combos.length" class="space-y-2">
+          <p class="text-xs font-semibold text-stone-600">Combo tiết kiệm (chọn Combo tự loại trừ dịch vụ lẻ trùng bên trong)</p>
+          <div class="grid gap-2 sm:grid-cols-2">
+            <button
+              v-for="combo in combos"
+              :key="combo.id"
+              type="button"
+              class="min-h-[44px] rounded-lg border p-3 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-teal-600"
+              :aria-pressed="Number(pet.comboId) === combo.id ? 'true' : 'false'"
+              :class="Number(pet.comboId) === combo.id ? 'border-orange-700 bg-orange-50' : 'border-stone-200 bg-white hover:border-orange-400'"
+              :data-testid="`combo-card-${combo.id}`"
+              @click="toggleComboCard(pet, combo.id)"
+            >
+              <div class="flex items-baseline justify-between gap-2">
+                <strong class="text-zinc-900">{{ combo.tenCombo }}</strong>
+                <span class="font-semibold text-orange-700 tabular-nums">{{ formatOptionPrice(combo, pet.canNangKhaiBao) }}</span>
+              </div>
+              <p v-if="combo.thanhPhan?.length" class="mt-1 text-[11px] text-stone-500">
+                Gồm: {{ combo.thanhPhan.map(p => p.tenDichVu).join(' + ') }}
+              </p>
+            </button>
+          </div>
+        </div>
+
+        <!-- Visual Service Cards (multi-select) -->
+        <div v-if="services.length" class="space-y-2">
+          <p class="text-xs font-semibold text-stone-600">Dịch vụ Spa lẻ (chọn được nhiều dịch vụ)</p>
+          <div class="grid gap-2 sm:grid-cols-2">
+            <button
+              v-for="service in services"
+              :key="service.id"
+              type="button"
+              class="min-h-[44px] rounded-lg border p-3 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-teal-600"
+              :aria-pressed="pet.serviceIds.includes(service.id) ? 'true' : 'false'"
+              :disabled="isCoveredByCombo(pet, service.id)"
+              :class="isCoveredByCombo(pet, service.id)
+                ? 'cursor-not-allowed border-stone-200 bg-stone-100 text-stone-400'
+                : pet.serviceIds.includes(service.id)
+                  ? 'border-orange-700 bg-orange-50'
+                  : 'border-stone-200 bg-white hover:border-orange-400'"
+              :data-testid="`service-card-${service.id}`"
+              @click="toggleServiceCard(pet, service.id)"
+            >
+              <div class="flex items-baseline justify-between gap-2">
+                <strong class="text-zinc-900">{{ service.tenDichVu }}</strong>
+                <span class="font-semibold text-orange-700 tabular-nums">{{ formatOptionPrice(service, pet.canNangKhaiBao) }}</span>
+              </div>
+              <div class="mt-1 flex items-center justify-between text-[11px]">
+                <span v-if="service.thoiLuongPhut" class="tabular-nums text-stone-500">{{ service.thoiLuongPhut }} phút</span>
+                <span v-if="isCoveredByCombo(pet, service.id)" class="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-900" data-testid="covered-by-combo-tag">
+                  Đã có trong Combo
+                </span>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Visual Room Cards -->
+        <div v-if="rooms.length" class="space-y-2">
+          <p class="text-xs font-semibold text-stone-600">Lưu trú Hotel (tùy chọn)</p>
+          <div class="grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              data-testid="room-card-none"
+              class="min-h-[44px] rounded-lg border p-3 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-teal-600"
+              :aria-pressed="!toPositiveNumber(pet.roomId) ? 'true' : 'false'"
+              :class="!toPositiveNumber(pet.roomId) ? 'border-orange-700 bg-orange-50' : 'border-stone-200 bg-white hover:border-orange-400'"
+              @click="pet.roomId = ''"
+            >
+              <div class="flex items-baseline justify-between gap-2">
+                <strong class="text-zinc-900">Không lưu trú</strong>
+                <span class="font-semibold text-stone-600 tabular-nums">0 ₫</span>
+              </div>
+            </button>
+            <button
+              v-for="room in rooms"
+              :key="room.id"
+              type="button"
+              :data-testid="`room-card-${room.id}`"
+              class="min-h-[44px] rounded-lg border p-3 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-teal-600"
+              :aria-pressed="Number(pet.roomId) === room.id ? 'true' : 'false'"
+              :class="Number(pet.roomId) === room.id ? 'border-orange-700 bg-orange-50' : 'border-stone-200 bg-white hover:border-orange-400'"
+              @click="pet.roomId = Number(pet.roomId) === room.id ? '' : room.id"
+            >
+              <div class="flex items-baseline justify-between gap-2">
+                <strong class="text-zinc-900">{{ room.tenPhong }}</strong>
+                <span class="font-semibold text-orange-700 tabular-nums">{{ formatVnd(room.giaTheoNgay) }}/đêm</span>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <p class="muted text-xs tabular-nums">
+          Ước tính cho thú cưng này: <strong>{{ estimate(pet) }}</strong>
+          <span v-if="petDurationMinutes(pet) > 0"> · Thời lượng Spa: {{ petDurationMinutes(pet) }} phút</span>
+          · Giá chính thức chốt khi tiếp nhận.
+        </p>
+
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="label">Ghi chú dị ứng<input v-model="pet.ghiChuDiUng" class="field" maxlength="1000" /></label>
+          <label class="label">Ảnh giấy tiêm chủng (nếu có)<input type="file" accept="image/jpeg,image/png,image/webp" @change="setFile(pet, $event)" /></label>
+        </div>
+      </fieldset>
+
+      <button type="button" class="btn" :disabled="busy || uncertain" @click="pets.push(newPet())">+ Thêm thú cưng</button>
+
+      <!-- Step 2: Date, Shift & Availability -->
+      <fieldset class="panel space-y-4" :disabled="busy || uncertain">
+        <legend class="text-sm font-semibold">Ngày &amp; ca mang thú cưng đến</legend>
+
+        <BookingSlotPicker
+          v-model="slot"
+          :rows="rows"
+          :today="today"
+          :last-day="lastDay"
+          :disabled="busy || uncertain"
+          @add-day="handleAddSlotDay"
+          @retry="retry"
+        />
+
+        <HotelCheckoutPicker
+          v-if="hasHotel && slot"
+          v-model="checkoutDate"
+          :rows="rows"
+          :intake-date="slot.ngay"
+          :last-day="lastDay"
+          :disabled="busy || uncertain"
+          @add-day="handleAddCheckoutDay"
+        />
+
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-xs" role="status" aria-live="polite">
+          <span>
+            <template v-if="availabilityState === 'checking'">Đang kiểm tra sức chứa ca &amp; phòng trống…</template>
+            <template v-else-if="availabilityState === 'ok'">Đủ chỗ cho lịch đã chọn. Chỗ được xác nhận khi lưu thành công.</template>
+            <template v-else-if="availabilityState === 'blocked'">Chưa đủ chỗ cho lịch đã chọn. Vui lòng điều chỉnh ca hoặc phòng.</template>
+            <template v-else-if="availabilityState === 'error'">Không kiểm tra được sức chứa. Bấm Cập nhật lại để thử.</template>
+            <template v-else>Chọn thú cưng, dịch vụ và ca để tự động kiểm tra sức chứa.</template>
+          </span>
+          <button
+            type="button"
+            data-testid="availability"
+            class="btn min-h-[44px] text-xs focus-visible:outline-2 focus-visible:outline-teal-600"
+            :disabled="availabilityState === 'checking' || !canCheck"
+            @click="check"
+          >
+            {{ availabilityState === "checking" ? "Đang kiểm tra…" : "Cập nhật lại" }}
+          </button>
+        </div>
+
+        <!-- Detailed Capacity Feedback Card from E03 -->
+        <div v-if="availabilityInfo" data-testid="capacity-summary" class="rounded-lg border border-stone-200 bg-stone-50 p-3 text-xs space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <strong>Tình trạng sức chứa ca đã chọn</strong>
+            <span class="tabular-nums text-stone-700">
+              Còn <strong>{{ availabilityInfo.slotConLai ?? "—" }}</strong> suất Spa · <strong>{{ availabilityInfo.phutConLai ?? "—" }}</strong> phút
+              <span v-if="totalSpaMinutes > 0"> (đơn cần {{ totalSpaMinutes }} phút)</span>
+            </span>
+          </div>
+          <p v-if="minutesInsufficient" class="font-medium text-red-700 tabular-nums">
+            Thiếu thời gian chăm sóc (cần {{ totalSpaMinutes }} phút, ca chỉ còn {{ availabilityInfo.phutConLai }} phút). Vui lòng chọn ca khác.
+          </p>
+          <div v-if="availabilityInfo.phong?.length" class="flex flex-wrap gap-1.5 pt-1">
+            <span
+              v-for="(rm, idx) in availabilityInfo.phong"
+              :key="idx"
+              class="rounded border px-2 py-0.5 tabular-nums"
+              :class="rm.suatConLai <= 0 ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900'"
+            >
+              {{ roomName(rm.maLoaiPhong) }} · Đêm {{ shortDate(rm.ngay) }}: {{ rm.suatConLai <= 0 ? "Hết phòng" : `còn ${rm.suatConLai}` }}
+            </span>
+          </div>
+        </div>
+      </fieldset>
+
+      <!-- Step 3: Contact (public mode only; internalMode uses Step 0) -->
+      <fieldset v-if="!internalMode" class="panel grid gap-4 sm:grid-cols-3" :disabled="busy || uncertain">
+        <legend class="text-sm font-semibold">3. Thông tin liên hệ</legend>
+        <label class="label">
+          Họ và tên *
+          <input v-model="contact.hoTen" data-testid="name" class="field min-h-[44px]" required maxlength="100" autocomplete="name" />
+        </label>
+        <label class="label">
+          Số điện thoại *
+          <input
+            v-model="contact.soDienThoai"
+            data-testid="phone"
+            class="field min-h-[44px] tabular-nums"
+            type="tel"
+            inputmode="numeric"
+            required
+            autocomplete="tel"
+            pattern="[0-9]{10}"
+            :aria-invalid="phoneError ? 'true' : undefined"
+            :aria-describedby="phoneError ? 'public-phone-error' : undefined"
+            @blur="contactTouched.phone = true"
+          />
+          <span v-if="phoneError" id="public-phone-error" class="mt-1 text-xs text-red-700">{{ phoneError }}</span>
+        </label>
+        <label class="label">
+          Email *
+          <input
+            v-model="contact.email"
+            data-testid="email"
+            class="field min-h-[44px]"
+            type="email"
+            required
+            autocomplete="email"
+            :aria-invalid="emailError ? 'true' : undefined"
+            :aria-describedby="emailError ? 'public-email-error' : undefined"
+            @blur="contactTouched.email = true"
+          />
+          <span v-if="emailError" id="public-email-error" class="mt-1 text-xs text-red-700">{{ emailError }}</span>
+        </label>
+      </fieldset>
     </div>
-    <fieldset class="panel grid gap-4 sm:grid-cols-2" :disabled="busy || uncertain">
-      <legend>Thông tin liên hệ</legend>
-      <label class="label">Họ và tên *<input v-model="contact.hoTen" data-testid="name" class="field" required maxlength="100" autocomplete="name" /></label>
-      <label class="label">Số điện thoại *<input v-model="contact.soDienThoai" data-testid="phone" class="field" type="tel" required autocomplete="tel" pattern="[0-9]{10}" /></label>
-      <label class="label">Email *<input v-model="contact.email" data-testid="email" class="field" type="email" required autocomplete="email" /></label>
-    </fieldset>
-    <fieldset v-for="(pet, i) in pets" :key="pet.key" class="panel grid gap-4 sm:grid-cols-2" :disabled="busy || uncertain">
-      <legend>Thú cưng {{ i + 1 }}</legend>
-      <label class="label">Tên bé *<input v-model="pet.tenThuCung" data-testid="pet-name" class="field" required maxlength="100" /></label>
-      <label class="label">Loài *<select v-model="pet.loaiPet" class="field"><option value="CHO">Chó</option><option value="MEO">Mèo</option></select></label>
-      <label class="label">Cân nặng khai báo (kg) *<input v-model.number="pet.canNangKhaiBao" data-testid="weight" class="field" type="number" min="0.1" max="150" step="0.1" required /></label>
-      <label class="label">Dịch vụ *<select v-model.number="pet.serviceId" data-testid="service" class="field" required><option value="">Chọn dịch vụ</option><option v-for="service in services" :key="service.id" :value="service.id">{{ service.tenDichVu }}</option></select></label>
-      <p class="muted">Ước tính: {{ estimate(pet) }}. Giá được chốt khi tiếp nhận.</p>
-      <label class="label">Ghi chú dị ứng<input v-model="pet.ghiChuDiUng" class="field" maxlength="1000" /></label>
-      <label class="label">Ảnh giấy tiêm chủng (nếu có)<input type="file" accept="image/jpeg,image/png,image/webp" @change="setFile(pet, $event)" /></label>
-      <button v-if="pets.length > 1" type="button" class="btn" @click="pets.splice(i, 1)">Xóa bé {{ i + 1 }}</button>
-    </fieldset>
-    <button type="button" class="btn" :disabled="busy || uncertain" @click="pets.push(newPet())">Thêm thú cưng</button>
-    <fieldset class="panel grid gap-4 sm:grid-cols-2" :disabled="busy || uncertain">
-      <legend>Ngày và ca tiếp nhận</legend>
-      <label class="label">Ngày nhận *<input v-model="date" data-testid="date" class="field" type="date" :min="today" :max="lastDay" required /></label>
-      <label class="label">Ca *<select v-model.number="selectedMaCa" data-testid="shift" class="field" required :disabled="loadingOptions"><option value="">Chọn ca</option><option v-for="shift in shifts" :key="shift.maCa" :value="shift.maCa" :disabled="!bookable(shift)">{{ shift.tenCa }} · {{ shift.gioBatDau }}–{{ shift.gioKetThuc }}</option></select></label>
-      <p v-if="loadingOptions" role="status">Đang tải ca…</p>
-      <button type="button" data-testid="availability" class="btn" :disabled="checking || loadingOptions" @click="check">{{ checking ? 'Đang kiểm tra…' : 'Kiểm tra chỗ' }}</button>
-      <p role="status">{{ availability ? 'Có thể gửi yêu cầu đặt lịch. Chỗ được xác nhận khi lưu thành công.' : 'Kiểm tra chỗ sau khi chọn dịch vụ và ca.' }}</p>
-    </fieldset>
-    <p v-if="uncertain" role="status">Chưa xác định kết quả lưu. Thử lại cùng yêu cầu hoặc tra cứu trước khi đặt yêu cầu khác.</p>
-    <button class="btn-primary" type="submit" :disabled="busy || checking">{{ busy ? 'Đang gửi…' : uncertain ? 'Thử lại yêu cầu' : 'Gửi yêu cầu đặt lịch' }}</button>
+
+    <!-- Summary Aside -->
+    <aside class="panel space-y-3 text-sm" :class="{ 'sticky top-20': !internalMode }">
+      <h3 class="text-sm font-semibold">Tóm tắt đặt lịch</h3>
+      <div class="space-y-1.5 text-xs text-stone-600 tabular-nums">
+        <div class="flex justify-between"><span>Ngày tiếp nhận</span><strong class="text-zinc-900">{{ slot ? dateLabel(slot.ngay) : "Chưa chọn" }}</strong></div>
+        <div v-if="hasHotel" class="flex justify-between"><span>Ngày trả Hotel</span><strong class="text-zinc-900">{{ checkoutDate ? dateLabel(checkoutDate) : "Chưa chọn" }}</strong></div>
+        <div v-if="selectedShift" class="flex justify-between"><span>Ca tiếp nhận</span><strong class="text-zinc-900">{{ selectedShift.tenCa }}</strong></div>
+        <div v-if="totalSpaMinutes > 0" class="flex justify-between"><span>Tổng thời lượng Spa</span><strong class="text-zinc-900">{{ totalSpaMinutes }} phút</strong></div>
+      </div>
+      <div class="border-t border-stone-200 pt-2.5 flex justify-between font-semibold tabular-nums">
+        <span>Tạm tính</span>
+        <span class="text-orange-700">{{ totalEstimated > 0 ? formatVnd(totalEstimated) : "Chưa có giá" }}</span>
+      </div>
+      <p v-if="hasHotel && estimatedDeposit > 0" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 tabular-nums" data-testid="deposit-estimate">
+        Đơn có lưu trú Hotel yêu cầu đặt cọc tạm tính 30%: <strong>{{ formatVnd(estimatedDeposit) }}</strong>.
+      </p>
+      <p v-if="uncertain" role="status" class="text-xs text-amber-800">Chưa xác định kết quả lưu. Thử lại cùng yêu cầu hoặc tra cứu trước khi đặt yêu cầu khác.</p>
+      <button
+        class="btn-primary min-h-[44px] w-full justify-center focus-visible:outline-2 focus-visible:outline-teal-600"
+        type="submit"
+        :disabled="submitDisabled"
+      >
+        {{ busy ? "Đang gửi…" : uncertain ? "Thử lại yêu cầu" : internalMode ? "Tạo đơn tại quầy" : "Gửi yêu cầu đặt lịch" }}
+      </button>
+    </aside>
   </form>
 </template>
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { catalogService } from "@/services/api/catalogService";
 import { callOperation } from "@/services/api/operationClient";
-import { createCustomerBooking } from "@/services/api/bookingService";
+import { bookingService, createCustomerBooking } from "@/services/api/bookingService";
+import { firstOpenCheckout, isBookable, useBookingSlots } from "@/composables/useBookingSlots";
+import { addDays, dateLabel } from "@/utils/dates";
 import { estimatePet } from "@/utils/pricing";
 import { validateImage } from "@/utils/bookingRules";
+import BookingSlotPicker from "./BookingSlotPicker.vue";
+import HotelCheckoutPicker from "./HotelCheckoutPicker.vue";
+import CounterCustomerStep from "./CounterCustomerStep.vue";
 
+const props = defineProps({
+  internalMode: Boolean,
+  initialPhone: { type: String, default: "" },
+  canLookup: { type: Boolean, default: true },
+});
 const emit = defineEmits(["created"]);
-function vnDate() { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
-const today = vnDate(), last = new Date(`${today}T00:00:00Z`); last.setUTCDate(last.getUTCDate() + 90);
-const lastDay = last.toISOString().slice(0, 10);
-const date = ref(today), selectedMaCa = ref(""), shifts = ref([]), catalog = ref({ services: [], combos: [], rooms: [] });
-const contact = ref({ hoTen: "", soDienThoai: "", email: "" });
-const newPet = () => ({ key: crypto.randomUUID(), tenThuCung: "", loaiPet: "CHO", canNangKhaiBao: null, serviceId: "", ghiChuDiUng: "", vaccinationFile: null });
+
+const { rows, loadInitial, addDay, retry, rowFor, today, lastDay } = useBookingSlots();
+const slot = ref(null);
+const checkoutDate = ref("");
+const catalog = ref({ services: [], combos: [], rooms: [], khoangSize: [] });
+const contact = ref({ hoTen: "", soDienThoai: props.initialPhone || "", email: "", maKhachHang: undefined });
+const newPet = (preset = null) => ({
+  key: crypto.randomUUID(),
+  maThuCung: preset?.maThuCung ?? undefined,
+  tenThuCung: preset?.tenThuCung ?? "",
+  loaiPet: preset?.loaiPet ?? "CHO",
+  giong: preset?.giong ?? undefined,
+  lastWeight: preset?.canNang ?? null,
+  canNangKhaiBao: null,
+  serviceIds: [],
+  comboId: "",
+  roomId: "",
+  ghiChuDiUng: preset?.ghiChuDiUng ?? "",
+  vaccinationFile: null,
+});
 const pets = ref([newPet()]), error = ref(""), errors = ref([]), errorSummary = ref(null);
-const busy = ref(false), checking = ref(false), uncertain = ref(false), loadingOptions = ref(false), availability = ref(false);
-let optionsSequence = 0, inputSequence = 0, command = null;
+const busy = ref(false), uncertain = ref(false), availabilityState = ref("idle"), submitted = ref(false);
+const contactTouched = ref({ phone: false, email: false });
+const phoneError = computed(() => {
+  if (!contactTouched.value.phone) return "";
+  return /^[0-9]{10}$/.test(String(contact.value.soDienThoai || "").trim())
+    ? ""
+    : "Số điện thoại phải gồm đúng 10 chữ số.";
+});
+const emailError = computed(() => {
+  if (!contactTouched.value.email) return "";
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(contact.value.email || "").trim())
+    ? ""
+    : "Email chưa đúng định dạng.";
+});
+const availabilityInfo = ref(null);
+let inputSequence = 0, command = null, checkTimer = null;
+
+const selectedPetIds = computed(() => pets.value.map(pet => pet.maThuCung).filter(Boolean));
+
 const services = computed(() => catalog.value.services.filter(item => item.isActive !== false && item.loaiDichVu !== "SPA_ADVANCED"));
-const selected = computed(() => shifts.value.find(shift => shift.maCa === selectedMaCa.value));
-function bookable(shift) {
-  if (!shift.moNhanKhach || !Number.isInteger(shift.maKhungGio)) return false;
-  const nowTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date());
-  return date.value > vnDate() || (date.value === vnDate() && shift.gioKetThuc > nowTime);
+const combos = computed(() => (catalog.value.combos ?? []).filter(item => item.isActive !== false));
+const rooms = computed(() => (catalog.value.rooms ?? []).filter(item => item.isActive !== false));
+const hasHotel = computed(() => pets.value.some(pet => Number(pet.roomId) > 0));
+const selectedShift = computed(() => (slot.value ? rowFor(slot.value.ngay)?.shifts.find(shift => shift.maCa === slot.value.maCa) : undefined));
+const minutesInsufficient = computed(() => availabilityInfo.value?.phutConLai != null && totalSpaMinutes.value > availabilityInfo.value.phutConLai);
+const canCheck = computed(() => {
+  if (!slot.value || !selectedShift.value || !isBookable(selectedShift.value, slot.value.ngay)) return false;
+  if (!pets.value.length) return false;
+  for (const pet of pets.value) {
+    const sIds = (pet.serviceIds ?? []).map(toPositiveNumber).filter(Boolean);
+    const cId = toPositiveNumber(pet.comboId);
+    const rId = toPositiveNumber(pet.roomId);
+    if (!(pet.canNangKhaiBao > 0)) return false;
+    if (!sIds.length && !cId && !rId) return false;
+  }
+  if (hasHotel.value && (!checkoutDate.value || checkoutDate.value <= slot.value.ngay)) return false;
+  return true;
+});
+const submitDisabled = computed(() => {
+  if (busy.value) return true;
+  if (uncertain.value) return false;
+  return availabilityState.value === "checking" || availabilityState.value === "blocked" || minutesInsufficient.value;
+});
+
+function isCoveredByCombo(pet, serviceId) {
+  const cId = Number(pet.comboId);
+  if (!cId) return false;
+  const combo = combos.value.find(c => c.id === cId);
+  return Boolean(combo?.thanhPhan?.some(part => (part.maDichVu ?? part.id) === serviceId));
 }
+function toggleComboCard(pet, comboId) {
+  if (Number(pet.comboId) === comboId) {
+    pet.comboId = "";
+    return;
+  }
+  pet.comboId = comboId;
+  const combo = combos.value.find(c => c.id === comboId);
+  const covered = new Set((combo?.thanhPhan ?? []).map(part => part.maDichVu ?? part.id));
+  pet.serviceIds = (pet.serviceIds ?? []).filter(id => !covered.has(id));
+}
+function toggleServiceCard(pet, serviceId) {
+  if (isCoveredByCombo(pet, serviceId)) return;
+  const list = pet.serviceIds ?? [];
+  if (list.includes(serviceId)) {
+    pet.serviceIds = list.filter(id => id !== serviceId);
+  } else {
+    pet.serviceIds = [...list, serviceId];
+  }
+}
+function formatOptionPrice(item, weight) {
+  if (!(Number(weight) > 0)) return "Nhập cân nặng để xem giá";
+  try {
+    if (Array.isArray(item.bangGia) && item.bangGia.length && catalog.value.khoangSize?.length) {
+      const band = catalog.value.khoangSize.find(({ tuKg, denKg }) => weight >= tuKg && (denKg === null || weight < denKg));
+      const matched = item.bangGia.find(({ maSize }) => maSize === band?.maSize);
+      if (matched) return formatVnd(matched.donGia);
+    }
+    const min = item.giaCombo ?? item.giaCoBan;
+    return min != null ? `Từ ${formatVnd(min)}` : "";
+  } catch {
+    return "";
+  }
+}
+function petDurationMinutes(pet) {
+  let total = 0;
+  const cId = toPositiveNumber(pet.comboId);
+  if (cId) {
+    const combo = combos.value.find(c => c.id === cId);
+    total += (combo?.thanhPhan ?? []).reduce((sum, p) => sum + (p.thoiLuongPhut ?? 0), 0);
+  }
+  for (const sId of (pet.serviceIds ?? []).map(toPositiveNumber).filter(Boolean)) {
+    total += services.value.find(s => s.id === sId)?.thoiLuongPhut ?? 0;
+  }
+  return total;
+}
+const totalSpaMinutes = computed(() => pets.value.reduce((sum, pet) => sum + petDurationMinutes(pet), 0));
+
+watch(() => props.initialPhone, (phone) => {
+  if (!phone) return;
+  contact.value = { ...contact.value, soDienThoai: phone, maKhachHang: undefined };
+}, { immediate: true });
+
+function isBlankPet(pet) {
+  return !pet.maThuCung && !pet.tenThuCung && !(pet.canNangKhaiBao > 0) && !(pet.serviceIds?.length) && !pet.comboId && !pet.roomId;
+}
+
+function toggleSuggestedPet(suggested) {
+  const existingIndex = pets.value.findIndex(pet => pet.maThuCung === suggested.maThuCung);
+  if (existingIndex !== -1) {
+    const existing = pets.value[existingIndex];
+    const hasSelections = Boolean(existing.comboId || existing.serviceIds?.length || existing.roomId);
+    if (hasSelections && typeof window !== "undefined" && !window.confirm(`Bỏ ${existing.tenThuCung} khỏi đơn?`)) {
+      return;
+    }
+    pets.value.splice(existingIndex, 1);
+    if (!pets.value.length) pets.value = [newPet()];
+    return;
+  }
+  const entry = newPet(suggested);
+  if (pets.value.length === 1 && isBlankPet(pets.value[0])) {
+    pets.value = [entry];
+  } else {
+    pets.value.push(entry);
+  }
+}
+
+function removeSuggestedPets() {
+  if (!pets.value.some(pet => pet.maThuCung)) return;
+  pets.value = pets.value.filter(pet => !pet.maThuCung);
+  if (!pets.value.length) pets.value = [newPet()];
+}
+
+watch([hasHotel, slot], () => {
+  if (hasHotel.value && slot.value && (!checkoutDate.value || checkoutDate.value <= slot.value.ngay)) {
+    checkoutDate.value = firstOpenCheckout(rows.value, slot.value.ngay) || addDays(slot.value.ngay, 1);
+  }
+}, { flush: "sync" });
+
+function roomName(maLoaiPhong) {
+  return catalog.value.rooms.find(room => room.id === Number(maLoaiPhong))?.tenPhong || `Loại phòng ${maLoaiPhong}`;
+}
+
+function shortDate(ngay) {
+  return dateLabel(ngay).slice(0, 5);
+}
+
+async function handleAddSlotDay(ngay) {
+  try {
+    await addDay(ngay);
+  } catch (e) {
+    await showError(e);
+  }
+}
+
+async function handleAddCheckoutDay(ngay) {
+  try {
+    const row = await addDay(ngay);
+    if (row?.status === "ready" && row.open) checkoutDate.value = ngay;
+    else if (row?.status === "ready") await showError(new Error("Ngày trả đã chọn nghỉ nhận/trả khách."));
+  } catch (e) {
+    await showError(e);
+  }
+}
+
 async function showError(e) { error.value = e.message || "Không thể xử lý yêu cầu."; errors.value = e.errors ?? []; await nextTick(); errorSummary.value?.focus(); }
-async function loadOptions() {
-  const sequence = ++optionsSequence; selectedMaCa.value = ""; shifts.value = []; loadingOptions.value = true;
-  try { const response = await catalogService.getBookingOptions({ ngay: date.value }); if (sequence === optionsSequence) { if (!response.success) throw response; shifts.value = response.data.ca; } }
-  catch (e) { if (sequence === optionsSequence) await showError(e); }
-  finally { if (sequence === optionsSequence) loadingOptions.value = false; }
+
+function scheduleCheck() {
+  if (checkTimer) {
+    clearTimeout(checkTimer);
+    checkTimer = null;
+  }
+  if (!canCheck.value) {
+    availabilityState.value = "idle";
+    availabilityInfo.value = null;
+    return;
+  }
+  availabilityState.value = "checking";
+  checkTimer = setTimeout(() => {
+    checkTimer = null;
+    check();
+  }, 250);
 }
-watch(date, loadOptions);
-watch([date, selectedMaCa, pets, contact], () => { inputSequence++; availability.value = false; if (!uncertain.value) command = null; }, { deep: true, flush: "sync" });
+
+watch([slot, checkoutDate, pets], () => {
+  inputSequence++;
+  if (!uncertain.value) command = null;
+  scheduleCheck();
+}, { deep: true, flush: "sync" });
+
+watch(contact, () => {
+  if (!uncertain.value) command = null;
+}, { deep: true, flush: "sync" });
+
+function toPositiveNumber(value) {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
 function demand() {
-  if (!selected.value || !bookable(selected.value)) throw new Error("Chọn ca còn nhận khách.");
-  if (!pets.value.length || pets.value.some(pet => !pet.serviceId || !(pet.canNangKhaiBao > 0))) throw new Error("Nhập cân nặng và chọn dịch vụ cho từng bé.");
-  return { maKhungGio: selected.value.maKhungGio, ngayTra: date.value,
-    thuCung: pets.value.map(pet => ({ ...pet, dichVu: [{ maDichVu: pet.serviceId, maKhungGio: selected.value.maKhungGio }] })) };
+  if (!slot.value || !selectedShift.value || !isBookable(selectedShift.value, slot.value.ngay)) throw new Error("Chọn ca còn nhận khách.");
+  if (!pets.value.length) throw new Error("Cần ít nhất một thú cưng.");
+  for (const pet of pets.value) {
+    const sIds = (pet.serviceIds ?? []).map(toPositiveNumber).filter(Boolean);
+    const cId = toPositiveNumber(pet.comboId);
+    const rId = toPositiveNumber(pet.roomId);
+    if (!(pet.canNangKhaiBao > 0)) throw new Error("Nhập cân nặng hợp lệ cho từng thú cưng.");
+    if (!sIds.length && !cId && !rId) throw new Error("Chọn ít nhất một dịch vụ Spa, Combo hoặc phòng Hotel cho từng thú cưng.");
+  }
+  const effectiveNgayTra = hasHotel.value ? checkoutDate.value : slot.value.ngay;
+  if (hasHotel.value && effectiveNgayTra <= slot.value.ngay) {
+    throw new Error("Ngày trả Hotel phải sau ngày nhận.");
+  }
+  return {
+    maKhungGio: selectedShift.value.maKhungGio,
+    ngayTra: effectiveNgayTra,
+    maKhachHang: props.internalMode ? contact.value.maKhachHang : undefined,
+    thuCung: pets.value.map((pet) => {
+      const sIds = (pet.serviceIds ?? []).map(toPositiveNumber).filter(Boolean);
+      const cId = toPositiveNumber(pet.comboId);
+      const rId = toPositiveNumber(pet.roomId);
+      const dichVu = [];
+      if (cId) dichVu.push({ maCombo: cId, maKhungGio: selectedShift.value.maKhungGio });
+      for (const sId of sIds) dichVu.push({ maDichVu: sId, maKhungGio: selectedShift.value.maKhungGio });
+      const entry = {
+        maThuCung: pet.maThuCung,
+        giong: pet.giong,
+        canNangKhaiBao: pet.canNangKhaiBao,
+        ghiChuDiUng: pet.ghiChuDiUng,
+        maLoaiPhong: rId,
+        dichVu,
+        vaccinationFile: pet.vaccinationFile,
+      };
+      if (!pet.maThuCung) {
+        entry.tenThuCung = pet.tenThuCung;
+        entry.loaiPet = pet.loaiPet;
+      }
+      return entry;
+    }),
+  };
 }
 async function check() {
-  const sequence = inputSequence; error.value = ""; checking.value = true; availability.value = false;
-  try { const response = await callOperation("checkAvailability", demand(), true); if (sequence !== inputSequence) return; if (!response.success || !response.data.coTheDat) throw new Error(response.data?.lyDo || response.message || "Chưa thể đặt ca này."); availability.value = true; }
-  catch (e) { if (sequence === inputSequence) await showError(e); }
-  finally { checking.value = false; }
+  if (checkTimer) {
+    clearTimeout(checkTimer);
+    checkTimer = null;
+  }
+  const sequence = inputSequence; error.value = ""; availabilityState.value = "checking"; availabilityInfo.value = null;
+  try {
+    const response = await callOperation("checkAvailability", demand(), true);
+    if (sequence !== inputSequence) return;
+    if (response?.data) availabilityInfo.value = response.data;
+    if (!response.success) throw new Error(response.message || "Chưa thể kiểm tra sức chứa.");
+    if (!response.data.coTheDat) {
+      availabilityState.value = "blocked";
+      error.value = response.data.lyDo || "Chưa thể đặt ca này.";
+      return;
+    }
+    availabilityState.value = minutesInsufficient.value ? "blocked" : "ok";
+  }
+  catch (e) {
+    if (sequence === inputSequence) {
+      availabilityState.value = "error";
+      await showError(e);
+    }
+  }
 }
 async function submit() {
-  if (busy.value) return;
+  submitted.value = true;
+  if (busy.value || availabilityState.value === "checking") return;
   error.value = ""; errors.value = [];
   try {
     if (!command) {
-      if (!availability.value) throw new Error("Kiểm tra lại chỗ trước khi gửi.");
-      command = { ...demand(), lienHe: { ...contact.value }, requestId: crypto.randomUUID() };
+      const payload = demand();
+      if (availabilityState.value !== "ok") throw new Error(availabilityInfo.value?.lyDo || "Chưa thể đặt ca này.");
+      command = {
+        ...payload,
+        lienHe: { hoTen: contact.value.hoTen, soDienThoai: contact.value.soDienThoai, email: contact.value.email },
+        requestId: crypto.randomUUID(),
+      };
     }
     busy.value = true;
-    const response = await createCustomerBooking(command); if (!response.success) throw response;
+    const response = props.internalMode
+      ? await bookingService.createInternalBooking(command)
+      : await createCustomerBooking(command);
+    if (!response.success) throw response;
     uncertain.value = false; command = null; emit("created", response.data);
   } catch (e) {
     if (busy.value && (!e.errorCode || e.errorCode === "TEMPORARY_FAILURE")) uncertain.value = true;
-    else if (busy.value) { uncertain.value = false; command = null; availability.value = false; if (["CAPACITY_EXCEEDED", "INVALID_TRANSITION"].includes(e.errorCode)) await loadOptions(); }
+    else if (busy.value) {
+      uncertain.value = false;
+      command = null;
+      availabilityState.value = "idle";
+      if (["CAPACITY_EXCEEDED", "INVALID_TRANSITION"].includes(e.errorCode) && slot.value) {
+        const currentSlot = slot.value;
+        await retry(currentSlot.ngay);
+        const refreshed = rowFor(currentSlot.ngay)?.shifts.find(s => s.maCa === currentSlot.maCa);
+        if (!refreshed || !isBookable(refreshed, currentSlot.ngay)) slot.value = null;
+      }
+    }
     await showError(e);
   } finally { busy.value = false; }
 }
-function estimate(pet) { try { return new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(estimatePet({ type: "SPA", serviceId: pet.serviceId, weight: pet.canNangKhaiBao }, date.value, catalog.value).amount); } catch { return "Chưa có giá"; } }
+function petAmount(pet) {
+  const sIds = (pet.serviceIds ?? []).map(toPositiveNumber).filter(Boolean);
+  const cId = toPositiveNumber(pet.comboId);
+  const rId = toPositiveNumber(pet.roomId);
+  const hasSpa = Boolean(cId || sIds.length);
+  const type = rId && hasSpa ? "COMBO_SPA_HOTEL" : rId ? "HOTEL" : "SPA";
+  const baseDate = slot.value?.ngay || today;
+  const effectiveCheckout = checkoutDate.value && checkoutDate.value > baseDate ? checkoutDate.value : addDays(baseDate, 1);
+  return estimatePet({ type, serviceIds: sIds, comboId: cId, roomId: rId, weight: pet.canNangKhaiBao, checkout: effectiveCheckout }, baseDate, catalog.value).amount;
+}
+function formatVnd(amount) {
+  return new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(amount);
+}
+function estimate(pet) { try { return formatVnd(petAmount(pet)); } catch { return "Chưa có giá"; } }
+const totalEstimated = computed(() => {
+  try { return pets.value.reduce((sum, pet) => sum + petAmount(pet), 0); }
+  catch { return 0; }
+});
+const estimatedDeposit = computed(() => (hasHotel.value && totalEstimated.value > 0 ? Math.round(totalEstimated.value * 0.3) : 0));
 function setFile(pet, event) {
   const file = event.target.files?.[0];
   if (!file) { pet.vaccinationFile = null; return; }
   try { validateImage(file); pet.vaccinationFile = file; }
   catch (e) { pet.vaccinationFile = null; event.target.value = ""; showError(e); }
 }
-onMounted(async () => { loadOptions(); try { const response = await catalogService.catalog(); if (response.success === false) throw response; catalog.value = response.data; } catch (e) { await showError(e); } });
+onMounted(async () => {
+  loadInitial();
+  try { const response = await catalogService.catalog(); if (response.success === false) throw response; catalog.value = response.data; }
+  catch (e) { await showError(e); }
+});
+onBeforeUnmount(() => {
+  if (checkTimer) clearTimeout(checkTimer);
+});
 </script>

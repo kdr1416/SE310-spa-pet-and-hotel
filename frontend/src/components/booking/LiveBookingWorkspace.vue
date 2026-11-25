@@ -10,7 +10,9 @@
       <button class="btn" :disabled="loading || detailBusy" @click="load({ tuNgay: from || undefined, denNgay: to || undefined })">Lọc ngày</button>
       <button class="btn" :disabled="loading || detailBusy" @click="load()">Tải lại</button>
       <button class="btn" :aria-pressed="calendar" @click="calendar = !calendar">{{ calendar ? 'Xem danh sách' : 'Xem theo ngày' }}</button>
+      <button v-if="auth.can('BOOKING_CREATE')" class="btn-primary" data-testid="create-counter-booking" :disabled="detailBusy" @click="openCounterCreate">Tạo đơn tại quầy</button>
     </div>
+    <CustomerLookupPanel @select="applyCustomer" />
     <p role="status">{{ store.bookingsPage.tongSo }} lịch hẹn · Trang {{ store.bookingsPage.trang }} · Đang hiển thị {{ store.bookings.length }} lịch trên trang này.</p>
     <p v-if="calendar" class="muted">Các ngày dưới đây chỉ gồm dữ liệu của trang đã tải.</p>
     <p v-if="loading" role="status">Đang tải lịch hẹn…</p>
@@ -20,7 +22,7 @@
         <h2>{{ booking.trackingCode }}</h2><p>{{ booking.date }} · {{ booking.trangThai }}</p>
         <p>{{ booking.khachHang?.tenKhachHang ?? booking.khachHang?.hoTen ?? 'Thông tin khách chưa khả dụng' }}</p>
         <p>{{ booking.thuCung.length }} thú cưng</p>
-        <button class="btn" :data-testid="`open-${booking.maDon}`" :disabled="detailBusy" @click="selected = { ...booking }">Chi tiết</button>
+        <button class="btn" :data-testid="`open-${booking.maDon}`" :disabled="detailBusy" @click="openDetail(booking)">Chi tiết</button>
       </article>
     </div>
     <div class="flex gap-3">
@@ -30,6 +32,15 @@
     <Dialog :visible="!!selected" modal header="Chi tiết đơn" :closable="!detailBusy" :close-on-escape="!detailBusy" :style="{ width: '60rem', maxWidth: '96vw' }" @update:visible="close">
       <LiveSpaBookingDetail v-if="selected" :key="selected.maDon" :booking="selected" @changed="changed" @busy="detailBusy = $event" />
     </Dialog>
+    <Dialog :visible="createOpen" modal header="Tạo đơn tại quầy" :style="{ width: '56rem', maxWidth: '96vw' }" @update:visible="closeCounterCreate">
+      <LiveSpaBookingForm
+        v-if="createOpen"
+        :internal-mode="true"
+        :initial-phone="initialPhone"
+        :can-lookup="auth.can('CUSTOMER_LOOKUP')"
+        @created="counterCreated"
+      />
+    </Dialog>
   </div>
 </template>
 <script setup>
@@ -37,14 +48,50 @@ import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import Dialog from "primevue/dialog";
 import { useWorkspaceStore } from "@/stores/workspace";
+import { useAuthStore } from "@/stores/auth";
 import { bookingService } from "@/services/api/bookingService";
 import LiveSpaBookingDetail from "./LiveSpaBookingDetail.vue";
-const store = useWorkspaceStore(), route = useRoute(), router = useRouter();
+import LiveSpaBookingForm from "./LiveSpaBookingForm.vue";
+import CustomerLookupPanel from "./CustomerLookupPanel.vue";
+const store = useWorkspaceStore(), auth = useAuthStore(), route = useRoute(), router = useRouter();
 const states = ["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
-const loading = ref(false), error = ref(""), selected = ref(null), detailBusy = ref(false), from = ref(""), to = ref(""), calendar = ref(false);
+const loading = ref(false), error = ref(""), selected = ref(null), detailBusy = ref(false), from = ref(""), to = ref(""), calendar = ref(false), createOpen = ref(false);
+const initialPhone = ref("");
 const message = ref("");
-let sequence = 0, lookupSequence = 0;
-watch(() => store.scopeEpoch, () => { sequence++; lookupSequence++; selected.value = null; detailBusy.value = false; loading.value = false; message.value = ""; }, { flush: "sync" });
+let sequence = 0, lookupSequence = 0, detailSequence = 0;
+watch(() => store.scopeEpoch, () => { sequence++; lookupSequence++; detailSequence++; selected.value = null; createOpen.value = false; initialPhone.value = ""; detailBusy.value = false; loading.value = false; message.value = ""; }, { flush: "sync" });
+function openCounterCreate() {
+  initialPhone.value = "";
+  createOpen.value = true;
+}
+function closeCounterCreate(visible) {
+  createOpen.value = visible;
+  if (!visible) initialPhone.value = "";
+}
+function applyCustomer({ soDienThoai }) {
+  initialPhone.value = soDienThoai ?? "";
+  createOpen.value = true;
+}
+async function openDetail(booking) {
+  selected.value = { ...booking };
+  if (typeof bookingService.getBookingDetail !== "function") return;
+  const current = ++detailSequence;
+  try {
+    const response = await bookingService.getBookingDetail({ bookingId: booking.maDon });
+    if (current === detailSequence && selected.value?.maDon === booking.maDon && response?.success && response.data) {
+      selected.value = { ...selected.value, ...response.data };
+    }
+  } catch (e) {
+    if (current === detailSequence) error.value = e.message || "Không tải được chi tiết đơn.";
+  }
+}
+async function counterCreated(created) {
+  createOpen.value = false;
+  initialPhone.value = "";
+  message.value = `Đã tạo đơn ${created.trackingCode}.`;
+  selected.value = { ...created };
+  await load({ trangThai: created.trangThai ?? "PENDING" });
+}
 const displayed = computed(() => calendar.value ? [...store.bookings].sort((a, b) => a.date.localeCompare(b.date) || a.maDon - b.maDon) : store.bookings);
 async function load(query = {}) {
   const current = ++sequence; loading.value = true;
