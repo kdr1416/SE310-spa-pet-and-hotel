@@ -11,6 +11,9 @@ public sealed record SpaSlotCapacity(int SeatsLeft, int MinutesLeft, string? Cap
 
 public sealed class SpaCapacityCalculator(PetSpaDbContext context)
 {
+    // TODO(TEMP-DEMO): Tạm tắt kiểm tra sức chứa/phút để test demo — nhớ đổi về false sau khi demo!
+    public static bool TemporaryDemoBypassCapacity = true;
+
     // Callers that reserve capacity load the slots after obtaining their transaction locks.
     public async Task<IReadOnlyDictionary<int, SpaSlotCapacity>> CheckAsync(
         IReadOnlyCollection<SpaSlotDemand> demands, CancellationToken cancellationToken, DateTimeOffset? readAsOfNow = null)
@@ -60,6 +63,10 @@ public sealed class SpaCapacityCalculator(PetSpaDbContext context)
             var held = effectiveUsage.GetValueOrDefault(slot.Id, (slot.SlotDaDat, slot.PhutDaGiu));
             var seatsLeft = Math.Max(0, slot.TongSlot - held.Pets);
             var minutesLeft = (int)Math.Max(0, Math.Min(slot.TranPhut, (long)staffCount * shiftMinutes) - held.Minutes);
+            if (TemporaryDemoBypassCapacity)
+            {
+                return new SpaSlotCapacity(Math.Max(seatsLeft, 99), Math.Max(minutesLeft, 9999), null);
+            }
             var error = (slot.MoNhanKhach && shift.IsActive, holidays.Contains(slot.Ngay), staffCount > 0,
                 demand.Pets <= seatsLeft, demand.Minutes <= minutesLeft) switch
             {

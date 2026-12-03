@@ -115,8 +115,11 @@
             </div>
             <span class="flex h-2 w-2 rounded-full bg-emerald-500" title="Hệ thống sẵn sàng"></span>
           </div>
-          <p class="mt-2 leading-relaxed text-[11px] font-medium text-stone-600">
+          <p v-if="IS_MOCK_ENABLED" class="mt-2 leading-relaxed text-[11px] font-medium text-stone-600">
             Dữ liệu mock lưu trong trình duyệt.<br />Nhóm quầy/spa là phương án tạm; role vẫn ADMIN/STAFF.
+          </p>
+          <p v-else class="mt-2 leading-relaxed text-[11px] font-medium text-stone-600">
+            Đang kết nối Backend live. Quyền thao tác áp dụng theo tài khoản đăng nhập.
           </p>
         </div>
       </aside>
@@ -152,6 +155,7 @@ import {
   User,
 } from "lucide-vue-next";
 import { useAuthStore } from "@/stores/auth";
+import { IS_MOCK_ENABLED } from "@/services/api/httpClient";
 import BookingNotifications from '@/components/shared/BookingNotifications.vue';
 
 const auth = useAuthStore();

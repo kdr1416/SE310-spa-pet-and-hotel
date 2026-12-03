@@ -194,7 +194,7 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | RoomType | maLoaiPhong:id; tenPhong:text; giaMoiDem:money; soLuongPhong:int; dangHoatDong:bool |
 | Availability | maKhungGio:id; slotConLai:int; phutConLai:int; phong:RoomAvailability[]; coTheDat:bool; lyDo:text hoặc null |
 | RoomAvailability | maLoaiPhong:id; ngay:date; suatConLai:int |
-| Booking | maDon:id; trackingCode:text; trangThai:BookingState; batDauDuKien:instant; ketThucDuKien:instant; lienHe:Contact; tongTamTinh:money; thuCung:BookingPet[]; tienCoc:Deposit hoặc null; hoaDon:Invoice hoặc null; emailDelivery:SENT/FAILED |
+| Booking | maDon:id; trackingCode:text; trangThai:BookingState; batDauDuKien:instant; ketThucDuKien:instant; lienHe:Contact; tongTamTinh:money; thuCung:BookingPet[]; tienCoc:Deposit hoặc null; hoaDon:Invoice hoặc null; emailDelivery:SENT/FAILED; phuPhi:Fee[] |
 | BookingPet | maChiTietDon:id; maThuCung:id; tenThuCung:text; trangThai:PetState; canNangChot:weight hoặc null; sizeThucTe:Size hoặc null; sizeChot:Size hoặc null; tinhTrangLong:code[] hoặc null; maLoaiPhong:id hoặc null; tenNhanVienPhuTrach:text hoặc null; dichVu:OrderService[]; nhatKy:CareLog[]; nhanSom:bool; banGiaoAt:instant hoặc null; traLaiAt:instant hoặc null |
 | OrderService | maDichVuTrongDon:id; maDichVu:id hoặc null; maCombo:id hoặc null; maKhungGio:id; tenDichVu:text; trangThai:CHO_THUC_HIEN/HOAN_TAT/HUY; sizeChot:Size hoặc null; giaChot:money hoặc null; thanhPhan:Component[] |
 | Component | maThanhPhan:id; maDichVu:id; tenDichVu:text; trangThai:CHO_THUC_HIEN/HOAN_TAT/HUY; hoanTatAt:instant hoặc null |

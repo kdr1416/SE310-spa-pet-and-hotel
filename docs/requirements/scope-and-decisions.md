@@ -152,3 +152,17 @@ Review L1–L5 đã được tiếp nhận: [phương án dữ liệu M2](../des
 ### Diễn giải theo checklist M2 mới nhất
 
 Checklist 2.6 của nhóm trưởng yêu cầu khóa tra cứu sai 5 lần: áp dụng khóa ngay lần sai thứ 5 trong 15 phút, khóa 15 phút rồi reset hoặc Admin mở sớm. Quy tắc này thay chữ “quá 5 lần” ở UC15 baseline; không phải câu hỏi cần duyệt lại.
+
+## 7. Bổ sung ngày 25/11/2026 — giá Hotel theo ca trả
+
+| ID | Quyết định người dùng đã chốt | Tác động và giới hạn |
+|---|---|---|
+| D20 | Giá Hotel giữ **giá/đêm × số đêm** (D07/Q06, đêm tính theo ngày lịch [nhận, trả) như Q02), cộng **phụ thu trả muộn** theo ca trả khách chọn khi đặt: trả ở ca có `gioBatDau` < 12:00 thì không phụ thu; trả ở ca có `gioBatDau` ≥ 12:00 thì phụ thu **50% giá/đêm** của loại phòng. **Gửi trong ngày** (ngày trả = ngày nhận, 0 đêm) tính **50% giá/đêm**. Tỉ lệ 50% là **một mức chung** cho mọi loại phòng. Giá phòng **không** phụ thuộc cân nặng/size. | Chỉ có hiệu lực ở **Pha 2**, cùng migration `ca_tra_id` (kế hoạch `docs/superpowers/plans/2026-11-25-ui-ux-v4-schedule-and-booking.md`). Trước đó vẫn chỉ tính theo đêm và chưa có ca trả. Phụ thu trả muộn là một phần của đơn ban đầu nên **được tính vào cọc 30%** (mở rộng M2-06) và snapshot lúc đặt cùng giá phòng. Phụ phí đón trễ ngoài ca đã hẹn vẫn tạo tay như trước (D07/Q02), không thay đổi. Trả sớm hơn ca đã hẹn không giảm tiền. Ca trả phải đang mở nhận/trả vào ngày trả (D17). Đơn gửi trong ngày vẫn giữ 1 suất phòng của chính ngày đó; khi triển khai cần sửa cách đếm công suất phòng (hiện là [nhận, trả), sẽ rỗng khi 0 đêm) và bỏ ràng buộc "ngày trả phải sau ngày nhận". Thêm `maKhungGioTra` vào E03/E04/E05 là thay đổi API contract, cần duyệt riêng khi vào Pha 2. |
+
+Ví dụ nghiệm thu D20 (phòng 200.000đ/đêm, nhận ca sáng 26/11):
+
+| Trả | Số đêm | Phụ thu | Tiền Hotel | Cọc 30% phần Hotel |
+|---|---|---|---|---|
+| 28/11 ca sáng | 2 | 0 | 400.000đ | 120.000đ |
+| 28/11 ca chiều | 2 | 100.000đ | 500.000đ | 150.000đ |
+| 26/11 ca chiều (gửi trong ngày) | 0 | — | 100.000đ | 30.000đ |

@@ -252,6 +252,11 @@ public sealed class BookingCreateService(
                 {
                     demand.Slot.SlotDaDat += demand.Pets;
                     demand.Slot.PhutDaGiu += (int)demand.Minutes;
+                    if (SpaCapacityCalculator.TemporaryDemoBypassCapacity)
+                    {
+                        if (demand.Slot.SlotDaDat > demand.Slot.TongSlot) demand.Slot.TongSlot = demand.Slot.SlotDaDat;
+                        if (demand.Slot.PhutDaGiu > demand.Slot.TranPhut) demand.Slot.TranPhut = demand.Slot.PhutDaGiu;
+                    }
                     demand.Slot.UpdatedAt = now;
                 }
 

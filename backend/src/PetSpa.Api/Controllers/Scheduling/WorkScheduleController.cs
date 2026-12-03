@@ -33,6 +33,13 @@ public sealed class WorkScheduleController(WorkScheduleService service) : Contro
 
     private bool TryActor(out int id) => int.TryParse(User.FindFirst("id")?.Value, out id) && id > 0;
 
+    [HttpGet("/api/internal/shift-windows")]
+    public async Task<IActionResult> ListWindows(CancellationToken ct)
+    {
+        if (!TryActor(out var actorId)) return Unauthenticated();
+        return Respond(await service.ListWindowsAsync(actorId, ct));
+    }
+
     [HttpPost("/api/admin/shift-windows")]
     public async Task<IActionResult> CreateWindow([FromBody] ShiftWindowWriteRequest request, CancellationToken ct)
     {
@@ -45,6 +52,14 @@ public sealed class WorkScheduleController(WorkScheduleService service) : Contro
     {
         if (!TryActor(out var actorId)) return Unauthenticated();
         return Respond(await service.RegisterAsync(actorId, request, HttpContext.TraceIdentifier, ct));
+    }
+
+    [HttpPost("/api/internal/shift-registrations/{id}/cancel")]
+    public async Task<IActionResult> Cancel([FromRoute] int id, [FromBody] ShiftCancelRequest request, CancellationToken ct)
+    {
+        if (!TryActor(out var actorId)) return Unauthenticated();
+        if (id <= 0) return InvalidId();
+        return Respond(await service.CancelRegistrationAsync(actorId, id, request, HttpContext.TraceIdentifier, ct));
     }
 
     [HttpPost("/api/admin/shift-registrations/{id}/decision")]

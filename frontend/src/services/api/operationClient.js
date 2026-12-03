@@ -7,13 +7,16 @@ import {
   isSprint1Mutation,
   supportsSprint1Action,
 } from "./sprint1Adapter";
+import {
+  callSprint2Operation,
+  isSprint2Mutation,
+  supportsSprint2Action,
+} from "./sprint2Adapter";
 
 const unsupportedDemoActions = new Set([
   "updateBooking",
-  "addSurcharge",
   "customerRequest",
   "reviewRequest",
-  "resendTracking",
   "updateAccount",
 ]);
 
@@ -30,6 +33,13 @@ function notifyWorkspaceUpdated() {
 export async function callOperation(action, payload = {}, isPublic = false) {
   if (!IS_MOCK_ENABLED && supportsPhase2Action(action)) {
     return callPhase2Operation(action, payload);
+  }
+  if (!IS_MOCK_ENABLED && supportsSprint2Action(action)) {
+    const result = await callSprint2Operation(action, payload);
+    if (!isPublic && result?.success === true && isSprint2Mutation(action)) {
+      notifyWorkspaceUpdated();
+    }
+    return result;
   }
   if (!IS_MOCK_ENABLED && supportsSprint1Action(action)) {
     const result = await callSprint1Operation(action, payload);

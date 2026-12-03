@@ -7,4 +7,10 @@ export const scheduleService = service([
   "reviewShift",
   "publishSchedule",
   "updateClosedDays",
+  "createShiftWindow",
+  "listShiftWindows",
+  "cancelShiftRegistration",
+  "decideShiftRegistration",
+  "getWorkSchedule",
+  "transferShiftRegistration",
 ]);

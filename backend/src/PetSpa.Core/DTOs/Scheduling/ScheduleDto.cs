@@ -4,8 +4,14 @@ using System.Text.Json.Serialization;
 
 namespace PetSpa.Core.DTOs.Scheduling;
 
-public sealed record ShiftRegistrationDto(int MaDangKy, int MaNhanVien, DateOnly Ngay, int MaCa, string TrangThai, string? LyDoDieuChuyen);
+public sealed record ShiftRegistrationDto(int MaDangKy, int MaNhanVien, DateOnly Ngay, int MaCa, string TrangThai, string? LyDoDieuChuyen, string? TenNhanVien = null);
 public sealed record ShiftWindowDto(int MaDot, DateOnly TuNgay, DateOnly DenNgay, DateTimeOffset MoAt, DateTimeOffset DongAt);
+
+public sealed class ShiftCancelRequest : ContractCommand
+{
+    [StringLength(1000, MinimumLength = 1)]
+    public string? LyDo { get; init { field = value ?? throw new JsonException("LyDo không được null."); } }
+}
 
 public sealed class ScheduleQuery : IValidatableObject
 {
