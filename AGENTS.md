@@ -71,6 +71,17 @@ Before substantial multi-step work, break it into small steps that can be verifi
 - Before adding a dependency, running a migration, changing a schema, modifying authentication, or editing deployment pipelines, explain the impact and ask for input when the decision materially affects the project.
 - Do not modify or revert my existing changes. Check Git status and keep edits within the scope of the requested work.
 
+## Git conventions
+
+- Commit or push only when I ask. Never commit directly to `main`/`develop`; work on a feature branch (`feat/*`, `fix/*`, `schema/amend-*`).
+- Commits and pushes use my own Git identity (the repository's configured `user.name`/`user.email`). Do not add AI attribution such as `Co-Authored-By: Claude …` or "Generated with …" lines to commit messages or PR descriptions.
+- Never commit the `.claude/` directory (agent worktrees, local settings), `.agents/` or `.codex/`. Stage files explicitly by path instead of `git add -A`/`git add .`.
+
+## Team and review (Sprint 3)
+
+- Tech Lead: TV1 (Tuấn). TV2–TV4 are assigned later; see the assignment table and review matrix in `docs/superpowers/plans/2026-12-03-sprint3-enterprise-readiness-plan.md`.
+- Schema changes go through the Schema Amendment Protocol in the Sprint 3 spec: a `schema/amend-*` branch needs 2 approvals (TV2 + TV3).
+
 ## Conflict resolution
 
 Follow my latest request and project-specific conventions. Use this file as the default when no more specific instruction applies. If a material conflict arises, explain it before proceeding.
@@ -78,10 +89,12 @@ Follow my latest request and project-specific conventions. Use this file as the 
 ## Technical Architecture & AI Guardrails
 
 - **Backend Architecture:** Pragmatic .NET Web API (`backend/PetSpa.sln`), layered into `PetSpa.Core` (domain/DTOs/interfaces), `PetSpa.Api` (controllers/EF Core/migrations), `PetSpa.Tests` (xUnit tests). Avoid CQRS, MediatR, or speculative abstractions.
-- **Single Source of Truth:** Code generation must strictly align with `docs/design/api-contract.md` (routes, DTOs, response schemas) and `docs/requirements/scope-and-decisions.md` (business decisions D01-D20, Q01-Q08).
+- **Single Source of Truth:** Code generation must strictly align with `docs/design/api-contract.md` (routes, DTOs, response schemas) and `docs/requirements/scope-and-decisions.md` (business decisions D01-D25, Q01-Q08; D21-D25 are the Sprint 3 decisions in section 8).
+- **Sprint 3 docs:** the spec lives in `docs/superpowers/specs/2026-12-03-sprint3-enterprise-readiness-design.md`, the plan in `docs/superpowers/plans/`, and review reports plus triage (`response.md`) in `docs/superpowers/reviews/2026-12-03-sprint3/`. When the spec and api-contract disagree, raise it rather than picking one silently.
+- **Frontend:** Vue 3 + PrimeVue 4 + Pinia + Tailwind, tested with Vitest (`frontend/`). API calls go through `frontend/src/services/api/*Service.js`; capabilities are mapped in `frontend/src/utils/permissions.js`.
 - **Testing:** Mandatory xUnit test coverage for all new endpoints using `WebApplicationFactory<Program>` in `backend/tests/PetSpa.Tests`.
 - **Database:** PostgreSQL on Neon. Use the Neon pooled endpoint (hostname includes -pooler) for runtime and the direct endpoint for EF migrations. Copy host and port from Neon Console; both normally use port 5432, do not force port 6543. Never hardcode credentials.
-- **Detailed Agent Rules:** See `.codex/instructions.md` for tool-specific instructions.
+- **Detailed Agent Rules:** See `.codex/instructions.md` for tool-specific instructions. `.codex/` and `.agents/skills/` are local-only (git-ignored); skip them if they are missing.
 
 ## Skill Routing & Lazy Context Loading (Anti-Context-Bloat)
 
@@ -91,7 +104,7 @@ NEVER read all files in `docs/` at once. Identify the task type first, load the 
 | :--- | :--- | :--- | :--- |
 | **Spec Audit & Drift Check** | `/egm:egm-review` or `/egm:egm-drift-report` | Global EGM Plugin | Target section in `docs/design/api-contract.md` + `docs/requirements/scope-and-decisions.md` |
 | **Task Planning & Breakdown** | `/plan`, plan task, chia việc | `.agents/skills/writing-plans` | Target feature use case in `docs/requirements/` + route in `docs/design/api-contract.md` |
-| **Backend & Test Implementation** | TDD, implement API, xUnit, fix test | `.agents/skills/test-driven-development` | Target endpoint schema in `docs/design/api-contract.md` + matching rule (`D01–D20`) |
+| **Backend & Test Implementation** | TDD, implement API, xUnit, fix test | `.agents/skills/test-driven-development` | Target endpoint schema in `docs/design/api-contract.md` + matching rule (`D01–D25`) |
 | **PR & Code Review** | `/review`, review PR, check diff | `.agents/skills/requesting-code-review` | Changed endpoints in `docs/design/api-contract.md` + `docs/requirements/scope-and-decisions.md` |
 | **Bug / Exception Investigation** | debug, test fail, exception, 500 error | `.agents/skills/systematic-debugging` | Error stack trace + targeted source file only |
 

@@ -166,3 +166,17 @@ Ví dụ nghiệm thu D20 (phòng 200.000đ/đêm, nhận ca sáng 26/11):
 | 28/11 ca sáng | 2 | 0 | 400.000đ | 120.000đ |
 | 28/11 ca chiều | 2 | 100.000đ | 500.000đ | 150.000đ |
 | 26/11 ca chiều (gửi trong ngày) | 0 | — | 100.000đ | 30.000đ |
+
+<a id="s3-decisions"></a>
+
+## 8. Bổ sung Sprint 3 — ngày 03/12/2026 (góp ý demo của giảng viên)
+
+Nguồn: góp ý demo Sprint 2 của giảng viên hướng dẫn; người dùng chọn phương án ngày 03/12/2026. Spec chi tiết: [`docs/superpowers/specs/2026-12-03-sprint3-enterprise-readiness-design.md`](../superpowers/specs/2026-12-03-sprint3-enterprise-readiness-design.md). Các quyết định dưới đây **thay thế** phần trái ngược trong D02/Q05/M2-14 và phạm vi mục 1; schema thay đổi vẫn đi qua Schema Amendment Protocol.
+
+| ID | Quyết định người dùng đã chốt | Tác động và giới hạn |
+|---|---|---|
+| D21 | Email gửi qua **outbox + worker nền có retry**. API trả `emailDelivery=QUEUED`; worker cập nhật SENT/FAILED. Bổ sung email khi **đổi lịch, hủy (mọi loai_huy), thay đổi dịch vụ/phụ phí/hủy pet** và **nhắc lịch 24h**. | **Thay M2-14** phần "không đổi SMTP sang async / không QUEUED" và câu tương ứng ở api-contract mục 7. Lỗi SMTP vẫn không rollback nghiệp vụ. Không gửi SMS. Email chỉ tới `EmailSnapshot` của booking (giữ D10/Q05). |
+| D22 | Cảnh báo khách hàng 2 mức: **WARNING** (nhân viên thấy nhãn + lý do) và **BLOCKED** (chặn đặt Public, chỉ đặt tại quầy). Admin gắn/gỡ có lý do + audit. Hệ thống **tự đề xuất** (không tự gắn) khi khách có ≥ N lần no-show/hủy muộn trong 90 ngày. | Phạm vi mới, không có trong 27 UC gốc. Public không được tiết lộ khách bị chặn ngoài thông báo chung. Đề xuất không thay quyết định của Admin. |
+| D23 | Phân công chăm sóc dùng **gợi ý xếp hạng** theo tải việc (pet/phút đang giữ trong ca, tải 7 ngày); hiển thị lý do; người vẫn quyết định. Kèm **báo cáo KPI nhân viên** dạng aggregate nhẹ cho Admin. | Không tự động gán. Điều kiện server E14/E16 (ca APPROVED, quyền CARE_UPDATE) giữ nguyên. KPI không phải phân hệ analytics riêng (giữ mục 1). |
+| D24 | Thứ tự ưu tiên Sprint 3: **Wave 1** = 6 góp ý của giảng viên + UI/UX; **Wave 2** = op Sprint 3 cần cho vận hành (cấu hình dịch vụ/combo/ca/slot/ngày nghỉ, overview); **Wave 3** (nếu kịp) = OTP, review, phân quyền, các op còn lại. | Thời hạn 2–4 tuần. Op Wave 3 không làm kịp ghi rõ là follow-up, không dựng mock giả live. |
+| D25 | Sprint 3 bổ sung **báo cáo/thống kê/KPI** gồm 4 nhóm: doanh thu & tài chính, vận hành & booking, KPI nhân viên nâng cao, khách hàng & dịch vụ. Chia wave: **doanh thu + vận hành ở Wave 2**, **KPI nâng cao + khách hàng ở Wave 3** (nếu kịp). Biểu đồ dùng PrimeVue `Chart` + `chart.js` (thêm 1 dependency frontend). | Làm rõ quy tắc "aggregate nhẹ" ở mục 1: báo cáo là truy vấn tổng hợp **theo yêu cầu** trên dữ liệu core, có giới hạn khoảng ngày; vẫn **không** có bảng analytics/ETL/materialized view, không gửi báo cáo định kỳ, không xuất xlsx. Chi tiết chỉ số ở spec Sprint 3 module M7. |
