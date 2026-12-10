@@ -41,3 +41,86 @@ it("removes the prior result when a subsequent lookup fails", async () => {
   expect(w.text()).toContain("Thông tin tra cứu không chính xác.");
   w.unmount();
 });
+
+it("keeps tracking result mounted during 10s background refresh", async () => {
+  vi.useFakeTimers();
+  try {
+    let resolvePoll;
+    lookup
+      .mockResolvedValueOnce({
+        data: {
+          id: "demo",
+          trackingCode: "TRK-DEMO",
+          trangThai: "PENDING",
+          khachHang: { tenKhachHang: "Demo", soDienThoai: "0900000000" },
+          chiTietDonList: [],
+          requests: [],
+        },
+      })
+      .mockImplementationOnce(
+        () => new Promise((resolve) => { resolvePoll = resolve; }),
+      );
+
+    const w = mount(Tracking, {
+      global: { plugins: [createPinia()], stubs: { RouterLink: true } },
+    });
+    await flushPromises();
+    await w.get("#tracking-phone").setValue("0900000000");
+    await w.get("[data-testid=lookup-form]").trigger("submit");
+    await flushPromises();
+    expect(w.find("[data-testid=tracking-result]").exists()).toBe(true);
+
+    vi.advanceTimersByTime(10000);
+    await flushPromises();
+    expect(w.find("[data-testid=tracking-result]").exists()).toBe(true);
+
+    resolvePoll({
+      data: {
+        id: "demo",
+        trackingCode: "TRK-DEMO",
+        trangThai: "CONFIRMED",
+        khachHang: { tenKhachHang: "Demo", soDienThoai: "0900000000" },
+        chiTietDonList: [],
+        requests: [],
+      },
+    });
+    await flushPromises();
+    expect(w.find("[data-testid=tracking-result]").exists()).toBe(true);
+    w.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("shows READY handover progress when booking is IN_PROGRESS and all active pets are READY", async () => {
+  lookup.mockResolvedValueOnce({
+    data: {
+      id: "ready-1",
+      trackingCode: "TRK-DEMO",
+      trangThai: "IN_PROGRESS",
+      khachHang: { tenKhachHang: "Demo", soDienThoai: "0900000000" },
+      chiTietDonList: [
+        {
+          id: 1,
+          trangThaiChamSoc: "READY",
+          thuCung: { tenThuCung: "Milo", loaiPet: "CHO", giongLoai: "Poodle", canNangDangKy: 4 },
+          nhatKyChamSoc: [],
+          label: "Tắm",
+        },
+      ],
+      requests: [],
+    },
+  });
+
+  const w = mount(Tracking, {
+    global: { plugins: [createPinia()], stubs: { RouterLink: true } },
+  });
+  await flushPromises();
+  await w.get("#tracking-phone").setValue("0900000000");
+  await w.get("[data-testid=lookup-form]").trigger("submit");
+  await flushPromises();
+
+  const currentStep = w.get('[aria-current="step"]');
+  expect(currentStep.text()).toContain("Sẵn sàng bàn giao");
+  w.unmount();
+});

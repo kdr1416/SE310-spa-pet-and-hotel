@@ -90,10 +90,14 @@ public static class BookingProjection
             }).ToList()
         }).ToArray();
 
+        var fees = booking.PhuPhiDonDatLichItems.OrderBy(fee => fee.Id)
+            .Select(fee => new FeeDto(fee.Id, fee.DonDatLichId, fee.ChiTietDonId, fee.TenPhuPhi, fee.SoTien, fee.LyDo, fee.HuyAt))
+            .ToArray();
+
         return new BookingResponse(booking.Id, booking.TrackingCode, booking.TrangThai.ToString(),
             booking.BatDauDuKien, booking.KetThucDuKien,
             new Contact(booking.TenNguoiDat, booking.SoDienThoaiSnapshot, booking.EmailSnapshot),
-            booking.TongTamTinh, pets, depositDto, invoice, booking.EmailDelivery ?? "FAILED");
+            booking.TongTamTinh, pets, depositDto, invoice, booking.EmailDelivery ?? "FAILED", fees);
     }
 
     private static string? MaskReference(string? reference)

@@ -38,13 +38,19 @@
     </section>
     <details class="panel">
       <summary class="cursor-pointer font-bold">Bạn quên mã lịch hẹn?</summary>
-      <form class="mt-4 grid items-end gap-3 sm:grid-cols-[1fr_auto]" @submit.prevent="resend">
-        <label class="label" for="resend-email">Email đã dùng khi đặt lịch
-          <input id="resend-email" v-model="resendEmail" type="email" class="field" maxlength="150" required autocomplete="email" />
+      <form data-testid="resend-form" class="mt-4 grid items-end gap-3 sm:grid-cols-3" @submit.prevent="resend">
+        <label class="label" for="resend-phone">Số điện thoại *
+          <input id="resend-phone" v-model="resendPhone" data-testid="resend-phone" type="tel" class="field" pattern="[0-9]{10}" required autocomplete="tel" />
         </label>
-        <button class="btn-primary" :disabled="resending || cooldown > 0">{{ cooldown ? `Thử lại sau ${cooldown}s` : 'Gửi lại mã' }}</button>
+        <label class="label" for="resend-email">Email đã dùng khi đặt lịch *
+          <input id="resend-email" v-model="resendEmail" data-testid="resend-email" type="email" class="field" maxlength="150" required autocomplete="email" />
+        </label>
+        <label class="label" for="resend-date">Ngày hẹn (tùy chọn)
+          <input id="resend-date" v-model="resendDate" data-testid="resend-date" type="date" class="field" />
+        </label>
+        <button class="btn-primary sm:col-span-3 justify-self-start" :disabled="resending || cooldown > 0">{{ cooldown ? `Thử lại sau ${cooldown}s` : 'Gửi lại mã' }}</button>
       </form>
-      <p class="muted mt-3">Chỉ gửi các mã lịch hẹn chưa hoàn tất về email đã đăng ký. Bản mock không gửi email thật.</p>
+      <p class="muted mt-3">Chỉ gửi các mã lịch hẹn chưa hoàn tất về email đã đăng ký.</p>
       <p v-if="resendMessage" class="mt-3 text-sm" role="status">{{ resendMessage }}</p>
     </details>
     <div
@@ -57,10 +63,10 @@
           <div class="flex flex-wrap justify-between gap-3">
             <h2>Tiến trình lịch hẹn</h2>
             <span class="badge">{{
-              getBookingStatusBadge(booking.trangThai).label
+              getBookingStatusBadge(displayBookingStatus).label
             }}</span>
           </div>
-          <BookingProgress :status="booking.trangThai" />
+          <BookingProgress :status="displayBookingStatus" />
         </section>
         <section class="panel space-y-5">
           <h2>Tình trạng từng bé</h2>
@@ -121,6 +127,22 @@
               Tải cập nhật
             </button>
           </div>
+        </section>
+        <section
+          v-if="canCancelTracking"
+          data-testid="tracking-cancel-section"
+          class="panel space-y-4"
+        >
+          <h2>Hủy lịch hẹn</h2>
+          <form class="space-y-3" @submit.prevent="cancelOrder">
+            <label class="label">Lý do hủy *
+              <textarea v-model="cancelReason" data-testid="tracking-cancel-reason" class="field" rows="2" maxlength="1000" required :disabled="cancelBusy" />
+            </label>
+            <p v-if="cancelUncertain" role="status" class="text-sm">Chưa rõ kết quả hủy. Thử lại đúng yêu cầu.</p>
+            <button class="btn-danger" data-testid="tracking-cancel-submit" :disabled="cancelBusy">
+              {{ cancelUncertain ? 'Thử lại hủy lịch' : 'Xác nhận hủy lịch hẹn' }}
+            </button>
+          </form>
         </section>
         <section
           v-if="canAddon || booking.trangThai === 'COMPLETED'"
@@ -264,6 +286,7 @@ import { useBookingStore } from "@/stores/booking";
 import { bookingService } from "@/services/api/bookingService";
 import { catalogService } from "@/services/api/catalogService";
 import { useAction } from "@/composables/useAction";
+import { useSpaCommand } from "@/composables/useSpaCommand";
 import { dateLabel } from "@/utils/dates";
 import {
   formatCurrency,
@@ -281,27 +304,74 @@ const route = useRoute(),
   verified = ref(null),
   catalog = ref({ services: [] }),
   { busy, error, message, perform } = useAction();
-const resendEmail = ref(''), resendMessage = ref(''), resending = ref(false), cooldown = ref(0);
+const resendPhone = ref(''), resendEmail = ref(''), resendDate = ref(''), resendMessage = ref(''), resending = ref(false), cooldown = ref(0);
+const cancelReason = ref(''), cancelCmd = useSpaCommand();
+const { busy: cancelBusy, uncertain: cancelUncertain } = cancelCmd;
 let cooldownTimer;
 async function resend() {
   if (resending.value || cooldown.value) return;
   resending.value = true;
   try {
-    const result = await bookingService.resendTracking({ email: resendEmail.value });
-    resendMessage.value = result.data.message;
+    const result = await bookingService.resendTracking({
+      soDienThoai: resendPhone.value,
+      email: resendEmail.value,
+      ngayHen: resendDate.value || undefined,
+    });
+    resendMessage.value = result.data?.thongBao ?? result.data?.message ?? result.message;
     cooldown.value = 60;
     cooldownTimer = setInterval(() => { if (--cooldown.value <= 0) clearInterval(cooldownTimer); }, 1000);
-  } catch {
-    resendMessage.value = 'Không thể xử lý lúc này. Vui lòng thử lại sau.';
+  } catch (e) {
+    resendMessage.value = e?.message || 'Không thể xử lý lúc này. Vui lòng thử lại sau.';
   } finally { resending.value = false; }
 }
 const booking = computed(() => store.currentBooking),
+  displayBookingStatus = computed(() => {
+    const b = booking.value;
+    if (!b) return "";
+    if (b.trangThai === "IN_PROGRESS") {
+      const activePets = (b.chiTietDonList ?? []).filter(
+        (d) => d.trangThaiChamSoc !== "CANCELLED",
+      );
+      if (
+        activePets.length > 0 &&
+        activePets.every((d) => ["READY", "DONE"].includes(d.trangThaiChamSoc)) &&
+        activePets.some((d) => d.trangThaiChamSoc === "READY")
+      ) {
+        return "READY";
+      }
+    }
+    return b.trangThai;
+  }),
+  canCancelTracking = computed(() =>
+    Boolean(booking.value && Array.isArray(booking.value.hanhDongChoPhep) && booking.value.hanhDongChoPhep.includes("CANCEL")),
+  ),
   canAddon = computed(
     () =>
       booking.value &&
       ["CONFIRMED", "IN_PROGRESS"].includes(booking.value.trangThai) &&
       !booking.value.hoaDon,
   );
+async function cancelOrder() {
+  if (!verified.value || cancelBusy.value) return;
+  error.value = "";
+  message.value = "";
+  try {
+    if (!cancelUncertain.value && !cancelReason.value.trim()) throw new Error("Nhập lý do hủy lịch hẹn.");
+    await cancelCmd.run(
+      {
+        soDienThoai: verified.value.phone,
+        trackingCode: verified.value.trackingCode,
+        lyDo: cancelReason.value.trim(),
+      },
+      bookingService.cancelTrackingBooking,
+    );
+    cancelReason.value = "";
+    message.value = "Đã hủy lịch hẹn.";
+    await refresh();
+  } catch (e) {
+    error.value = e?.message || "Không thể hủy lịch hẹn.";
+  }
+}
 const request = reactive({
     type: "ADDON",
     detailId: "",
@@ -328,11 +398,12 @@ async function search() {
     });
   }
 }
-async function refresh() {
+async function refresh({ silent = false } = {}) {
   if (verified.value && !store.loading)
     await store.fetchByTracking(
       verified.value.trackingCode,
       verified.value.phone,
+      { preserveCurrent: true, silent },
     );
 }
 async function sendRequest() {
@@ -343,7 +414,7 @@ async function sendRequest() {
   }, "Đã gửi yêu cầu.");
 }
 const timer = setInterval(() => {
-  if (!document.hidden && verified.value && !busy.value) refresh();
+  if (!document.hidden && verified.value && !busy.value) refresh({ silent: true });
 }, 10000);
 onBeforeUnmount(() => {
   clearInterval(cooldownTimer);

@@ -14,13 +14,38 @@ const grants = {
 };
 // UI visibility capabilities can correspond to several backend permissions.
 const liveUiPermissions = new Map([
-  ["BOOKING_READ", ["BOOKING_APPROVE"]],
-  ["BOOKING_MANAGE", ["BOOKING_APPROVE"]],
+  ["BOOKING_READ", ["BOOKING_APPROVE", "BOOKING_CREATE", "CUSTOMER_LOOKUP"]],
+  ["BOOKING_MANAGE", ["BOOKING_APPROVE", "BOOKING_CREATE", "BOOKING_RESCHEDULE"]],
   ["CARE_UPDATE", ["CARE_UPDATE"]],
   ["SCHEDULE_SELF", ["SCHEDULE_REGISTER"]],
-  ["FINANCE_MANAGE", ["INVOICE_CREATE", "INVOICE_COLLECT"]],
+  ["FINANCE_MANAGE", ["INVOICE_CREATE", "INVOICE_COLLECT", "INVOICE_REVOKE", "DEPOSIT_CONFIRM", "DEPOSIT_REFUND"]],
   ["STAFF_MANAGE", ["SCHEDULE_APPROVE", "PERMISSION_MANAGE"]],
   ["SYSTEM_MANAGE", ["SYSTEM_CONFIG"]],
+]);
+
+const knownBackendPermissions = new Set([
+  "BOOKING_CREATE",
+  "BOOKING_APPROVE",
+  "BOOKING_RESCHEDULE",
+  "CUSTOMER_LOOKUP",
+  "CHECKIN_PERFORM",
+  "CARE_UPDATE",
+  "PHOTO_UPLOAD",
+  "PET_HANDOVER",
+  "INVOICE_CREATE",
+  "INVOICE_COLLECT",
+  "INVOICE_REVOKE",
+  "DEPOSIT_CONFIRM",
+  "DEPOSIT_REFUND",
+  "PET_CANCEL_LINE",
+  "EARLY_HANDOVER_APPROVE",
+  "SCHEDULE_REGISTER",
+  "SCHEDULE_APPROVE",
+  "PERMISSION_MANAGE",
+  "SYSTEM_CONFIG",
+  "REVIEW_READ",
+  "TRACKING_UNLOCK",
+  "PHOTO_EXCEPTION_APPROVE",
 ]);
 
 export function canAccess(user, capability) {
@@ -31,7 +56,12 @@ export function canAccess(user, capability) {
     if ((user.dangHoatDong ?? user.isActive) === false) return false;
     const permissions = Array.isArray(user.quyen) ? user.quyen : [];
     const required = liveUiPermissions.get(capability);
-    if (!required) return permissions.includes(capability);
+    if (!required) {
+      return (
+        (user.vaiTro === "ADMIN" && knownBackendPermissions.has(capability)) ||
+        permissions.includes(capability)
+      );
+    }
     return (
       user.vaiTro === "ADMIN" ||
       required.some((permission) => permissions.includes(permission))

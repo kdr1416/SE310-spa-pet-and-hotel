@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PetSpa — Mô phỏng luồng chăm sóc mới (Sprint 3)</title>
+<!--
+  MOCKUP / SPIKE — không phải code production.
+  Mô phỏng M3 (gợi ý phân công), M5 (bảng chăm sóc theo trạng thái), M2 (cảnh báo khách), M1 (email outbox)
+  theo spec docs/superpowers/specs/2026-12-03-sprint3-enterprise-readiness-design.md.
+  Dữ liệu giả, không gọi API. Quy tắc trạng thái theo Q08: NOT_ARRIVED → WAITING → IN_PROGRESS (ảnh đầu) → READY (ảnh cuối) → DONE (sau hóa đơn PAID).
+-->
+<style>
+  :root{
+    --p50:#fff7ed;--p100:#ffedd5;--p200:#fed7aa;--p500:#ea580c;--p600:#c2410c;--p700:#9a3412;--p900:#7c2d12;
+    --bg:#faf8f5;--surface:#fff;--subtle:#fffdf9;--border:#f0e9df;--fg:#0f172a;--muted:#57534e;
+    --orange-bg:#fff8f3;--orange-bd:#fed7aa;--amber-bg:#fffdf0;--amber-bd:#fde68a;--amber:#b45309;
+    --emerald-bg:#f0fbf5;--emerald-bd:#a7f3d0;--emerald:#047857;--blue-bg:#f0f7ff;--blue-bd:#bfdbfe;--blue:#1d4ed8;
+    --slate-bg:#f8fafc;--slate-bd:#e2e8f0;--red-bg:#fef2f2;--red-bd:#fecaca;--red:#b91c1c;--violet-bg:#f5f3ff;--violet-bd:#ddd6fe;--violet:#6d28d9;
+    --shadow:0 4px 16px -2px rgba(120,53,15,.06);--shadow-md:0 8px 24px -4px rgba(234,88,12,.14);
+    --sunset:linear-gradient(135deg,#ea580c 0%,#f97316 45%,#f59e0b 100%);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);font-size:14px}
+  h1,h2,h3{font-family:Nunito,system-ui,sans-serif;margin:0}
+  button{font:inherit;cursor:pointer}
+  button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--p500);outline-offset:2px}
+  .spike{background:#1e293b;color:#fef3c7;font-size:12px;padding:6px 16px;text-align:center}
+  header.top{display:flex;align-items:center;gap:16px;padding:14px 20px;background:var(--surface);border-bottom:1px solid var(--border);flex-wrap:wrap}
+  .logo{width:38px;height:38px;border-radius:14px;background:var(--sunset);display:grid;place-items:center;color:#fff;font-weight:900}
+  .top h1{font-size:19px}
+  .top .sub{color:var(--muted);font-size:12px}
+  .grow{flex:1}
+  .seg{display:inline-flex;background:var(--p50);border:1px solid var(--p100);border-radius:12px;padding:3px}
+  .seg button{border:0;background:transparent;padding:6px 12px;border-radius:9px;color:var(--p700);font-weight:600}
+  .seg button[aria-pressed=true]{background:var(--surface);box-shadow:var(--shadow);color:var(--p600)}
+  select,input[type=number],input[type=text],textarea{border:1px solid var(--border);border-radius:10px;padding:7px 10px;background:var(--surface);font:inherit;color:var(--fg)}
+  .who{display:flex;align-items:center;gap:8px;font-size:13px}
+  .avatar{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:12px;color:#fff;flex:none}
+  .clock{font-weight:700;color:var(--p600);background:var(--p50);padding:6px 10px;border-radius:10px;border:1px solid var(--p100)}
+
+  .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:16px 20px 0}
+  .stat{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:12px 14px;box-shadow:var(--shadow)}
+  .stat b{font-family:Nunito;font-size:22px;display:block}
+  .stat span{color:var(--muted);font-size:12px}
+
+  .board{display:grid;grid-template-columns:repeat(6,minmax(220px,1fr));gap:12px;padding:16px 20px 24px;overflow-x:auto}
+  .col{background:var(--surface);border:1px solid var(--border);border-radius:18px;display:flex;flex-direction:column;min-height:420px}
+  .col-h{padding:10px 12px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px;border-radius:18px 18px 0 0}
+  .col-h h2{font-size:14px}
+  .count{margin-left:auto;font-size:12px;font-weight:700;border-radius:999px;padding:2px 8px;background:#fff;border:1px solid var(--border)}
+  .col-b{padding:10px;display:flex;flex-direction:column;gap:10px;flex:1}
+  .empty{color:var(--muted);font-size:12px;text-align:center;padding:20px 8px;border:1px dashed var(--border);border-radius:12px}
+
+  .card{background:var(--subtle);border:1px solid var(--border);border-radius:14px;padding:10px 11px;box-shadow:var(--shadow);text-align:left;width:100%;color:inherit;transition:box-shadow .15s,transform .15s}
+  .card:hover{box-shadow:var(--shadow-md);transform:translateY(-1px)}
+  .card .row{display:flex;align-items:center;gap:6px}
+  .pet{font-weight:800;font-family:Nunito;font-size:15px}
+  .meta{color:var(--muted);font-size:12px;margin-top:2px}
+  .chips{display:flex;flex-wrap:wrap;gap:4px;margin:7px 0}
+  .chip{font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;border:1px solid}
+  .chip.spa{background:var(--orange-bg);border-color:var(--orange-bd);color:var(--p700)}
+  .chip.hotel{background:var(--blue-bg);border-color:var(--blue-bd);color:var(--blue)}
+  .chip.combo{background:var(--violet-bg);border-color:var(--violet-bd);color:var(--violet)}
+  .chip.extra{background:var(--emerald-bg);border-color:var(--emerald-bd);color:var(--emerald)}
+  .foot{display:flex;align-items:center;gap:6px;font-size:12px;margin-top:6px;color:var(--muted)}
+  .due{margin-left:auto;font-weight:700}
+  .due.late{color:var(--red)} .due.soon{color:var(--amber)} .due.ok{color:var(--emerald)}
+  .warn{font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px}
+  .warn.WARNING{background:var(--amber-bg);color:var(--amber);border:1px solid var(--amber-bd)}
+  .warn.BLOCKED{background:var(--red-bg);color:var(--red);border:1px solid var(--red-bd)}
+  .quick{margin-top:8px;width:100%;border:0;border-radius:10px;padding:7px;font-weight:700;background:var(--p500);color:#fff}
+  .quick:hover{background:var(--p600)}
+  .quick.ghost{background:var(--p50);color:var(--p700);border:1px solid var(--p100)}
+  .mini{width:20px;height:20px;font-size:10px}
+
+  /* state colors (text + color, không chỉ màu) */
+  .s-NOT_ARRIVED .col-h{background:var(--slate-bg)}
+  .s-WAITING .col-h{background:var(--amber-bg)}
+  .s-IN_PROGRESS .col-h{background:var(--emerald-bg)}
+  .s-PAUSED .col-h{background:var(--red-bg)}
+  .s-READY .col-h{background:var(--blue-bg)}
+  .s-DONE .col-h{background:#f5f5f4}
+  .dot{width:10px;height:10px;border-radius:50%}
+
+  /* drawer */
+  .scrim{position:fixed;inset:0;background:rgba(15,23,42,.35);display:none;z-index:20}
+  .scrim.open{display:block}
+  aside.drawer{position:fixed;top:0;right:0;height:100%;width:min(520px,100%);background:var(--surface);z-index:21;transform:translateX(100%);transition:transform .2s;display:flex;flex-direction:column;box-shadow:-12px 0 36px rgba(0,0,0,.12)}
+  aside.drawer.open{transform:none}
+  .d-h{padding:16px 18px;border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:flex-start}
+  .d-b{padding:16px 18px;overflow:auto;flex:1;display:flex;flex-direction:column;gap:14px}
+  .d-f{padding:12px 18px;border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap}
+  .x{margin-left:auto;border:0;background:var(--p50);border-radius:10px;width:34px;height:34px;font-size:18px;color:var(--p700)}
+  .sec{border:1px solid var(--border);border-radius:14px;padding:12px}
+  .sec h3{font-size:13px;margin-bottom:8px;color:var(--p900)}
+  .kv{display:grid;grid-template-columns:120px 1fr;gap:4px 10px;font-size:13px}
+  .kv dt{color:var(--muted)} .kv dd{margin:0}
+  .btn{border:1px solid var(--border);background:var(--surface);border-radius:12px;padding:9px 14px;font-weight:700;color:var(--fg)}
+  .btn.primary{background:var(--p600);border-color:var(--p600);color:#fff}
+  .btn.primary:disabled{background:#d6d3d1;border-color:#d6d3d1;cursor:not-allowed}
+  .btn.danger{color:var(--red);border-color:var(--red-bd)}
+  .banner{border-radius:12px;padding:10px 12px;font-size:13px;border:1px solid}
+  .banner.WARNING{background:var(--amber-bg);border-color:var(--amber-bd);color:#78350f}
+  .banner.BLOCKED{background:var(--red-bg);border-color:var(--red-bd);color:#7f1d1d}
+  .banner.info{background:var(--blue-bg);border-color:var(--blue-bd);color:#1e3a8a}
+  .stepper{display:flex;gap:4px;font-size:11px}
+  .stepper span{flex:1;text-align:center;padding:5px 2px;border-radius:8px;background:#f5f5f4;color:var(--muted);font-weight:600}
+  .stepper span.done{background:var(--emerald-bg);color:var(--emerald)}
+  .stepper span.cur{background:var(--p500);color:#fff}
+  .photo{display:flex;gap:8px;align-items:center}
+  .ph{width:64px;height:48px;border-radius:10px;border:2px dashed var(--border);display:grid;place-items:center;font-size:20px;color:var(--muted)}
+  .ph.ok{border-style:solid;border-color:var(--emerald-bd);background:var(--emerald-bg)}
+  .check{display:flex;align-items:center;gap:8px;padding:5px 0}
+  .tl{list-style:none;margin:0;padding:0;font-size:12px}
+  .tl li{padding:4px 0 4px 14px;border-left:2px solid var(--p100);position:relative}
+  .tl li::before{content:"";position:absolute;left:-5px;top:9px;width:8px;height:8px;border-radius:50%;background:var(--p500)}
+  .tl time{color:var(--muted);margin-right:6px}
+
+  /* assignment candidates */
+  .cand{display:flex;align-items:center;gap:10px;border:1px solid var(--border);border-radius:12px;padding:8px 10px;cursor:pointer}
+  .cand + .cand{margin-top:6px}
+  .cand.sel{border-color:var(--p500);box-shadow:0 0 0 2px var(--p100)}
+  .cand input{accent-color:var(--p600)}
+  .bar{height:6px;border-radius:99px;background:#f5f5f4;overflow:hidden;margin-top:4px}
+  .bar i{display:block;height:100%;border-radius:99px}
+  .score{font-family:Nunito;font-weight:900;font-size:18px;min-width:38px;text-align:right}
+  .rec{font-size:10px;font-weight:800;background:var(--sunset);color:#fff;padding:2px 6px;border-radius:999px}
+  .why{font-size:11px;color:var(--muted)}
+
+  .toasts{position:fixed;left:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;z-index:30;max-width:380px}
+  .toast{background:#1e293b;color:#f8fafc;border-radius:12px;padding:10px 12px;font-size:13px;box-shadow:var(--shadow-md);display:flex;gap:8px}
+  .toast small{display:block;color:#cbd5e1}
+  .outbox{position:fixed;right:20px;bottom:20px;z-index:19}
+  .outbox button{border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:8px 14px;font-weight:700;box-shadow:var(--shadow-md)}
+  .ob-list{font-size:12px}
+  .ob-list td,.ob-list th{padding:5px 6px;border-bottom:1px solid var(--border);text-align:left}
+  .pill{font-size:11px;font-weight:700;padding:1px 6px;border-radius:999px;background:var(--amber-bg);color:var(--amber)}
+  .pill.SENT{background:var(--emerald-bg);color:var(--emerald)}
+  @media (max-width:900px){.stats{grid-template-columns:repeat(2,1fr)}}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<div class="spike" role="note">MOCKUP Sprint 3 — dữ liệu giả, không gọi API · M5 bảng chăm sóc · M3 gợi ý phân công · M2 cảnh báo khách · M1 email outbox</div>
+
+<header class="top">
+  <div class="logo" aria-hidden="true">🐾</div>
+  <div><h1>Bảng chăm sóc hôm nay</h1><div class="sub" id="dateLbl"></div></div>
+  <div class="grow"></div>
+  <div class="seg" role="group" aria-label="Phạm vi">
+    <button id="fMine" aria-pressed="true">Của tôi</button>
+    <button id="fAll" aria-pressed="false">Tất cả</button>
+  </div>
+  <label class="sr" for="shiftSel">Ca</label>
+  <select id="shiftSel" aria-label="Lọc theo ca">
+    <option value="">Mọi ca</option>
+    <option value="S">Ca sáng 08:00–12:00</option>
+    <option value="C">Ca chiều 13:00–17:00</option>
+  </select>
+  <label class="who">Đăng nhập:
+    <select id="actorSel" aria-label="Người đăng nhập">
+      <option value="lan">Lan — Nhân viên</option>
+      <option value="minh">Minh — Nhân viên</option>
+      <option value="tuan">Tuấn — Quản trị</option>
+    </select>
+  </label>
+  <span class="clock" title="Giờ mô phỏng" id="clock">10:15</span>
+</header>
+
+<section class="stats" aria-label="Tổng quan">
+  <div class="stat"><b id="stWait">0</b><span>Chờ tiếp nhận</span></div>
+  <div class="stat"><b id="stDoing">0</b><span>Đang xử lý (chờ làm / đang làm / tạm dừng)</span></div>
+  <div class="stat"><b id="stReady">0</b><span>Sẵn sàng bàn giao</span></div>
+  <div class="stat"><b id="stLate">0</b><span>Sắp/quá hạn ca</span></div>
+</section>
+
+<main class="board" id="board" aria-label="Bảng trạng thái chăm sóc"></main>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dTitle" aria-hidden="true"></aside>
+
+<div class="outbox"><button id="obBtn">✉️ Email outbox <span id="obCount" class="pill">0</span></button></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script>
+/* ===================== Dữ liệu giả ===================== */
+const STAFF = {
+  lan:{name:'Lan',role:'STAFF',color:'#ea580c',week:9},
+  minh:{name:'Minh',role:'STAFF',color:'#0d9488',week:14},
+  hoa:{name:'Hòa',role:'STAFF',color:'#7c3aed',week:6},
+  tuan:{name:'Tuấn',role:'ADMIN',color:'#1d4ed8',week:3},
+};
+// Ca APPROVED hôm nay (E14 chỉ trả người có ca APPROVED + quyền CARE_UPDATE)
+const ROSTER = { S:['lan','minh','hoa'], C:['lan','hoa','tuan'] };
+const SHIFTS = { S:{name:'Ca sáng',start:'08:00',end:'12:00',minutes:240}, C:{name:'Ca chiều',start:'13:00',end:'17:00',minutes:240} };
+const STATES = [
+  {k:'NOT_ARRIVED',label:'Chờ tiếp nhận',color:'#64748b'},
+  {k:'WAITING',label:'Chờ làm',color:'#f59e0b'},
+  {k:'IN_PROGRESS',label:'Đang làm',color:'#10b981'},
+  {k:'PAUSED',label:'Tạm dừng',color:'#ef4444'},
+  {k:'READY',label:'Sẵn sàng bàn giao',color:'#3b82f6'},
+  {k:'DONE',label:'Đã bàn giao',color:'#78716c'},
+];
+const LABEL = Object.fromEntries(STATES.map(s=>[s.k,s.label]));
+const NOW_MIN = 10*60+15;
+
+let pets = [
+  {pet:'Mochi',species:'Chó Poodle',size:'S',cust:'Nguyễn Thu Hà',phone:'0901234588',tracking:'PS-7KQ2-M9XD',
+   services:[{t:'combo',n:'Combo Tắm + Cắt tỉa',m:90,parts:['Tắm','Sấy','Cắt tỉa']}],room:null,shift:'S',state:'IN_PROGRESS',who:'lan',
+   photoStart:true,photoEnd:false,done:['Tắm'],risk:null,invoice:'NONE',log:[['08:20','Check-in · cân 4,2kg · lông: rối nhẹ'],['08:35','Lan bắt đầu chăm sóc (ảnh đầu)']]},
+  {pet:'Bơ',species:'Mèo Anh lông ngắn',size:'M',cust:'Trần Quốc Bảo',phone:'0934556712',tracking:'PS-3HF8-QA21',
+   services:[{t:'spa',n:'Tắm thường',m:45}],room:null,shift:'S',state:'WAITING',who:'lan',photoStart:false,photoEnd:false,done:[],
+   risk:{muc:'WARNING',lyDo:'2 lần no-show trong 90 ngày — gọi xác nhận trước khi nhận pet.'},invoice:'NONE',log:[['09:50','Check-in · cân 5,1kg · lông: bình thường']]},
+  {pet:'Lucky',species:'Chó Corgi',size:'M',cust:'Lê Minh Châu',phone:'0987001122',tracking:'PS-9TZP-LL40',
+   services:[{t:'spa',n:'Tắm thường',m:60},{t:'extra',n:'Vệ sinh tai',m:15}],room:null,shift:'S',state:'NOT_ARRIVED',who:null,photoStart:false,photoEnd:false,done:[],
+   risk:null,invoice:'NONE',vacc:true,log:[]},
+  {pet:'Sữa',species:'Chó Samoyed',size:'L',cust:'Phạm Gia Huy',phone:'0912889034',tracking:'PS-2BWM-EX77',
+   services:[{t:'hotel',n:'Lưu trú 2 đêm',m:0},{t:'spa',n:'Tắm + Sấy',m:75}],room:'Phòng Deluxe (chó lớn)',shift:'S',state:'NOT_ARRIVED',who:null,photoStart:false,photoEnd:false,done:[],
+   risk:{muc:'BLOCKED',lyDo:'Hành vi gây rối tại quầy 11/2026 — chỉ nhận đặt tại quầy, quản lý duyệt.'},invoice:'NONE',log:[]},
+  {pet:'Tiêu',species:'Mèo ta',size:'S',cust:'Đỗ Thị Mai',phone:'0978123400',tracking:'PS-5RCN-KD18',
+   services:[{t:'spa',n:'Cắt móng + Vệ sinh',m:30}],room:null,shift:'S',state:'READY',who:'minh',photoStart:true,photoEnd:true,done:[],
+   risk:null,invoice:'UNPAID',log:[['08:10','Check-in'],['08:15','Minh bắt đầu (ảnh đầu)'],['08:50','Sẵn sàng bàn giao (ảnh cuối)'],['08:55','Tạo hóa đơn — chưa thanh toán']]},
+  {pet:'Kem',species:'Chó Phốc sóc',size:'S',cust:'Vũ Hoàng Long',phone:'0905667788',tracking:'PS-8YUE-PP03',
+   services:[{t:'combo',n:'Combo Spa trọn gói',m:120,parts:['Tắm','Sấy','Cắt tỉa','Vệ sinh tai']}],room:null,shift:'S',state:'PAUSED',who:'minh',photoStart:true,photoEnd:false,done:['Tắm','Sấy'],
+   pauseReason:'Phát hiện vết xước ở chân — chờ khách xác nhận qua điện thoại',risk:null,invoice:'NONE',log:[['08:05','Check-in'],['08:20','Minh bắt đầu'],['09:30','Tạm dừng: phát hiện vết xước']]},
+  {pet:'Bông',species:'Chó Maltese',size:'S',cust:'Hồ Ngọc Ánh',phone:'0939001234',tracking:'PS-4MNA-RT55',
+   services:[{t:'spa',n:'Tắm thường',m:45}],room:null,shift:'C',state:'NOT_ARRIVED',who:null,photoStart:false,photoEnd:false,done:[],risk:null,invoice:'NONE',log:[]},
+  {pet:'Gấu',species:'Chó Golden',size:'XL',cust:'Ngô Văn Tài',phone:'0918223344',tracking:'PS-6QWE-ZX90',
+   services:[{t:'spa',n:'Tắm + Cắt tỉa',m:105}],room:null,shift:'S',state:'DONE',who:'hoa',photoStart:true,photoEnd:true,done:[],risk:null,invoice:'PAID',
+   log:[['08:00','Check-in'],['08:05','Hòa bắt đầu'],['09:40','Sẵn sàng'],['09:55','Thu tiền · bàn giao cho khách']]},
+].map((p,i)=>({...p,_k:'k'+i}));
+
+let actor='lan', scope='mine', shiftFilter='';
+const outbox=[];
+
+/* ===================== Tiện ích ===================== */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clock=()=>{const h=String(Math.floor(NOW_MIN/60)).padStart(2,'0'),m=String(NOW_MIN%60).padStart(2,'0');return h+':'+m};
+const toMin=t=>{const[a,b]=t.split(':').map(Number);return a*60+b};
+const isAdmin=()=>STAFF[actor].role==='ADMIN';
+function dueInfo(p){
+  if(p.state==='DONE') return {txt:'Đã xong',cls:'ok'};
+  const end=toMin(SHIFTS[p.shift].end), left=end-NOW_MIN;
+  if(left<0) return {txt:'Quá hạn '+fmtDur(-left),cls:'late'};
+  return {txt:'Còn '+fmtDur(left),cls:left<=60?'soon':'ok'};
+}
+const fmtDur=m=>(m>=60?Math.floor(m/60)+'g':'')+(m%60?String(m%60).padStart(m>=60?2:1,'0')+'p':'');
+const minutes=p=>p.services.reduce((s,x)=>s+x.m,0);
+const avatar=(id,cls='')=>id?`<span class="avatar ${cls}" style="background:${STAFF[id].color}" aria-hidden="true">${STAFF[id].name[0]}</span>`:'';
+function toast(title,sub){const el=document.createElement('div');el.className='toast';el.innerHTML=`<span aria-hidden="true">✉️</span><div>${esc(title)}<small>${esc(sub||'')}</small></div>`;$('#toasts').appendChild(el);setTimeout(()=>el.remove(),5200)}
+function log(p,msg){p.log.push([clock(),msg])}
+
+/* M1 — enqueue email outbox (dồn SERVICES_CHANGED trong 10 phút) */
+function enqueue(type,p,detail){
+  if(type==='SERVICES_CHANGED'){
+    const ex=outbox.find(o=>o.type===type&&o.tracking===p.tracking&&o.status==='PENDING');
+    if(ex){ex.detail.push(detail);toast('Đã gộp vào email đang chờ','Thay đổi dịch vụ của '+p.pet+' — gửi 1 email sau 10 phút');renderOb();return}
+  }
+  outbox.push({type,tracking:p.tracking,to:p.cust,detail:[detail],status:'PENDING',at:clock()});
+  const names={SERVICES_CHANGED:'Thông báo thay đổi dịch vụ',READY_FOR_PICKUP:'Thông báo pet sẵn sàng đón',BOOKING_CANCELLED:'Thông báo hủy'};
+  toast('Email đã xếp hàng: '+(names[type]||type),'Gửi tới email lần đặt của '+p.cust+' · worker gửi + thử lại nếu SMTP lỗi');
+  renderOb();
+}
+function renderOb(){$('#obCount').textContent=outbox.filter(o=>o.status==='PENDING').length}
+
+/* M3 — chấm điểm ứng viên (công thức đề xuất trong spec R3.2) */
+function candidates(p){
+  const ids=ROSTER[p.shift];
+  const active=s=>['WAITING','IN_PROGRESS','PAUSED'].includes(s);
+  const rows=ids.map(id=>{
+    const mine=pets.filter(x=>x.who===id&&x.shift===p.shift&&x.state!=='DONE'&&x._k!==p._k);
+    const phut=mine.reduce((s,x)=>s+minutes(x),0);
+    const dang=pets.filter(x=>x.who===id&&active(x.state)&&x._k!==p._k).length;
+    return {id,phut,dang,week:STAFF[id].week,soPet:mine.length};
+  });
+  const maxW=Math.max(...rows.map(r=>r.week),1), cap=SHIFTS[p.shift].minutes;
+  rows.forEach(r=>{
+    const a=Math.min(1,r.phut/cap),b=Math.min(1,r.dang/4),c=Math.min(1,r.week/maxW);
+    r.score=Math.round(100-60*a-25*b-15*c);
+    r.why=[];
+    if(r.soPet===0) r.why.push('Chưa giữ pet nào trong ca');
+    else r.why.push(`Đang giữ ${r.soPet} pet · ${r.phut} phút trong ca`);
+    if(r.week===Math.min(...rows.map(x=>x.week))) r.why.push('Ít việc nhất 7 ngày qua');
+    if(r.week===maxW) r.why.push('Nhiều việc nhất 7 ngày qua');
+    r.load=a;
+  });
+  rows.sort((x,y)=>y.score-x.score||x.week-y.week);
+  if(rows.length) rows[0].rec=true;
+  return rows;
+}
+
+/* ===================== Render bảng ===================== */
+function visible(p){
+  if(shiftFilter&&p.shift!==shiftFilter) return false;
+  if(scope==='mine'&&p.state!=='NOT_ARRIVED'&&p.who!==actor) return false;
+  return true;
+}
+function primaryAction(p){
+  const mine=p.who===actor||isAdmin();
+  switch(p.state){
+    case 'NOT_ARRIVED': return {label:'Tiếp nhận (check-in)',ghost:false};
+    case 'WAITING': return mine?{label:'Bắt đầu chăm sóc'}:null;
+    case 'IN_PROGRESS': return mine?{label:'Cập nhật tiến độ',ghost:true}:null;
+    case 'PAUSED': return mine?{label:'Tiếp tục'}:null;
+    case 'READY': return {label:p.invoice==='PAID'?'Bàn giao cho khách':'Thu tiền & bàn giao',ghost:p.invoice!=='PAID'};
+    default: return null;
+  }
+}
+function cardHtml(p){
+  const d=dueInfo(p), sh=SHIFTS[p.shift], act=primaryAction(p);
+  const chips=p.services.map(s=>`<span class="chip ${s.t}">${esc(s.n)}</span>`).join('');
+  const prog=p.services.find(s=>s.parts)?` · ${p.done.length}/${p.services.find(s=>s.parts).parts.length} bước`:'';
+  return `<article><button class="card" data-open="${p._k}" aria-label="Mở chi tiết ${esc(p.pet)}">
+    <div class="row"><span class="pet">${esc(p.pet)}</span><span class="meta">· ${esc(p.species)} · size ${p.size}</span></div>
+    <div class="meta">${esc(p.cust)} · ***${p.phone.slice(-4)}</div>
+    ${p.risk?`<div style="margin-top:5px"><span class="warn ${p.risk.muc}">${p.risk.muc==='BLOCKED'?'⛔ Khách bị hạn chế':'⚠️ Khách cần lưu ý'}</span></div>`:''}
+    <div class="chips">${chips}</div>
+    ${p.room?`<div class="meta">🏠 ${esc(p.room)}</div>`:''}
+    ${p.state==='PAUSED'?`<div class="meta" style="color:var(--red)">⏸ ${esc(p.pauseReason)}</div>`:''}
+    ${p.state==='READY'?`<div class="meta">🧾 Hóa đơn: <b>${p.invoice==='PAID'?'Đã thanh toán':p.invoice==='UNPAID'?'Chưa thanh toán':'Chưa tạo'}</b></div>`:''}
+    <div class="foot">${avatar(p.who,'mini')}<span>${p.who?esc(STAFF[p.who].name):'Chưa phân công'}${prog}</span>
+      <span class="due ${d.cls}" title="${sh.name} ${sh.start}–${sh.end}">${sh.name} · ${d.txt}</span></div>
+  </button>${act?`<button class="quick ${act.ghost?'ghost':''}" data-act="${p._k}">${act.label}</button>`:''}</article>`;
+}
+function render(){
+  $('#board').innerHTML=STATES.map(s=>{
+    const list=pets.filter(p=>p.state===s.k&&visible(p));
+    return `<section class="col s-${s.k}" aria-labelledby="h-${s.k}">
+      <div class="col-h"><span class="dot" style="background:${s.color}" aria-hidden="true"></span><h2 id="h-${s.k}">${s.label}</h2><span class="count" aria-label="${list.length} pet">${list.length}</span></div>
+      <div class="col-b">${list.length?list.map(cardHtml).join(''):`<div class="empty">Không có pet ở bước này</div>`}</div></section>`;
+  }).join('');
+  const v=pets.filter(visible);
+  $('#stWait').textContent=v.filter(p=>p.state==='NOT_ARRIVED').length;
+  $('#stDoing').textContent=v.filter(p=>['WAITING','IN_PROGRESS','PAUSED'].includes(p.state)).length;
+  $('#stReady').textContent=v.filter(p=>p.state==='READY').length;
+  $('#stLate').textContent=v.filter(p=>dueInfo(p).cls!=='ok').length;
+}
+
+/* ===================== Drawer chi tiết + hành động ===================== */
+let openKey=null, lastFocus=null;
+function openDrawer(k){lastFocus=document.activeElement;openKey=k;drawer();$('#drawer').classList.add('open');$('#scrim').classList.add('open');$('#drawer').setAttribute('aria-hidden','false');setTimeout(()=>$('#drawer .x').focus(),50)}
+function closeDrawer(){openKey=null;$('#drawer').classList.remove('open');$('#scrim').classList.remove('open');$('#drawer').setAttribute('aria-hidden','true');lastFocus&&lastFocus.focus()}
+function stepper(p){
+  const order=['NOT_ARRIVED','WAITING','IN_PROGRESS','READY','DONE'];
+  const cur=p.state==='PAUSED'?2:order.indexOf(p.state);
+  return `<div class="stepper" aria-label="Tiến trình">${order.map((k,i)=>`<span class="${i<cur?'done':i===cur?'cur':''}">${i===2&&p.state==='PAUSED'?'Tạm dừng':LABEL[k]}</span>`).join('')}</div>`;
+}
+function drawer(){
+  const p=pets.find(x=>x._k===openKey); if(!p) return;
+  const sh=SHIFTS[p.shift], mine=p.who===actor||isAdmin(), combo=p.services.find(s=>s.parts);
+  let body='', foot='';
+  if(p.risk) body+=`<div class="banner ${p.risk.muc}" role="alert"><b>${p.risk.muc==='BLOCKED'?'⛔ Khách bị hạn chế đặt online':'⚠️ Khách cần lưu ý'}</b><br>${esc(p.risk.lyDo)}</div>`;
+  body+=stepper(p);
+  body+=`<div class="sec"><h3>Thông tin lượt chăm sóc</h3><dl class="kv">
+    <dt>Khách</dt><dd>${esc(p.cust)} · ${p.phone.slice(0,4)}***${p.phone.slice(-3)}</dd>
+    <dt>Dịch vụ</dt><dd>${p.services.map(s=>`<span class="chip ${s.t}">${esc(s.n)}${s.m?` · ${s.m}p`:''}</span>`).join(' ')}</dd>
+    ${p.room?`<dt>Phòng</dt><dd>${esc(p.room)}</dd>`:''}
+    <dt>Ca</dt><dd>${sh.name} ${sh.start}–${sh.end} · <span class="due ${dueInfo(p).cls}">${dueInfo(p).txt}</span></dd>
+    <dt>Phụ trách</dt><dd>${p.who?avatar(p.who,'mini')+' '+esc(STAFF[p.who].name):'Chưa phân công'}</dd>
+    <dt>Mã tra cứu</dt><dd><code>${p.tracking}</code> <button class="btn" style="padding:2px 8px" data-copy="${p.tracking}">Sao chép</button></dd>
+  </dl></div>`;
+
+  if(p.state==='NOT_ARRIVED'){
+    body+=`<div class="sec"><h3>Tiếp nhận</h3>
+      <label>Cân thực tế (kg) <input type="number" id="ciW" step="0.1" min="0.1" value="" style="width:90px"></label>
+      <label style="margin-left:10px">Tình trạng lông <select id="ciFur"><option>Bình thường</option><option>Rối nhẹ</option><option>Rối nặng</option><option>Có ve/rận</option></select></label>
+      ${p.vacc?`<div class="check"><input type="checkbox" id="ciVacc"><label for="ciVacc">Đã kiểm tra giấy tiêm hợp lệ tại ngày check-in (bắt buộc với dịch vụ này)</label></div>`:''}
+    </div>`;
+    body+=assignSection(p,'Phân công người chăm sóc');
+    foot=`<button class="btn primary" id="doCheckin">Xác nhận tiếp nhận</button>`;
+  }
+  if(p.state==='WAITING'){
+    body+=photoSec(p,'start');
+    foot=mine?`<button class="btn primary" id="doStart" ${p.photoStart?'':'disabled'}>Bắt đầu chăm sóc</button>`:noPerm();
+  }
+  if(p.state==='IN_PROGRESS'){
+    if(combo) body+=`<div class="sec"><h3>Các bước combo (${p.done.length}/${combo.parts.length})</h3>${combo.parts.map(x=>`<div class="check"><input type="checkbox" id="pt-${esc(x)}" data-part="${esc(x)}" ${p.done.includes(x)?'checked disabled':''} ${mine?'':'disabled'}><label for="pt-${esc(x)}">${esc(x)}</label></div>`).join('')}</div>`;
+    body+=photoSec(p,'end');
+    body+=`<div class="sec"><h3>Dịch vụ thêm (phát sinh)</h3><select id="exSel"><option value="">— chọn —</option><option>Vệ sinh tai|15</option><option>Cắt móng|10</option><option>Tắm khử mùi|20</option></select> <button class="btn" id="doExtra" ${mine?'':'disabled'}>Thêm</button>
+      <div class="why" style="margin-top:6px">Thêm dịch vụ sẽ xếp 1 email "thay đổi dịch vụ" cho khách; nhiều thay đổi trong 10 phút được gộp thành 1 email.</div></div>`;
+    const ready=(!combo||p.done.length===combo.parts.length)&&p.photoEnd;
+    foot=mine?`<button class="btn primary" id="doReady" ${ready?'':'disabled'} title="${ready?'':'Cần hoàn tất mọi bước và có ảnh cuối'}">Đánh dấu sẵn sàng bàn giao</button><button class="btn danger" id="doPause">Tạm dừng</button>`:noPerm();
+  }
+  if(p.state==='PAUSED'){
+    body+=`<div class="banner info"><b>Lý do tạm dừng:</b> ${esc(p.pauseReason)}</div>`;
+    foot=mine?`<button class="btn primary" id="doResume">Tiếp tục chăm sóc</button>`:noPerm();
+  }
+  if(p.state==='READY'){
+    body+=`<div class="sec"><h3>Thanh toán & bàn giao</h3><p style="margin:0 0 8px">Hóa đơn: <b>${p.invoice==='PAID'?'Đã thanh toán':p.invoice==='UNPAID'?'Chưa thanh toán':'Chưa tạo'}</b></p>
+      <div class="why">Theo quy tắc hiện hành: chỉ bàn giao (DONE) sau khi hóa đơn đã thanh toán. Thu tiền và bàn giao là 2 thao tác riêng.</div></div>`;
+    foot=p.invoice!=='PAID'?`<button class="btn primary" id="doPay">Thu tiền (mô phỏng)</button>`:`<button class="btn primary" id="doHandover">Bàn giao cho khách</button>`;
+  }
+  if(p.state!=='DONE'&&p.state!=='NOT_ARRIVED'&&(isAdmin()||p.who===actor)){
+    body+=`<details class="sec"><summary style="cursor:pointer;font-weight:700;color:var(--p900)">Chuyển người phụ trách</summary><div style="margin-top:8px">${assignSection(p,null)}</div>
+      <button class="btn" id="doReassign" style="margin-top:8px">Chuyển</button></details>`;
+  }
+  body+=`<div class="sec"><h3>Nhật ký</h3>${p.log.length?`<ul class="tl">${p.log.map(([t,m])=>`<li><time>${t}</time>${esc(m)}</li>`).join('')}</ul>`:'<div class="why">Chưa có hoạt động.</div>'}</div>`;
+
+  $('#drawer').innerHTML=`<div class="d-h"><div><h2 id="dTitle">${esc(p.pet)} <span class="meta" style="font-size:13px">${esc(p.species)} · size ${p.size}</span></h2>
+    <div class="meta">${LABEL[p.state]}</div></div><button class="x" aria-label="Đóng">×</button></div>
+    <div class="d-b">${body}</div><div class="d-f">${foot}</div>`;
+  wire(p);
+}
+const noPerm=()=>`<span class="why">Chỉ người được phân công hoặc Quản trị mới thao tác được.</span>`;
+function photoSec(p,kind){
+  const has=kind==='start'?p.photoStart:p.photoEnd;
+  return `<div class="sec"><h3>${kind==='start'?'Ảnh đầu (bắt buộc trước khi bắt đầu)':'Ảnh cuối (bắt buộc trước khi sẵn sàng)'}</h3>
+    <div class="photo"><div class="ph ${has?'ok':''}" aria-hidden="true">${has?'📷':'+'}</div>
+    <button class="btn" data-photo="${kind}" ${has?'disabled':''}>${has?'Đã tải ảnh':'Chụp / tải ảnh'}</button></div></div>`;
+}
+let pick=null;
+function assignSection(p,title){
+  const rows=candidates(p);
+  if(pick===null||!rows.some(r=>r.id===pick)) pick=rows[0]?.id||null;
+  return `${title?`<div class="sec"><h3>${title}</h3>`:''}
+    <div role="radiogroup" aria-label="Ứng viên">${rows.map(r=>`<label class="cand ${pick===r.id?'sel':''}">
+      <input type="radio" name="cand" value="${r.id}" ${pick===r.id?'checked':''}>
+      ${avatar(r.id)}<div style="flex:1"><div class="row"><b>${STAFF[r.id].name}</b>${r.rec?'<span class="rec">Đề xuất</span>':''}</div>
+      <div class="why">${r.why.map(esc).join(' · ')}</div>
+      <div class="bar" title="Tải ca ${Math.round(r.load*100)}%"><i style="width:${Math.max(4,r.load*100)}%;background:${r.load>.75?'#ef4444':r.load>.4?'#f59e0b':'#10b981'}"></i></div></div>
+      <span class="score" aria-label="Điểm phù hợp ${r.score}">${r.score}</span></label>`).join('')}</div>
+    <div class="why" style="margin-top:6px">Chỉ liệt kê người có ca đã duyệt ở ${SHIFTS[p.shift].name}. Điểm = gợi ý; bạn vẫn quyết định, máy chủ vẫn kiểm tra quyền và ca.</div>
+    ${title?'</div>':''}`;
+}
+function wire(p){
+  const d=$('#drawer');
+  d.querySelector('.x').onclick=closeDrawer;
+  d.querySelectorAll('input[name=cand]').forEach(r=>r.onchange=()=>{pick=r.value;drawer()});
+  d.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>{navigator.clipboard?.writeText(b.dataset.copy);b.textContent='Đã chép'});
+  d.querySelectorAll('[data-photo]').forEach(b=>b.onclick=()=>{if(b.dataset.photo==='start')p.photoStart=true;else p.photoEnd=true;log(p,(b.dataset.photo==='start'?'Ảnh đầu':'Ảnh cuối')+' đã tải bởi '+STAFF[actor].name);drawer()});
+  d.querySelectorAll('[data-part]').forEach(c=>c.onchange=()=>{p.done.push(c.dataset.part);log(p,'Hoàn tất bước: '+c.dataset.part);drawer();render()});
+  const on=(id,fn)=>{const el=d.querySelector('#'+id);if(el)el.onclick=fn};
+  on('doCheckin',()=>{
+    const w=parseFloat($('#ciW').value);
+    if(!(w>0)){alert('Nhập cân thực tế hợp lệ.');$('#ciW').focus();return}
+    if(p.vacc&&!$('#ciVacc').checked){alert('Dịch vụ này yêu cầu kiểm tra giấy tiêm trước khi tiếp nhận.');return}
+    if(p.risk?.muc==='BLOCKED'&&!confirm('Khách đang bị hạn chế. Xác nhận vẫn tiếp nhận tại quầy?'))return;
+    p.state='WAITING';p.who=pick;log(p,`Check-in · cân ${w}kg · lông: ${$('#ciFur').value} · giao cho ${STAFF[pick].name}`);pick=null;done();
+  });
+  on('doStart',()=>{p.state='IN_PROGRESS';log(p,STAFF[actor].name+' bắt đầu chăm sóc');done()});
+  on('doPause',()=>{const r=prompt('Lý do tạm dừng (bắt buộc):');if(!r)return;p.state='PAUSED';p.pauseReason=r;log(p,'Tạm dừng: '+r);done()});
+  on('doResume',()=>{p.state='IN_PROGRESS';log(p,'Tiếp tục chăm sóc');done()});
+  on('doReady',()=>{p.state='READY';p.invoice='UNPAID';log(p,'Sẵn sàng bàn giao (ảnh cuối) · tạo hóa đơn');enqueue('READY_FOR_PICKUP',p,'Pet sẵn sàng đón');done()});
+  on('doExtra',()=>{const v=$('#exSel').value;if(!v)return;const[n,m]=v.split('|');p.services.push({t:'extra',n,m:+m});log(p,'Thêm dịch vụ: '+n);enqueue('SERVICES_CHANGED',p,'Thêm '+n);drawer();render()});
+  on('doPay',()=>{p.invoice='PAID';log(p,'Thu tiền: hóa đơn đã thanh toán');drawer();render()});
+  on('doHandover',()=>{p.state='DONE';log(p,'Bàn giao cho khách');done()});
+  on('doReassign',()=>{if(pick===p.who){alert('Chọn người khác người hiện tại.');return}const old=p.who;p.who=pick;log(p,`Chuyển phụ trách ${STAFF[old].name} → ${STAFF[pick].name} (ảnh cũ giữ nguyên tác giả)`);pick=null;done()});
+  function done(){render();drawer()}
+}
+
+/* ===================== Outbox viewer ===================== */
+$('#obBtn').onclick=()=>{
+  lastFocus=document.activeElement;openKey=null;
+  $('#drawer').innerHTML=`<div class="d-h"><div><h2 id="dTitle">Email outbox</h2><div class="meta">Mô phỏng bảng email_outbox (M1). Worker gửi mỗi 15 giây, thử lại tối đa 5 lần.</div></div><button class="x" aria-label="Đóng">×</button></div>
+    <div class="d-b">${outbox.length?`<table class="ob-list"><thead><tr><th>Giờ</th><th>Loại</th><th>Khách</th><th>Nội dung</th><th>Trạng thái</th></tr></thead><tbody>
+    ${outbox.map(o=>`<tr><td>${o.at}</td><td>${o.type}</td><td>${esc(o.to)}</td><td>${o.detail.map(esc).join('; ')}</td><td><span class="pill ${o.status}">${o.status==='SENT'?'Đã gửi':'Chờ gửi'}</span></td></tr>`).join('')}</tbody></table>
+    <button class="btn" id="runWorker">Chạy worker (mô phỏng gửi)</button>`:'<div class="empty">Chưa có email nào. Thử thêm dịch vụ phát sinh hoặc đánh dấu pet sẵn sàng.</div>'}</div>`;
+  $('#drawer').classList.add('open');$('#scrim').classList.add('open');$('#drawer').setAttribute('aria-hidden','false');
+  $('#drawer .x').onclick=closeDrawer;
+  const rw=$('#runWorker'); if(rw) rw.onclick=()=>{outbox.forEach(o=>o.status='SENT');renderOb();$('#obBtn').click()};
+};
+
+/* ===================== Điều khiển chung ===================== */
+document.addEventListener('click',e=>{
+  const o=e.target.closest('[data-open]'); if(o){pick=null;openDrawer(o.dataset.open);return}
+  const a=e.target.closest('[data-act]'); if(a){pick=null;openDrawer(a.dataset.act)}
+});
+$('#scrim').onclick=closeDrawer;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#drawer').classList.contains('open'))closeDrawer()});
+const setScope=s=>{scope=s;$('#fMine').setAttribute('aria-pressed',s==='mine');$('#fAll').setAttribute('aria-pressed',s==='all');render()};
+$('#fMine').onclick=()=>setScope('mine'); $('#fAll').onclick=()=>setScope('all');
+$('#shiftSel').onchange=e=>{shiftFilter=e.target.value;render()};
+$('#actorSel').onchange=e=>{actor=e.target.value;setScope(isAdmin()?'all':'mine')};
+$('#dateLbl').textContent='Thứ Năm, 10/12/2026 · Ca sáng đang diễn ra';
+$('#clock').textContent=clock();
+render();renderOb();
+</script>
+</body>
+</html>

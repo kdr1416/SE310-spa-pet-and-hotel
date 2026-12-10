@@ -21,14 +21,26 @@ function spaPrice(item, weight, bands) {
 }
 
 export function estimatePet(pet, date, catalog) {
-  const service = catalog.services.find((s) => s.id === Number(pet.serviceId));
+  const rawIds = Array.isArray(pet.serviceIds)
+    ? pet.serviceIds
+    : pet.serviceId
+      ? [pet.serviceId]
+      : [];
+  const selectedServices = rawIds
+    .map((id) => catalog.services.find((s) => s.id === Number(id)))
+    .filter(Boolean);
   const combo = catalog.combos.find((s) => s.id === Number(pet.comboId));
   const room = catalog.rooms.find((s) => s.id === Number(pet.roomId));
   const hasSpa = pet.type !== "HOTEL",
     hasHotel = pet.type !== "SPA";
-  if (hasSpa && ((!combo && !service) || (combo || service).isActive === false))
+  if (
+    hasSpa &&
+    ((!combo && selectedServices.length === 0) ||
+      combo?.isActive === false ||
+      selectedServices.some((s) => s.isActive === false))
+  )
     throw new Error("Chọn dịch vụ đang hoạt động.");
-  if (hasSpa && !combo && service.loaiDichVu === "SPA_ADVANCED")
+  if (hasSpa && !combo && selectedServices.some((s) => s.loaiDichVu === "SPA_ADVANCED"))
     throw new Error("Cắt tỉa phải chọn trong combo có tắm.");
   if (
     hasHotel &&
@@ -38,16 +50,27 @@ export function estimatePet(pet, date, catalog) {
       nights(date, pet.checkout) <= 0)
   )
     throw new Error("Hotel cần phòng và ngày trả sau ngày nhận.");
+  const weight = Number(pet.weight);
   const spa = hasSpa
-    ? spaPrice(combo || service, Number(pet.weight), catalog.khoangSize)
+    ? (combo ? spaPrice(combo, weight, catalog.khoangSize) : 0) +
+      selectedServices.reduce(
+        (sum, s) => sum + spaPrice(s, weight, catalog.khoangSize),
+        0,
+      )
     : 0;
   const hotel = hasHotel ? room.giaTheoNgay * nights(date, pet.checkout) : 0;
+  const spaLabel = [
+    combo?.tenCombo,
+    ...selectedServices.map((s) => s.tenDichVu),
+  ]
+    .filter(Boolean)
+    .join(" + ");
   return {
     amount: spa + hotel,
     spa,
     hotel,
     label: [
-      hasSpa ? combo?.tenCombo || service.tenDichVu : "",
+      hasSpa ? spaLabel : "",
       hasHotel ? `${room.tenPhong} · ${nights(date, pet.checkout)} đêm` : "",
     ]
       .filter(Boolean)

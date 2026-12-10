@@ -14,4 +14,5 @@ public sealed record BookingResponse(
     IReadOnlyList<BookingPet> ThuCung,
     DepositDto? TienCoc,
     InvoiceResponseDto? HoaDon,
-    string EmailDelivery);
+    string EmailDelivery,
+    IReadOnlyList<FeeDto>? PhuPhi = null);

@@ -78,6 +78,8 @@
       </div>
     </section>
     <section v-if="tab === 'requests'" class="panel">
+      <LiveDepositsRefundsWorkspace v-if="!IS_MOCK_ENABLED" />
+      <template v-else>
       <h2>Khiếu nại & hoàn tiền</h2>
       <article
         v-for="r in data.requests.filter((r) =>
@@ -135,6 +137,7 @@
       >
         Chưa có yêu cầu.
       </p>
+      </template>
     </section>
     <section v-if="tab === 'reviews'" class="panel">
       <h2>Đánh giá khách hàng (chỉ Admin)</h2>
@@ -203,16 +206,18 @@
 import { ref, reactive, onMounted } from "vue";
 import { financeService } from "@/services/api/financeService";
 import { bookingService } from "@/services/api/bookingService";
+import { IS_MOCK_ENABLED } from "@/services/api/httpClient";
 import { useAction } from "@/composables/useAction";
 import { formatCurrency, formatDateTime } from "@/utils/formatters";
 import ActionFeedback from "@/components/shared/ActionFeedback.vue";
+import LiveDepositsRefundsWorkspace from "@/components/finance/LiveDepositsRefundsWorkspace.vue";
 const data = ref({
     catalog: { services: [], combos: [], rooms: [] },
     bookings: [],
     requests: [],
     surchargeRules: [],
   }),
-  tab = ref("prices"),
+  tab = ref(IS_MOCK_ENABLED ? "prices" : "requests"),
   prices = reactive({}),
   refunds = reactive({}),
   resolutions = reactive({}),
@@ -231,6 +236,7 @@ const tabs = [
     { kind: "rooms", label: "Hotel / đêm" },
   ];
 async function get() {
+  if (!IS_MOCK_ENABLED) return;
   data.value = (await financeService.getFinance()).data;
   for (const g of priceGroups)
     for (const e of data.value.catalog[g.kind])

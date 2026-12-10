@@ -239,13 +239,102 @@ public sealed class WorkScheduleService(PetSpaDbContext db, TimeProvider clock)
                     (!employeeId.HasValue || x.NhanVienId == employeeId))
                 .OrderBy(x => x.Ngay).ThenBy(x => x.CaLamViec.GioBatDau).ThenBy(x => x.Id)
                 .Select(x => new ShiftRegistrationDto(x.Id, x.NhanVienId, x.Ngay, x.CaLamViecId,
-                    x.TrangThai.ToString(), x.LyDoDieuChuyen)).ToListAsync(ct);
+                    x.TrangThai.ToString(), x.LyDoDieuChuyen, x.NhanVien.TenNhanVien)).ToListAsync(ct);
             return new(200, rows, "Lấy lịch làm việc thành công.");
         }
         catch (Exception error) when (IsTransient(error))
         {
             return TemporaryFailure<IReadOnlyList<ShiftRegistrationDto>>();
         }
+    }
+
+    public async Task<ScheduleResult<IReadOnlyList<ShiftWindowDto>>> ListWindowsAsync(int actorId, CancellationToken ct)
+    {
+        try
+        {
+            var actor = await FindActorAsync(actorId, "SCHEDULE_REGISTER", false, ct);
+            if (actor is null)
+                return new(403, ErrorCode: "FORBIDDEN", Message: "Bạn không có quyền xem danh sách đợt đăng ký ca.");
+            var windows = await db.DotDangKyCaSet.AsNoTracking()
+                .OrderBy(x => x.TuNgay).ThenBy(x => x.MoAt).ThenBy(x => x.Id)
+                .Select(x => new ShiftWindowDto(x.Id, x.TuNgay, x.DenNgay, x.MoAt, x.DongAt))
+                .ToListAsync(ct);
+            return new(200, windows, "Lấy danh sách đợt đăng ký ca thành công.");
+        }
+        catch (Exception error) when (IsTransient(error))
+        {
+            return TemporaryFailure<IReadOnlyList<ShiftWindowDto>>();
+        }
+    }
+
+    public Task<ScheduleResult<ShiftRegistrationDto>> CancelRegistrationAsync(int actorId, int registrationId,
+        ShiftCancelRequest request, string traceId, CancellationToken ct)
+    {
+        ShiftRegistrationDto? previous = null;
+        return ExecuteMutationAsync(actorId, request.RequestId, "SHIFT_CANCEL",
+            new { registrationId, lyDo = request.LyDo?.Trim() }, traceId, async _ =>
+            {
+                if (request.LyDo is not null && string.IsNullOrWhiteSpace(request.LyDo))
+                    return Validation<ShiftRegistrationDto>("lyDo", "Lý do không được chỉ chứa khoảng trắng.");
+                var source = await db.DangKyCaSet.AsNoTracking().SingleOrDefaultAsync(x => x.Id == registrationId, ct);
+                if (source is null) return Missing<ShiftRegistrationDto>();
+                await EmployeeScheduleLock.AcquireAsync(db, source.NhanVienId, ct);
+                var adminActor = await FindActorAsync(actorId, "SCHEDULE_APPROVE", true, ct);
+                var selfActor = adminActor is null && source.NhanVienId == actorId
+                    ? await FindActorAsync(actorId, "SCHEDULE_REGISTER", false, ct)
+                    : null;
+                if (adminActor is null && selfActor is null) return Forbidden<ShiftRegistrationDto>();
+
+                source = await db.DangKyCaSet.AsNoTracking().SingleOrDefaultAsync(x => x.Id == registrationId, ct);
+                if (source is null) return Missing<ShiftRegistrationDto>();
+
+                if (adminActor is null && source.TrangThai != ShiftRegistrationState.PENDING)
+                    return Invalid<ShiftRegistrationDto>("Nhân viên chỉ được hủy yêu cầu ca đang chờ duyệt.");
+                if (source.TrangThai == ShiftRegistrationState.REJECTED)
+                    return Invalid<ShiftRegistrationDto>("Đăng ký ca đã bị từ chối trước đó.");
+
+                if (source.TrangThai == ShiftRegistrationState.APPROVED)
+                {
+                    var sourceShift = await db.CaLamViecSet.AsNoTracking().SingleAsync(x => x.Id == source.CaLamViecId, ct);
+                    var slotIds = await db.KhungGioDatLichSet
+                        .Where(x => x.Ngay == source.Ngay && x.CaLamViecId == sourceShift.Id)
+                        .Select(x => x.Id).ToArrayAsync(ct);
+                    if (slotIds.Length > 0) await LockSlotsAsync(slotIds, ct);
+                    await LockRegistrationsAsync(source.NhanVienId, [source.Ngay], ct);
+
+                    var now = clock.GetUtcNow();
+                    var local = TimeZoneInfo.ConvertTime(now, CareOperation.ClinicTimeZone);
+                    var today = DateOnly.FromDateTime(local.DateTime);
+                    var time = TimeOnly.FromDateTime(local.DateTime);
+                    var currentOrFuture = source.Ngay > today || (source.Ngay == today && sourceShift.GioKetThuc > time);
+                    var assigned = await db.ChiTietDonSet.AsNoTracking().AnyAsync(p => p.NhanVienId == source.NhanVienId &&
+                        p.TrangThaiChamSoc != PetCareState.DONE && p.TrangThaiChamSoc != PetCareState.CANCELLED &&
+                        ((p.DonDatLich.KhungGio.Ngay == source.Ngay && p.DonDatLich.KhungGio.CaLamViecId == sourceShift.Id) ||
+                         p.DichVuTrongDonChiTietDonItems.Any(line => line.TrangThai != OrderServiceState.HUY &&
+                             line.KhungGio.Ngay == source.Ngay && line.KhungGio.CaLamViecId == sourceShift.Id) ||
+                         (currentOrFuture && p.LoaiPhongId != null && p.CheckInAt != null && p.TraLaiAt == null)), ct);
+                    if (assigned) return Invalid<ShiftRegistrationDto>("Không thể hủy ca khi nhân viên còn thú cưng đang phụ trách.");
+
+                    var slot = await db.KhungGioDatLichSet.AsNoTracking()
+                        .SingleOrDefaultAsync(x => x.Ngay == source.Ngay && x.CaLamViecId == sourceShift.Id, ct);
+                    if (slot is not null)
+                    {
+                        var remaining = await db.DangKyCaSet.AsNoTracking().Where(x => x.Ngay == source.Ngay && x.CaLamViecId == sourceShift.Id &&
+                            x.Id != source.Id && x.TrangThai == ShiftRegistrationState.APPROVED && x.NhanVien.IsActive &&
+                            x.NhanVien.NhanVienQuyenNhanVienItems.Any(g => g.MaQuyen == "CARE_UPDATE"))
+                            .Select(x => x.NhanVienId).Distinct().CountAsync(ct);
+                        var minutes = (long)(sourceShift.GioKetThuc - sourceShift.GioBatDau).TotalMinutes;
+                        if ((slot.SlotDaDat > 0 && remaining == 0) || Math.Min(slot.TranPhut, remaining * minutes) < slot.PhutDaGiu)
+                            return new ScheduleResult<ShiftRegistrationDto>(409, ErrorCode: "CAPACITY_EXCEEDED", Message: "Hủy ca làm giảm công suất dưới mức đã cam kết.");
+                    }
+                }
+
+                var row = await db.DangKyCaSet.SingleAsync(x => x.Id == registrationId, ct);
+                previous = Project(row);
+                db.DangKyCaSet.Remove(row);
+                await db.SaveChangesAsync(ct);
+                return new ScheduleResult<ShiftRegistrationDto>(200, previous, "Đã hủy đăng ký ca.");
+            }, ct, request.LyDo?.Trim(), () => previous);
     }
 
     private Task<NhanVien?> FindActorAsync(int id, string permission, bool adminOnly, CancellationToken ct) =>

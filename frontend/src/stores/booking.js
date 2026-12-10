@@ -3,10 +3,14 @@ import { bookingService } from "@/services/api/bookingService";
 export const useBookingStore = defineStore("booking", {
   state: () => ({ currentBooking: null, loading: false, error: null }),
   actions: {
-    async fetchByTracking(trackingCode, phone) {
-      this.loading = true;
+    async fetchByTracking(
+      trackingCode,
+      phone,
+      { preserveCurrent = false, silent = false } = {},
+    ) {
+      if (!silent) this.loading = true;
       this.error = null;
-      this.currentBooking = null;
+      if (!preserveCurrent) this.currentBooking = null;
       try {
         const { data } = await bookingService.lookupBooking({
           trackingCode,
@@ -15,10 +19,10 @@ export const useBookingStore = defineStore("booking", {
         this.currentBooking = data;
         return { success: true, data };
       } catch (e) {
-        this.error = e.message;
+        if (!silent) this.error = e.message;
         return { success: false, message: e.message };
       } finally {
-        this.loading = false;
+        if (!silent) this.loading = false;
       }
     },
   },

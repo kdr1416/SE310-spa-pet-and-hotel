@@ -1615,10 +1615,8 @@ describe("hybrid-policy", () => {
 
   it.each([
     ["updateBooking", { id: bookingId, bookingId, note: "Live booking note" }, false],
-    ["addSurcharge", { id: bookingId, bookingId, ruleId: 1, note: "Live surcharge" }, false],
     ["customerRequest", { ...trackingPair, type: "ADDON", note: "Live request" }, true],
     ["reviewRequest", { id: bookingId, approved: true }, false],
-    ["resendTracking", { ...trackingPair, email: "demo@example.test" }, true],
     ["updateAccount", { id: 1, name: "Live account" }, false],
   ])("blocks %s before it can reach demo data", async (action, payload, isPublic) => {
     await startClient();
