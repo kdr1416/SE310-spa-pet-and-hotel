@@ -90,11 +90,11 @@ public class SeedDataTests
         Assert.Equal(4, await verify.HeSoCanNangSet.CountAsync());
         Assert.Equal(3, await verify.DichVuSet.CountAsync());
         Assert.Equal(16, await verify.BangGiaSizeSet.CountAsync());
-        Assert.Equal(24, await verify.QuyenSet.CountAsync());
-        Assert.Equal(39, await verify.NhanVienQuyenSet.CountAsync());
+        Assert.Equal(26, await verify.QuyenSet.CountAsync());
+        Assert.Equal(41, await verify.NhanVienQuyenSet.CountAsync());
         Assert.Equal(2, await verify.KhungGioDatLichSet.CountAsync());
         Assert.Equal(2, await verify.DangKyCaSet.CountAsync());
-        Assert.Equal(2, await verify.CauHinhHeThongSet.CountAsync());
+        Assert.Equal(3, await verify.CauHinhHeThongSet.CountAsync());
         Assert.Equal(1, await verify.DotDangKyCaSet.CountAsync());
     }
 
@@ -166,6 +166,9 @@ public class SeedDataTests
             var setting = await context.CauHinhHeThongSet.SingleAsync(s => s.Khoa == "EXTENSION_SETTINGS");
             setting.GiaTri = "{\"otpEmail\":true,\"cocHotel\":false,\"giuCho\":false}";
             setting.PhienBan = 2;
+            var threshold = await context.CauHinhHeThongSet.SingleAsync(s => s.Khoa == "CUSTOMER_RISK_THRESHOLD");
+            threshold.GiaTri = "5";
+            threshold.PhienBan = 2;
             await context.SaveChangesAsync();
             context.Remove(await context.BangGiaSizeSet.OrderBy(p => p.Id).LastAsync());
             context.Remove(await context.DangKyCaSet.OrderBy(r => r.Id).LastAsync());
@@ -184,8 +187,11 @@ public class SeedDataTests
         Assert.Equal(2, await verify.KhungGioDatLichSet.CountAsync());
         Assert.Equal(2, await verify.DangKyCaSet.CountAsync());
         Assert.Equal(1, await verify.DotDangKyCaSet.CountAsync());
-        Assert.Equal(24, await verify.QuyenSet.CountAsync());
-        Assert.Equal(39, await verify.NhanVienQuyenSet.CountAsync());
+        Assert.Equal(26, await verify.QuyenSet.CountAsync());
+        Assert.Equal(41, await verify.NhanVienQuyenSet.CountAsync());
+        var preservedThreshold = await verify.CauHinhHeThongSet.SingleAsync(s => s.Khoa == "CUSTOMER_RISK_THRESHOLD");
+        Assert.Equal("5", preservedThreshold.GiaTri);
+        Assert.Equal(2, preservedThreshold.PhienBan);
         Assert.Equal(hash, (await verify.NhanVienSet.SingleAsync(e => e.Id == adminId)).MatKhauHash);
         Assert.Equal(123000, (await verify.BangGiaSizeSet.OrderBy(p => p.Id).FirstAsync()).DonGia);
         var preservedSlot = await verify.KhungGioDatLichSet.OrderBy(s => s.Id).FirstAsync();
@@ -294,7 +300,10 @@ public class SeedDataTests
             Assert.NotEqual(PasswordVerificationResult.Failed,
                 new PasswordHasher<NhanVien>().VerifyHashedPassword(account, account.MatKhauHash, password));
         }
-        Assert.Equal(24, await context.QuyenSet.CountAsync());
+        Assert.Equal(26, await context.QuyenSet.CountAsync());
+        var threshold = await context.CauHinhHeThongSet.SingleAsync(s => s.Khoa == "CUSTOMER_RISK_THRESHOLD");
+        Assert.Equal("2", threshold.GiaTri);
+        Assert.Equal(accounts[0].Id, threshold.SuaBoiId);
         var reception = await context.NhanVienQuyenSet.Where(p => p.NhanVienId == accounts[1].Id)
             .Select(p => p.MaQuyen).ToArrayAsync();
         Assert.Contains("CHECKIN_PERFORM", reception);
@@ -314,6 +323,8 @@ public class SeedDataTests
             .Select(p => p.MaQuyen).ToArrayAsync();
         var allPermissions = await context.QuyenSet.Select(p => p.MaQuyen).ToArrayAsync();
         Assert.Equal(allPermissions.Order(), adminPermissions.Order());
+        Assert.Contains("CUSTOMER_RISK_MANAGE", adminPermissions);
+        Assert.Contains("REPORT_READ", adminPermissions);
 
         var shifts = await context.CaLamViecSet.OrderBy(s => s.GioBatDau).ToArrayAsync();
         Assert.Equal(2, shifts.Length);

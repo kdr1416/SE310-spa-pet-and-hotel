@@ -181,3 +181,48 @@ Số PR mỗi người phải review ở Wave 1 (tính cả W1): TV1 = 5 (N2, N3
 - Nếu tuần 2 kết thúc mà Wave 1 chưa xong: cắt màn KPI (giữ E69) và chế độ tháng của "Lịch của tôi" trước.
 - Nếu tuần 3 chật: giữ S3-B1 + tab Doanh thu; dời S3-B2 sang Wave 3 trước khi cắt C1–C4 (cấu hình vận hành quan trọng hơn biểu đồ).
 - S3-00 theo Schema Amendment Protocol cần ≥ 2 approve — xếp người review sớm để không chặn các nhánh còn lại.
+
+
+## S3-00 — Bằng chứng triển khai (11/12/2026)
+
+Nhánh `schema/amend-sprint3`, baseline `origin/develop` tại `2b700cc`; `main` đã cập nhật tới `b733c7e`. Chỉ commit local, chưa push/merge và không chạy database update lên Neon.
+
+- Entity/config outbox, 4 cột risk, một migration `20261211084809_Sprint3EnterpriseReadiness` sinh bằng `dotnet ef migrations add`, snapshot và ERD/dictionary 34 bảng.
+- Quyết định người dùng duyệt: Production phải có ADMIN active trước migration; thiếu thì lỗi và rollback. Bootstrap Production là công việc riêng. Guard giữ `SHARE ROW EXCLUSIVE` trên `nhan_vien` đến commit để actor/tập ADMIN không đổi giữa guard và seed.
+- Seed migration idempotent và DbInitializer có hai quyền mới, threshold JSON số `2`. SQL grant mọi ADMIN hiện có; actor là ADMIN active ID nhỏ nhất; bảo toàn dữ liệu đã có.
+- Khung E65–E72 đều `planned`; E65/E66 vẫn là đề xuất Wave 3 chưa chốt. Đổi hiệu lực `QUEUED`/M2-14 thuộc S3-N2; tổng operation thuộc commit tích hợp riêng. S3-00 đã ghi các tham chiếu này, lỗi báo cáo/92 ngày và PhoneMask.
+- Runbook đã tách nâng cấp với bootstrap Development/Staging trống: migration tiền nhiệm → seeder không Production, tắt worker/traffic → migration S3-00 → phục vụ traffic. Regression test xác nhận trình tự Staging này.
+
+### Kiểm chứng đã chạy
+
+Toàn bộ integration regression dùng PostgreSQL test riêng ở loopback; không đọc/import file .env Staging. `PETSPA_LIVE_SPIKE_ENABLED=false`: ba live Facts là no-op, không phải bằng chứng cloud PASS.
+
+| Kiểm tra | Kết quả |
+|---|---|
+| RED schema/seed/migration | 21 fail / 29 pass do chưa có schema/migration/seed mới |
+| RED race ADMIN | 3 fail / 1 pass: demote/deactivate/delete còn lọt guard; Staging bootstrap đã pass |
+| GREEN schema/seed/migration sau sửa guard | 54/54 pass, 0 skipped |
+| RED smoke guard với model thật | 1 fail vì helper vẫn yêu cầu 33 bảng |
+| GREEN thêm smoke support + live no-op | 95/95 pass, 0 skipped |
+| Full suite cuối: `dotnet test backend/PetSpa.sln` (kèm TRX logger) | **668 pass / 17 fail / 0 skipped**, 685 test, 6m09s; 0 timeout/abort |
+| Nhóm S3-00 trong TRX full (thêm factory/smoke) | **99/99 pass** |
+| Đối chiếu các method lỗi trên bản archive HEAD gốc `2b700cc` | 31 pass / 17 fail / 0 skipped, 48 test; đủ 17 lỗi ngoài S3-00 tái hiện; so sánh TRX khớp chính xác 17 case fail của full suite, không có case lỗi mới |
+
+Các test lỗi baseline cần xử lý riêng:
+
+| Test | Case lỗi |
+|---|---|
+| `AvailabilityEndpointTests.Availability_ValidatesSpaDemandAndUsesSlotLimits` | valid, closed, holiday, no-grant, disabled-staff, minute-limit, pet-limit (7) |
+| `ExtraChargesEndpointTests.AddExtraService_SingleAndComboInSameSlot_AddsMinutesWithoutExtraPetSeatAndSupportsReplay` | 1 |
+| `Issue15BookingTests.Availability_HotelOnlyPet_ConsumesZeroSpaSlots` | 1 |
+| `SharedDtoContractTests.Response_OnlyExposesContractProperties` | Scheduling.ShiftRegistrationDto có thêm tenNhanVien (1) |
+| `SpaFlowTests.TwoPets_KeepBookedPricesAndCompleteOnlyAfterPaidFinalHandover` | 1 |
+| `BookingCreateEndpointTests.InvalidBookingDoesNotReserveCapacity` | holiday, minutes (2) |
+| `CapacityTests.Spa_ReadCompensation_CountsPetOnceAndComboMinutesOnce_WithoutWriting` | 1 |
+| `DepositExpiryTests.CleanupCommit_SurvivesNextWriterRollback_AndCapacityDoesNotDoubleCompensate` | 1 |
+| `WorkScheduleConcurrencyTests.E04_LastReservationVersusE55TransferRechecksCapacityUnderSlotLock` | bookingFirst=false (1) |
+| `BookingCreateEndpointTests.ConcurrentRequestsReserveLastSeatOnce` | sameRequest=false (1) |
+
+Baseline vẫn bật `SpaCapacityCalculator.TemporaryDemoBypassCapacity=true`; các lỗi capacity tái hiện ngoài nhánh task. Không đổi bypass hoặc DTO Scheduling trong S3-00. NuGet restore cũng báo NU1903 cho dependency hiện có `Microsoft.Bcl.Cryptography` 10.0.2; task không thay dependency.
+
+Review độc lập đã chỉ ra và sửa race ADMIN và thứ tự bootstrap Staging. Kiểm tra schema còn sót ở factory/smoke đã đổi 33 → 34. Ruling: Down giữ seed chung vì không xác định được ownership của dữ liệu có trước ON CONFLICT; rollback có thể để lại quyền/config chưa dùng. Minor còn để sau: fixture grant có sẵn với cap_boi_id/cap_at khác để kiểm tra riêng lịch sử cấp quyền; hiện đã kiểm tra replay không trùng grant và bảo toàn threshold. Hai approve thành viên theo Schema Amendment Protocol vẫn là điều kiện trước merge.

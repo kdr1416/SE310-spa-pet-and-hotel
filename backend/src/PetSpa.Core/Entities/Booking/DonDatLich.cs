@@ -1,4 +1,5 @@
 using PetSpa.Core.Enums;
+using PetSpa.Core.Entities.Notification;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Care;
@@ -47,4 +48,5 @@ public class DonDatLich
     public ICollection<PhuPhi> PhuPhiDonDatLichItems { get; set; } = new List<PhuPhi>();
     public ICollection<HoaDon> HoaDonDonDatLichItems { get; set; } = new List<HoaDon>();
     public TienCoc? TienCocDonDatLich { get; set; }
+    public ICollection<EmailOutbox> EmailOutboxDonDatLichItems { get; set; } = new List<EmailOutbox>();
 }

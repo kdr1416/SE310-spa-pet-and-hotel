@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using PetSpa.Core.Entities.Notification;
 using PetSpa.Core.Enums;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Entities.Booking;
@@ -17,6 +18,7 @@ public sealed class PetSpaDbContext(DbContextOptions<PetSpaDbContext> options) :
     public DbSet<BaoVeTracking> BaoVeTrackingSet => Set<BaoVeTracking>();
     public DbSet<AuditLog> AuditLogSet => Set<AuditLog>();
     public DbSet<KhachHang> KhachHangSet => Set<KhachHang>();
+    public DbSet<EmailOutbox> EmailOutboxSet => Set<EmailOutbox>();
     public DbSet<ThuCung> ThuCungSet => Set<ThuCung>();
     public DbSet<DonDatLich> DonDatLichSet => Set<DonDatLich>();
     public DbSet<ChiTietDon> ChiTietDonSet => Set<ChiTietDon>();

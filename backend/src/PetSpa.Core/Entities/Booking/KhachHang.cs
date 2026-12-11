@@ -13,6 +13,11 @@ public class KhachHang
     public string HoTen { get; set; } = string.Empty;
     public string SoDienThoai { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
+    public string MucCanhBao { get; set; } = "NONE";
+    public string? LyDoCanhBao { get; set; }
+    public int? CanhBaoBoiId { get; set; }
+    public DateTimeOffset? CanhBaoAt { get; set; }
+    public NhanVien? CanhBaoBoi { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }

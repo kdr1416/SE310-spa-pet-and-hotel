@@ -2,11 +2,19 @@
 
 Task 12 / Issue #25 bổ sung [Staging runbook](#staging-runbook--issue-25) bên dưới. Các mục M3 ghi lại nền tảng schema, không thay thế các checkpoint vận hành Staging.
 
-- Core: 15 enums, 33 entities; no EF dependency.
+- Core: 15 enums, 34 entities after S3-00; no EF dependency.
 - Api/Data: one configuration per entity, PetSpaDbContext and a connectionless design-time factory.
-- Migrations: InitialCoreSchema and snapshot; no database has been updated by this task.
+- Migrations: InitialCoreSchema, AmendTinhTrangLongToJsonb, Sprint3EnterpriseReadiness and snapshot; S3-00 verification applies migrations only to isolated local test databases.
 
 ## Local verification
+
+### S3-00 — điều kiện nâng cấp Production
+
+Migration `Sprint3EnterpriseReadiness` yêu cầu **ít nhất một ADMIN active tồn tại trước khi chạy**. Thiếu ADMIN active ⇒ lỗi rõ ràng và rollback, không bỏ qua seed. Production trống phải được bootstrap riêng tới migration trước S3-00 rồi cấp ADMIN bằng quy trình vận hành được duyệt; S3-00 không cung cấp công cụ tạo tài khoản Production và không bật `DbInitializer` ở Production.
+
+Migration thêm `CUSTOMER_RISK_MANAGE`, `REPORT_READ`, gán hai quyền cho mọi ADMIN hiện có; ADMIN active có ID nhỏ nhất là actor cấp quyền và `sua_boi_id` của cấu hình mới. `CUSTOMER_RISK_THRESHOLD` là JSON số `2`, version `1`. SQL dùng `ON CONFLICT DO NOTHING`, bảo toàn cấu hình/grant đã tồn tại. `DbInitializer` tiếp tục bổ sung cùng seed ở Development/Testing/Staging.
+
+Test fixture chỉ dùng PostgreSQL loopback, tạo ADMIN tạm trước S3-00 và dọn actor/seed tạm để mỗi test tự arrange dữ liệu. Test migration riêng kiểm tra database nâng cấp, thiếu ADMIN, seed lặp và ràng buộc PostgreSQL. Không dùng fixture này làm bootstrap Production. Task S3-00 không chạy `database update` lên Neon.
 
 Run from repository root:
 
@@ -31,7 +39,7 @@ dotnet ef migrations add InitialCoreSchema --project backend/src/PetSpa.Api --st
 
 Do not rerun that name after the migration exists. To apply existing migrations to Staging, follow the runbook below; the API and live smoke tests do not migrate automatically.
 
-DatabaseModelTests inspect the real Npgsql model, DI wiring, restrictive FKs, keys/indexes/types and the generated migration script, including snapshot consistency. The SQL script has 33 application tables plus EF's own __EFMigrationsHistory; that history table is not a 34th domain entity.
+DatabaseModelTests inspect the real Npgsql model, DI wiring, restrictive FKs, keys/indexes/types and the generated migration script, including snapshot consistency. After S3-00 the SQL script has 34 application tables plus EF's own __EFMigrationsHistory; that history table is not a domain entity.
 
 ## Boundaries
 
@@ -88,7 +96,7 @@ Seeder nằm ở `src/PetSpa.Api/Data/Seeding/DbInitializer.cs`. Mặc định t
 
 Cho phép môi trường `Development`, `Testing` hoặc bootstrap `Staging` có chủ đích khi `SeedData:Enabled=true`; `Production` và môi trường khác bị chặn trước khi seeder truy cập database. Dùng database riêng đã có schema; seeder **không** gọi `Migrate`/`EnsureCreated`. Seed ghi dữ liệu vào database được cấu hình, vì vậy hãy kiểm tra đúng database trước khi bật. Sau bootstrap Staging phải tắt cờ, gỡ mật khẩu seed và restart theo runbook bên dưới.
 
-Seed gồm 4 khoảng size, 2 ca, 3 dịch vụ, 1 combo đủ 4 size, 2 loại phòng và tổng 16 giá, 3 tài khoản hash bằng ASP.NET Core `PasswordHasher<NhanVien>`, 24 permissions cùng grants FR01, slot/đăng ký ca cho ngày chọn và cấu hình `EXTENSION_SETTINGS` với `otpEmail`, `cocHotel`, `giuCho` đều `false`. Login ở Issue #5 cần dùng cùng cơ chế verify hash. Các lựa chọn dữ liệu mẫu chưa được kế hoạch chỉ định chi tiết: dịch vụ thứ ba là **Vệ sinh tai**, 30 phút, giá S/M/L/XL lần lượt 50/70/90/110 nghìn VND; key nội bộ cho nhóm cờ là `EXTENSION_SETTINGS`. Đây là dữ liệu phát triển, không phải quyết định giá vận hành thật. Dịch vụ cắt tỉa vẫn không được mua riêng theo contract nghiệp vụ.
+Seed gồm 4 khoảng size, 2 ca, 3 dịch vụ, 1 combo đủ 4 size, 2 loại phòng và tổng 16 giá, 3 tài khoản hash bằng ASP.NET Core `PasswordHasher<NhanVien>`, 26 permissions cùng grants FR01, slot/đăng ký ca cho ngày chọn và cấu hình `EXTENSION_SETTINGS` với `otpEmail`, `cocHotel`, `giuCho` đều `false`. Login ở Issue #5 cần dùng cùng cơ chế verify hash. Các lựa chọn dữ liệu mẫu chưa được kế hoạch chỉ định chi tiết: dịch vụ thứ ba là **Vệ sinh tai**, 30 phút, giá S/M/L/XL lần lượt 50/70/90/110 nghìn VND; key nội bộ cho nhóm cờ là `EXTENSION_SETTINGS`. Đây là dữ liệu phát triển, không phải quyết định giá vận hành thật. Dịch vụ cắt tỉa vẫn không được mua riêng theo contract nghiệp vụ.
 
 Mỗi lần chạy dùng một transaction và advisory lock PostgreSQL; chỉ thêm bản ghi thiếu theo username, mã size/permission, tên dịch vụ/ca và các khóa liên quan. Không đổi mật khẩu, giá, cờ cấu hình, reservation hoặc quyết định duyệt ca đã có. Xung đột role/tài khoản bị khóa thì dừng và rollback thay vì reset account. Chạy lại sẽ khôi phục cả grant seed bị xóa; không dùng seeder để quản trị quyền thực tế. Không sửa Entity, DbContext hoặc migration để seed.
 
@@ -197,20 +205,30 @@ Chỉ process con được mở từ shell này nhận các biến. Không dùng
 
 ### 3. Migration qua direct connection
 
-Từ root, sau import, xác nhận đúng target trong Console và giữ hai seed flags false. Chỉ lệnh dưới áp dụng migrations hiện có; không tạo migration mới hoặc EnsureCreated/EnsureDeleted:
+Từ root, sau import, xác nhận đúng target Staging trong Console và giữ hai seed flags false. **Database nâng cấp đã có ADMIN active** chạy lệnh latest dưới đây. Chỉ áp dụng migrations hiện có; không tạo migration mới hoặc EnsureCreated/EnsureDeleted:
 
 ```powershell
 dotnet tool restore
 dotnet ef database update --project backend/src/PetSpa.Api --startup-project backend/src/PetSpa.Api
 ```
 
-Factory đọc `ConnectionStrings__MigrationConnection` trong process, không truyền password bằng CLI arguments. Role migration phải có quyền DDL để áp dụng schema. Không bật verbose/trace làm lộ cấu hình. Khi thiếu biến, factory vẫn dùng connectionless fallback cho migration generation nhưng database update sẽ không có connection để chạy. Runtime không đọc MigrationConnection và không tự migrate. Schema gồm 33 bảng ứng dụng và bảng EF `__EFMigrationsHistory` riêng.
+Factory đọc `ConnectionStrings__MigrationConnection` trong process, không truyền password bằng CLI arguments. Role migration phải có quyền DDL để áp dụng schema. Không bật verbose/trace làm lộ cấu hình. Khi thiếu biến, factory vẫn dùng connectionless fallback cho migration generation nhưng database update sẽ không có connection để chạy. Runtime không đọc MigrationConnection và không tự migrate. Schema sau S3-00 gồm 34 bảng ứng dụng và bảng EF `__EFMigrationsHistory` riêng.
+
+**Database Development/Staging trống:** không chạy latest ngay. Chỉ apply đến migration tiền nhiệm, rồi làm bước 4 để tạo ADMIN trước S3-00:
+
+```powershell
+dotnet ef database update 20261116161819_AmendTinhTrangLongToJsonb --project backend/src/PetSpa.Api --startup-project backend/src/PetSpa.Api
+```
+
+Không mở traffic và không chạy worker trên schema tiền nhiệm. Trình tự này chỉ dành cho Development/Staging; Production bootstrap riêng theo điều kiện S3-00 ở đầu tài liệu.
 
 ### 4. Bootstrap một lần trong môi trường Staging
 
-Chọn `SeedData__Date` theo ngày nghiệm thu tại Việt Nam. Trong cùng shell đã import:
+Chọn `SeedData__Date` theo ngày nghiệm thu tại Việt Nam. Với DB trống, bước 3 phải dừng ở migration tiền nhiệm trước khi bootstrap; DB đã nâng cấp có thể seed bổ sung như cũ. Trong cùng shell đã import, lưu trạng thái worker và tắt trong giai đoạn bootstrap/migrate:
 
 ```powershell
+$petspaPreviousExpiry = $env:DepositExpiry__BackgroundEnabled
+$env:DepositExpiry__BackgroundEnabled = 'false'
 $env:SeedData__Enabled = 'true'
 try {
     dotnet run --no-launch-profile --project backend/src/PetSpa.Api
@@ -221,13 +239,26 @@ finally {
 }
 ```
 
+Sau khi dừng API bootstrap, xác nhận startup/seed thành công và ADMIN active đã được tạo. Giữ seed flags false, apply S3-00 rồi mới khôi phục worker và khởi động phục vụ traffic:
+
+```powershell
+dotnet ef database update --project backend/src/PetSpa.Api --startup-project backend/src/PetSpa.Api
+if ($LASTEXITCODE -ne 0) { throw 'Migration failed; keep workers disabled and do not serve traffic.' }
+if ($null -eq $petspaPreviousExpiry) {
+    Remove-Item Env:DepositExpiry__BackgroundEnabled -ErrorAction SilentlyContinue
+} else {
+    $env:DepositExpiry__BackgroundEnabled = $petspaPreviousExpiry
+}
+Remove-Variable petspaPreviousExpiry
+```
+
 `--no-launch-profile` giữ Staging env thay vì bị launch profile đổi về Development. Chờ startup hoàn tất và kiểm tra dữ liệu; dừng API bằng Ctrl+C, rồi khối finally tắt seed/gỡ seed passwords. Xóa ba seed password khỏi file .env, giữ `SeedData__Enabled=false` trong file, sau đó khởi động lại API không seed:
 
 ```powershell
 dotnet run --no-launch-profile --project backend/src/PetSpa.Api
 ```
 
-Không import lại .env còn cờ seed true. Không đổi môi trường sang Development. Seeder tạo 3 account `admin/staff1/staff2`, 24 permissions và grants, 4 sizes, 3 services, 1 combo, 2 room types, 16 prices, 2 ca và slot/đăng ký APPROVED của staff chăm sóc cho ngày đã chọn. `FUR_CONDITIONS` có 6 mã; `EXTENSION_SETTINGS` ban đầu là `{ "otpEmail": false, "cocHotel": false, "giuCho": false }`. Giá/catalog seed là mẫu phục vụ nghiệm thu, chưa là giá vận hành được duyệt.
+Không import lại .env còn cờ seed true. Không đổi môi trường sang Development. Seeder tạo 3 account `admin/staff1/staff2`, 26 permissions và grants, 4 sizes, 3 services, 1 combo, 2 room types, 16 prices, 2 ca và slot/đăng ký APPROVED của staff chăm sóc cho ngày đã chọn. `CUSTOMER_RISK_THRESHOLD` mặc định là JSON số `2`; `FUR_CONDITIONS` có 6 mã; `EXTENSION_SETTINGS` ban đầu là `{ "otpEmail": false, "cocHotel": false, "giuCho": false }`. Giá/catalog seed là mẫu phục vụ nghiệm thu, chưa là giá vận hành được duyệt.
 
 Nhắc đổi mật khẩu bootstrap, đặc biệt Admin, theo quy trình quản trị được Lead duyệt trước khi bàn giao rộng. Đổi biến seed password hoặc chạy lại seed không đổi hash account đã có. Issue này không tạo API đổi/reset password; không dùng route giả hoặc SQL ghi hash tùy tiện. Ghi trạng thái rotation còn chờ nếu quy trình chưa sẵn sàng.
 

@@ -45,4 +45,5 @@ public class NhanVien
     public ICollection<NgayNghi> NgayNghiTaoBoiItems { get; set; } = new List<NgayNghi>();
     public ICollection<DotDangKyCa> DotDangKyCaTaoBoiItems { get; set; } = new List<DotDangKyCa>();
     public ICollection<CauHinhHeThong> CauHinhHeThongSuaBoiItems { get; set; } = new List<CauHinhHeThong>();
+    public ICollection<KhachHang> KhachHangCanhBaoBoiItems { get; set; } = new List<KhachHang>();
 }

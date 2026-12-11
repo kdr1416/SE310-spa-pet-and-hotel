@@ -17,7 +17,7 @@ namespace PetSpa.Api.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.2")
+                .HasAnnotation("ProductVersion", "10.0.14")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -1421,6 +1421,14 @@ namespace PetSpa.Api.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTimeOffset?>("CanhBaoAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("canh_bao_at");
+
+                    b.Property<int?>("CanhBaoBoiId")
+                        .HasColumnType("integer")
+                        .HasColumnName("canh_bao_boi_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -1443,6 +1451,19 @@ namespace PetSpa.Api.Migrations
                         .HasColumnType("character varying(150)")
                         .HasColumnName("ho_ten");
 
+                    b.Property<string>("LyDoCanhBao")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("ly_do_canh_bao");
+
+                    b.Property<string>("MucCanhBao")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("NONE")
+                        .HasColumnName("muc_canh_bao");
+
                     b.Property<string>("SoDienThoai")
                         .IsRequired()
                         .HasMaxLength(15)
@@ -1458,10 +1479,16 @@ namespace PetSpa.Api.Migrations
                     b.HasKey("Id")
                         .HasName("pk_khach_hang");
 
+                    b.HasIndex("CanhBaoBoiId")
+                        .HasDatabaseName("ix_khach_hang_canh_bao_boi_id");
+
                     b.HasIndex("SoDienThoai")
                         .HasDatabaseName("ix_khach_hang_so_dien_thoai");
 
-                    b.ToTable("khach_hang", (string)null);
+                    b.ToTable("khach_hang", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_khach_hang_muc_canh_bao_values", "muc_canh_bao IN ('NONE', 'WARNING', 'BLOCKED')");
+                        });
                 });
 
             modelBuilder.Entity("PetSpa.Core.Entities.Booking.ThuCung", b =>
@@ -2107,6 +2134,102 @@ namespace PetSpa.Api.Migrations
                         .HasName("pk_quyen");
 
                     b.ToTable("quyen", (string)null);
+                });
+
+            modelBuilder.Entity("PetSpa.Core.Entities.Notification.EmailOutbox", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("DedupeKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("dedupe_key");
+
+                    b.Property<int?>("DonDatLichId")
+                        .HasColumnType("integer")
+                        .HasColumnName("don_dat_lich_id");
+
+                    b.Property<DateTimeOffset>("GuiLucSomNhat")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("gui_luc_som_nhat");
+
+                    b.Property<DateTimeOffset?>("KhoaDen")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("khoa_den");
+
+                    b.Property<string>("Loai")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("loai");
+
+                    b.Property<string>("LoiCuoi")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("loi_cuoi");
+
+                    b.Property<string>("NguoiNhan")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("nguoi_nhan");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<int>("SoLanThu")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("so_lan_thu");
+
+                    b.Property<string>("TrangThai")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("PENDING")
+                        .HasColumnName("trang_thai");
+
+                    b.HasKey("Id")
+                        .HasName("pk_email_outbox");
+
+                    b.HasIndex("DedupeKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_email_outbox_dedupe_key")
+                        .HasFilter("dedupe_key IS NOT NULL");
+
+                    b.HasIndex("DonDatLichId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_email_outbox_services_changed_pending")
+                        .HasFilter("loai = 'SERVICES_CHANGED' AND trang_thai = 'PENDING'");
+
+                    b.HasIndex("TrangThai", "GuiLucSomNhat")
+                        .HasDatabaseName("ix_email_outbox_trang_thai_gui_luc_som_nhat");
+
+                    b.ToTable("email_outbox", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_email_outbox_trang_thai_values", "trang_thai IN ('PENDING', 'SENDING', 'SENT', 'FAILED', 'DEAD')");
+                        });
                 });
 
             modelBuilder.Entity("PetSpa.Core.Entities.Scheduling.CaLamViec", b =>
@@ -2875,6 +2998,17 @@ namespace PetSpa.Api.Migrations
                     b.Navigation("TaoBoi");
                 });
 
+            modelBuilder.Entity("PetSpa.Core.Entities.Booking.KhachHang", b =>
+                {
+                    b.HasOne("PetSpa.Core.Entities.Identity.NhanVien", "CanhBaoBoi")
+                        .WithMany("KhachHangCanhBaoBoiItems")
+                        .HasForeignKey("CanhBaoBoiId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_khach_hang_canh_bao_boi_id");
+
+                    b.Navigation("CanhBaoBoi");
+                });
+
             modelBuilder.Entity("PetSpa.Core.Entities.Booking.ThuCung", b =>
                 {
                     b.HasOne("PetSpa.Core.Entities.Booking.KhachHang", "KhachHang")
@@ -3018,6 +3152,17 @@ namespace PetSpa.Api.Migrations
                         .HasConstraintName("fk_otp_challenge_khach_hang_id");
 
                     b.Navigation("KhachHang");
+                });
+
+            modelBuilder.Entity("PetSpa.Core.Entities.Notification.EmailOutbox", b =>
+                {
+                    b.HasOne("PetSpa.Core.Entities.Booking.DonDatLich", "DonDatLich")
+                        .WithMany("EmailOutboxDonDatLichItems")
+                        .HasForeignKey("DonDatLichId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_email_outbox_don_dat_lich_id");
+
+                    b.Navigation("DonDatLich");
                 });
 
             modelBuilder.Entity("PetSpa.Core.Entities.Scheduling.CauHinhHeThong", b =>
@@ -3185,6 +3330,8 @@ namespace PetSpa.Api.Migrations
 
                     b.Navigation("DanhGiaDonDatLich");
 
+                    b.Navigation("EmailOutboxDonDatLichItems");
+
                     b.Navigation("HoaDonDonDatLichItems");
 
                     b.Navigation("PhuPhiDonDatLichItems");
@@ -3258,6 +3405,8 @@ namespace PetSpa.Api.Migrations
                     b.Navigation("HoanCocHoanBoiItems");
 
                     b.Navigation("HoanCocTaoBoiItems");
+
+                    b.Navigation("KhachHangCanhBaoBoiItems");
 
                     b.Navigation("NgayNghiTaoBoiItems");
 

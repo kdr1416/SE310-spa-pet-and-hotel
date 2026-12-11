@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using PetSpa.Api.Data;
 
@@ -21,7 +23,9 @@ public sealed class PostgresTestDatabase : IAsyncDisposable
         }.ConnectionString;
     }
 
-    public static async Task<PostgresTestDatabase> CreateAsync()
+    public const string BeforeSprint3 = "20261116161819_AmendTinhTrangLongToJsonb";
+
+    public static async Task<PostgresTestDatabase> CreateAsync(string? targetMigration = null)
     {
         var connection = Environment.GetEnvironmentVariable("PETSPA_TEST_POSTGRES");
         if (string.IsNullOrWhiteSpace(connection))
@@ -38,8 +42,25 @@ public sealed class PostgresTestDatabase : IAsyncDisposable
         try
         {
             await using var context = database.CreateContext();
-            // Apply existing migrations only to this newly created, isolated test database.
-            await context.Database.MigrateAsync();
+            var migrator = context.GetService<IMigrator>();
+            await migrator.MigrateAsync(targetMigration ?? BeforeSprint3);
+            if (targetMigration is null && context.Database.GetMigrations().Any(m => m.EndsWith("_Sprint3EnterpriseReadiness")))
+            {
+                // S3-00 upgrades an installed database with an active ADMIN. This temporary
+                // actor is never usable for login and exists only in this isolated test DB.
+                await context.Database.ExecuteSqlRawAsync("""
+                    INSERT INTO nhan_vien (id, ten_nhan_vien, ten_dang_nhap, mat_khau_hash, vai_tro, is_active)
+                    VALUES (1, 'Migration fixture', 'migration_fixture', '', 'ADMIN', true);
+                    """);
+                await migrator.MigrateAsync();
+                // Existing tests arrange their own accounts/permissions/configuration.
+                await context.Database.ExecuteSqlRawAsync("""
+                    DELETE FROM nhan_vien_quyen WHERE nhan_vien_id = 1;
+                    DELETE FROM cau_hinh_he_thong WHERE sua_boi_id = 1;
+                    DELETE FROM quyen WHERE ma_quyen IN ('CUSTOMER_RISK_MANAGE', 'REPORT_READ');
+                    DELETE FROM nhan_vien WHERE id = 1;
+                    """);
+            }
             return database;
         }
         catch
