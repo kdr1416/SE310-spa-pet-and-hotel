@@ -148,6 +148,20 @@ Expiry writer truyền IDs ca/loại phòng cần đặt qua optional target arg
 
 Email adapter có timeout8 giây và cancellation; gửi sau commit theo semantics SENT/FAILED hiện tại. SMTP sau commit thất bại không rollback booking. SMTP tests dùng loopback port động, không email thật. Seed mới thêm Phòng Tiêu Chuẩn250k/5 suất, VIP450k/3 suất và Combo Tắm Cắt Toàn Diện350k/480k/620k/800k; chạy lại chỉ bổ sung phần thiếu. EXTENSION_SETTINGS mặc định vẫn ba cờ false.
 
+### S3-N1 — Outbox core
+
+`AddNotificationOutbox` đăng ký `IEmailOutbox`, renderer, transport HTML/text và hosted worker. S3-N1 chưa chuyển các lời gọi email nghiệp vụ hiện tại; S3-N2 sở hữu event wiring, `QUEUED` trong HTTP response, đoạn M2-14 của api-contract và test HTTP AC1.10. E65/E66 vẫn thuộc Wave 3.
+
+| Key | Ý nghĩa |
+|---|---|
+| `EmailOutbox:WorkerEnabled` | Mặc định false trong `Testing`, true ở môi trường khác; có thể ghi đè rõ ràng. |
+| `PublicBaseUrl` | URL HTTP(S) công khai, ví dụ `https://petspa.example`; không chứa credentials, query hay fragment. Renderer tạo `/tracking?code=...`, không gắn SĐT/email. Thiếu/sai config được xử lý như lỗi giao hàng, không gửi link sai. |
+| `Smtp:*` | Dùng lại cấu hình và timeout 8 giây của adapter ở trên; worker gửi multipart HTML + plain text tiếng Việt. |
+
+Caller lưu thay đổi nghiệp vụ bằng `SaveChangesAsync` trong transaction hiện tại, gọi `IEmailOutbox.EnqueueAsync(EnqueueEmailRequest, ct)` làm bước ghi cuối rồi commit. Enqueue không tự `SaveChanges`, không mở transaction riêng, không thêm khóa tường minh và không gửi SMTP. Caller chịu trách nhiệm đặt `emailDelivery=QUEUED` trước enqueue; giá trị trả về false nghĩa là thiếu email snapshot hoặc sự kiện đã được dedupe/dồn. Rollback của caller cũng rollback outbox. `TRACKING_RESEND` nhận `DanhSachMaDon` có cùng email snapshot, không gắn `DonDatLichId`, không cập nhật delivery của booking. Payload chỉ chứa ID và tham số lịch; RESCHEDULED cần đủ lịch cũ/mới cùng `RequestId`, REFUND cần `HoanCocId`, REMINDER cần `NgayNhac` và `CaId`. N3 sở hữu việc chọn đúng booking/cửa sổ nhắc lịch; core cung cấp dedupe key.
+
+Worker quét mỗi 15 giây, claim tối đa 10 bản bằng `FOR UPDATE SKIP LOCKED`, lease 2 phút và commit trước SMTP. Kết quả chỉ được ghi khi trạng thái và lease còn khớp; booking được khóa trước outbox, cập nhật delivery bằng điều kiện không có bản mới hơn. Lỗi 1–4 chờ 1/5/15/60 phút; lỗi thứ 5 thành `DEAD` và log `EmailOutboxDead`. `so_lan_thu` đếm lỗi, không đếm lần gửi thành công. Lỗi lưu `DELIVERY_FAILED`; log không chứa nội dung email, recipient hoặc thông điệp exception SMTP. Cancellation khi dừng worker giữ `SENDING` để lease hết hạn được nhặt lại. Giao hàng **at-least-once**: crash sau SMTP nhưng trước ghi SENT có thể gửi lặp.
+
 Chạy với PETSPA_TEST_POSTGRES đã cấu hình trỏ PostgreSQL loopback riêng, không Neon:
 
 ```powershell

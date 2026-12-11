@@ -5,11 +5,26 @@ using System.Text;
 using Microsoft.Extensions.Configuration;
 using MimeKit;
 using PetSpa.Api.Services.Booking;
+using PetSpa.Api.Services.Notification;
 
 namespace PetSpa.Tests.Foundation;
 
 public sealed class SmtpEmailSenderTests
 {
+    [Fact]
+    public async Task OutboxEmail_SendsHtmlWithPlainTextAlternative()
+    {
+        await using var server = new LoopbackSmtp();
+        IOutboxEmailSender sender = new SmtpEmailSender(Configuration(server.Port));
+        await sender.SendAsync("guest@example.test", new("PetSpa lịch hẹn", "<p>Mã TRACK123</p>", "Mã TRACK123"), default);
+        var message = MimeMessage.Load(new MemoryStream(Assert.Single(server.Messages)));
+        Assert.Equal("guest@example.test", Assert.Single(message.To.Mailboxes).Address);
+        Assert.Equal("PetSpa lịch hẹn", message.Subject);
+        Assert.Equal("<p>Mã TRACK123</p>", message.HtmlBody);
+        Assert.Equal("Mã TRACK123", message.TextBody);
+        Assert.Equal("alternative", Assert.IsType<MultipartAlternative>(message.Body).ContentType.MediaSubtype);
+    }
+
     [Fact]
     public async Task FourEmails_UseCorrectRecipientTrackingCodeAndVietnameseText()
     {
