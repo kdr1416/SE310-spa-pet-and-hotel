@@ -20,7 +20,7 @@ public sealed class KhachHangConfiguration : IEntityTypeConfiguration<KhachHang>
         builder.Property(e => e.HoTen).HasColumnName("ho_ten").HasColumnType("character varying(150)").HasMaxLength(150).IsRequired(true);
         builder.Property(e => e.SoDienThoai).HasColumnName("so_dien_thoai").HasColumnType("character varying(15)").HasMaxLength(15).IsRequired(true);
         builder.Property(e => e.Email).HasColumnName("email").HasColumnType("character varying(254)").HasMaxLength(254).IsRequired(true);
-        builder.Property(e => e.MucCanhBao).HasColumnName("muc_canh_bao").HasColumnType("character varying(10)").HasMaxLength(10).IsRequired().HasDefaultValue("NONE");
+        builder.Property(e => e.MucCanhBao).HasColumnName("muc_canh_bao").HasConversion<string>().HasColumnType("character varying(10)").HasMaxLength(10).IsRequired().HasDefaultValue(CustomerRiskLevel.NONE);
         builder.Property(e => e.LyDoCanhBao).HasColumnName("ly_do_canh_bao").HasColumnType("character varying(500)").HasMaxLength(500);
         builder.Property(e => e.CanhBaoBoiId).HasColumnName("canh_bao_boi_id").HasColumnType("integer");
         builder.Property(e => e.CanhBaoAt).HasColumnName("canh_bao_at").HasColumnType("timestamp with time zone");

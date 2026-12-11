@@ -1,4 +1,5 @@
 using PetSpa.Core.Entities.Booking;
+using PetSpa.Core.Enums;
 
 namespace PetSpa.Core.Entities.Notification;
 
@@ -10,7 +11,7 @@ public class EmailOutbox
     public string NguoiNhan { get; set; } = string.Empty;
     public string Payload { get; set; } = "{}";
     public string? DedupeKey { get; set; }
-    public string TrangThai { get; set; } = "PENDING";
+    public EmailOutboxStatus TrangThai { get; set; } = EmailOutboxStatus.PENDING;
     public int SoLanThu { get; set; }
     public DateTimeOffset GuiLucSomNhat { get; set; }
     public DateTimeOffset? KhoaDen { get; set; }

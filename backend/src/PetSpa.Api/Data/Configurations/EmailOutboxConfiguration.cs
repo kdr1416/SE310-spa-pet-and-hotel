@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PetSpa.Core.Entities.Notification;
+using PetSpa.Core.Enums;
 
 namespace PetSpa.Api.Data.Configurations;
 
@@ -17,7 +18,7 @@ public sealed class EmailOutboxConfiguration : IEntityTypeConfiguration<EmailOut
         builder.Property(e => e.NguoiNhan).HasColumnName("nguoi_nhan").HasColumnType("character varying(254)").HasMaxLength(254).IsRequired();
         builder.Property(e => e.Payload).HasColumnName("payload").HasColumnType("jsonb").IsRequired().HasDefaultValueSql("'{}'::jsonb");
         builder.Property(e => e.DedupeKey).HasColumnName("dedupe_key").HasColumnType("character varying(200)").HasMaxLength(200);
-        builder.Property(e => e.TrangThai).HasColumnName("trang_thai").HasColumnType("character varying(10)").HasMaxLength(10).IsRequired().HasDefaultValue("PENDING");
+        builder.Property(e => e.TrangThai).HasColumnName("trang_thai").HasConversion<string>().HasColumnType("character varying(10)").HasMaxLength(10).IsRequired().HasDefaultValue(EmailOutboxStatus.PENDING);
         builder.Property(e => e.SoLanThu).HasColumnName("so_lan_thu").HasColumnType("integer").HasDefaultValue(0);
         builder.Property(e => e.GuiLucSomNhat).HasColumnName("gui_luc_som_nhat").HasColumnType("timestamp with time zone").IsRequired();
         builder.Property(e => e.KhoaDen).HasColumnName("khoa_den").HasColumnType("timestamp with time zone");
@@ -30,5 +31,6 @@ public sealed class EmailOutboxConfiguration : IEntityTypeConfiguration<EmailOut
         builder.HasIndex(e => new { e.TrangThai, e.GuiLucSomNhat }).HasDatabaseName("ix_email_outbox_trang_thai_gui_luc_som_nhat");
         builder.HasIndex(e => e.DonDatLichId).HasDatabaseName("ix_email_outbox_services_changed_pending")
             .IsUnique().HasFilter("loai = 'SERVICES_CHANGED' AND trang_thai = 'PENDING'");
+        builder.HasIndex(e => new { e.DonDatLichId, e.Id }, "ix_email_outbox_booking_latest");
     }
 }

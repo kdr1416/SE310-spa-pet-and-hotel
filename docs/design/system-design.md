@@ -206,7 +206,7 @@ Role/permission kiểm tra server theo FR01. Assignment FK đơn thuần không 
 
 **Schema amendment S3-00 (11/12/2026, D21–D25):** baseline 33 → **34 bảng**, thêm `email_outbox` và 4 cột cảnh báo ở `khach_hang`. Outbox cần trạng thái/retry riêng cho từng email; cảnh báo cần đọc trực tiếp ở E04, không suy ra từ audit. Một migration `Sprint3EnterpriseReadiness`, theo Schema Amendment Protocol. Backend không thêm dependency hoặc bảng/view/cache analytics (AC7.10).
 
-Migration nâng cấp giữ khóa `SHARE ROW EXCLUSIVE` trên `nhan_vien` từ trước guard đến commit (cùng mức khóa FK DDL cần sau đó), yêu cầu ADMIN active tồn tại; thiếu thì báo lỗi và rollback. Khóa ngăn actor/tập ADMIN thay đổi giữa guard và seed. Bootstrap Production trống xử lý riêng; không chạy `DbInitializer` ở Production. SQL seed idempotent thêm `CUSTOMER_RISK_MANAGE`, `REPORT_READ`, gán mọi ADMIN hiện có, và cấu hình JSON số `CUSTOMER_RISK_THRESHOLD=2`, version 1. ADMIN active ID nhỏ nhất làm actor; không ghi đè cấu hình/grant đã có. `Down` chỉ hoàn nguyên schema mới, giữ seed vì không thể phân biệt dữ liệu có trước migration với dữ liệu do migration chèn.
+Migration chạy được trên DB trống, không tạo ADMIN hoặc yêu cầu ADMIN active. SQL idempotent luôn chèn `CUSTOMER_RISK_MANAGE`, `REPORT_READ`; grant mọi ADMIN hiện có và chèn cấu hình JSON số `CUSTOMER_RISK_THRESHOLD=2`, version 1 khi có ADMIN. Cả hai dùng actor `ORDER BY is_active DESC, id LIMIT 1`: ưu tiên active rồi ID nhỏ nhất, fallback ADMIN inactive. Không có ADMIN thì không grant/threshold; reader S3-R1 fallback 2 theo R2.3. DbInitializer không chạy Production; bootstrap Production migrate → tạo ADMIN → đủ 26 quyền/grant → cấu hình theo checklist README. Không ghi đè cấu hình/grant đã có. `Down` giữ seed chung vì không thể xác định ownership của dữ liệu đã có trước migration.
 
 ### 4.6 Dictionary phần thay đổi quan trọng
 
@@ -314,7 +314,7 @@ Các cột bổ sung cho chi_tiet_don: tinh_trang_long? (jsonb mảng mã từ c
 Giấy hợp lệ theo chính sách vận hành: đúng pet, loại vaccine được cấu hình chấp nhận cho dịch vụ, có ngày tiêm và đủ bằng chứng về hiệu lực tại ngày tiếp nhận. Không suy đoán hiệu lực nếu giấy thiếu thông tin: yêu cầu làm rõ trước check-in. Tiệm cung cấp danh sách vaccine/mốc chấp nhận; phần mềm không tự đặt chỉ định y khoa. Lưu tiêu chí snapshot và người xác minh.
 
 
-Index outbox: `ix_email_outbox_dedupe_key` UNIQUE(dedupe_key) WHERE dedupe_key IS NOT NULL; `ix_email_outbox_trang_thai_gui_luc_som_nhat` (trang_thai, gui_luc_som_nhat); `ix_email_outbox_services_changed_pending` UNIQUE(don_dat_lich_id) WHERE loai = 'SERVICES_CHANGED' AND trang_thai = 'PENDING'. Bản không còn PENDING không chặn thay đổi dịch vụ tiếp theo. Worker/enqueue thuộc S3-N1/N2; S3-00 chỉ tạo schema/seed.
+Index outbox: `ix_email_outbox_booking_latest` không UNIQUE, không filter, (don_dat_lich_id, id) phục vụ R1.4 và kiểm FK; `ix_email_outbox_dedupe_key` UNIQUE(dedupe_key) WHERE dedupe_key IS NOT NULL; `ix_email_outbox_trang_thai_gui_luc_som_nhat` (trang_thai, gui_luc_som_nhat); `ix_email_outbox_services_changed_pending` UNIQUE(don_dat_lich_id) WHERE loai = 'SERVICES_CHANGED' AND trang_thai = 'PENDING'. Bản không còn PENDING không chặn thay đổi dịch vụ tiếp theo. Worker/enqueue thuộc S3-N1/N2; S3-00 chỉ tạo schema/seed.
 
 ### 4.11 ERD tổng thể 34 bảng
 

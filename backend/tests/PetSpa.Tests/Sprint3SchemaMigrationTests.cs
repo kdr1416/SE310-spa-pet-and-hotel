@@ -5,49 +5,60 @@ using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 using PetSpa.Api.Data;
+using PetSpa.Core.Entities.Booking;
+using PetSpa.Core.Entities.Notification;
 using PetSpa.Tests.Infrastructure;
 
 namespace PetSpa.Tests;
 
 public class Sprint3SchemaMigrationTests
 {
-    [Theory]
-    [InlineData("UPDATE nhan_vien SET vai_tro = 'STAFF' WHERE id = 3")]
-    [InlineData("UPDATE nhan_vien SET is_active = false WHERE id = 3")]
-    [InlineData("DELETE FROM nhan_vien WHERE id = 3")]
-    public async Task Migration_GuardPinsAdminUntilCommit(string concurrentSql)
+    [Fact]
+    public async Task Migration_EmptyDatabase_SucceedsWithPermissionsButNoActorDependentSeed()
     {
         await using var database = await PostgresTestDatabase.CreateAsync(PostgresTestDatabase.BeforeSprint3);
         await using var db = database.CreateContext();
-        await AddActorAsync(db, 3, "ADMIN", true);
-        var assembly = db.GetService<IMigrationsAssembly>();
-        var type = assembly.Migrations.Single(m => m.Key.EndsWith("_Sprint3EnterpriseReadiness")).Value;
-        var guard = assembly.CreateMigration(type, db.Database.ProviderName!).UpOperations.OfType<SqlOperation>().First();
-        await using var transaction = await db.Database.BeginTransactionAsync();
-        await db.Database.ExecuteSqlRawAsync(guard.Sql);
-        await using var concurrent = new NpgsqlConnection(database.ConnectionString);
-        await concurrent.OpenAsync();
-        await using var timeout = new NpgsqlCommand("SET lock_timeout = '200ms'", concurrent);
-        await timeout.ExecuteNonQueryAsync();
-        await using var mutation = new NpgsqlCommand(concurrentSql, concurrent);
-        var error = await Assert.ThrowsAsync<PostgresException>(() => mutation.ExecuteNonQueryAsync());
-        Assert.Equal(PostgresErrorCodes.LockNotAvailable, error.SqlState);
+        await db.Database.MigrateAsync();
+        Assert.Equal(0, await db.NhanVienSet.CountAsync());
+        Assert.Equal(new[] { "CUSTOMER_RISK_MANAGE", "REPORT_READ" },
+            await db.QuyenSet.OrderBy(x => x.MaQuyen).Select(x => x.MaQuyen).ToArrayAsync());
+        Assert.Equal(0, await db.NhanVienQuyenSet.CountAsync());
+        Assert.False(await db.CauHinhHeThongSet.AnyAsync(x => x.Khoa == "CUSTOMER_RISK_THRESHOLD"));
+        Assert.Contains(await db.Database.GetAppliedMigrationsAsync(), m => m.EndsWith("_Sprint3EnterpriseReadiness"));
+        Assert.False(db.Database.HasPendingModelChanges());
     }
 
     [Fact]
-    public async Task StagingBootstrap_OnPreSprint3Schema_CreatesAdminBeforeUpgrade()
+    public async Task Migration_OnlyInactiveAdmins_SeedsGrantsAndThresholdWithLowestIdActor()
     {
         await using var database = await PostgresTestDatabase.CreateAsync(PostgresTestDatabase.BeforeSprint3);
+        await using var db = database.CreateContext();
+        await AddActorAsync(db, 7, "ADMIN", false);
+        await AddActorAsync(db, 11, "ADMIN", false);
+        await AddActorAsync(db, 1, "STAFF", true);
+        await db.Database.MigrateAsync();
+        var grants = await db.NhanVienQuyenSet.OrderBy(x => x.NhanVienId).ToArrayAsync();
+        Assert.Equal(new[] { 7, 7, 11, 11 }, grants.Select(x => x.NhanVienId));
+        Assert.All(grants, x => Assert.Equal(7, x.CapBoiId));
+        var threshold = await db.CauHinhHeThongSet.SingleAsync(x => x.Khoa == "CUSTOMER_RISK_THRESHOLD");
+        Assert.Equal("2", threshold.GiaTri);
+        Assert.Equal(7, threshold.SuaBoiId);
+    }
+
+    [Fact]
+    public async Task StagingBootstrap_AfterLatestMigration_CreatesAdminAndCompletesSeed()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
         using (var host = SeedApplicationFactory.Create(database.ConnectionString,
                    SeedApplicationFactory.NewPassword(), environment: "Staging").WithWebHostBuilder(builder =>
                    builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
                        new Dictionary<string, string?> { ["DepositExpiry:BackgroundEnabled"] = "false" }))))
             _ = host.Services;
         await using var db = database.CreateContext();
-        Assert.Equal(1, await db.NhanVienSet.CountAsync(x => x.IsActive && x.VaiTro == PetSpa.Core.Enums.Role.ADMIN));
-        await db.Database.MigrateAsync();
+        var admin = await db.NhanVienSet.SingleAsync(x => x.IsActive && x.VaiTro == PetSpa.Core.Enums.Role.ADMIN);
         Assert.Equal("2", (await db.CauHinhHeThongSet.SingleAsync(x => x.Khoa == "CUSTOMER_RISK_THRESHOLD")).GiaTri);
         Assert.Equal(26, await db.QuyenSet.CountAsync());
+        Assert.Equal(26, await db.NhanVienQuyenSet.CountAsync(x => x.NhanVienId == admin.Id));
     }
 
     private static async Task AddActorAsync(PetSpaDbContext db, int id, string role, bool active)
@@ -69,27 +80,11 @@ public class Sprint3SchemaMigrationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Migration_WithoutActiveAdmin_RollsBackWithoutPartialSchemaOrSeed(bool inactiveAdmin)
-    {
-        await using var database = await PostgresTestDatabase.CreateAsync(PostgresTestDatabase.BeforeSprint3);
-        await using var db = database.CreateContext();
-        if (inactiveAdmin) await AddActorAsync(db, 7, "ADMIN", false);
-        await AddActorAsync(db, 8, "STAFF", true);
-        var error = await Assert.ThrowsAsync<PostgresException>(() => db.Database.MigrateAsync());
-        Assert.Contains("active ADMIN", error.MessageText);
-        Assert.Equal(0, await ScalarAsync(db, "SELECT count(*) FROM information_schema.tables WHERE table_name = 'email_outbox'"));
-        Assert.Equal(0, await ScalarAsync(db, "SELECT count(*) FROM information_schema.columns WHERE table_name = 'khach_hang' AND column_name = 'muc_canh_bao'"));
-        Assert.Equal(0, await db.QuyenSet.CountAsync());
-        Assert.DoesNotContain(await db.Database.GetAppliedMigrationsAsync(), m => m.EndsWith("_Sprint3EnterpriseReadiness"));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
     public async Task Migration_SeedsAllAdminsAndPreservesExistingThreshold_WhenSqlRunsAgain(bool existingThreshold)
     {
         await using var database = await PostgresTestDatabase.CreateAsync(PostgresTestDatabase.BeforeSprint3);
         await using var db = database.CreateContext();
+        await AddActorAsync(db, 1, "ADMIN", false);
         await AddActorAsync(db, 3, "ADMIN", true);
         await AddActorAsync(db, 9, "ADMIN", true);
         await AddActorAsync(db, 12, "ADMIN", false);
@@ -116,8 +111,8 @@ public class Sprint3SchemaMigrationTests
 
         Assert.Equal(new[] { "CUSTOMER_RISK_MANAGE", "REPORT_READ" }, await db.QuyenSet.OrderBy(x => x.MaQuyen).Select(x => x.MaQuyen).ToArrayAsync());
         var grants = await db.NhanVienQuyenSet.OrderBy(x => x.NhanVienId).ThenBy(x => x.MaQuyen).ToArrayAsync();
-        Assert.Equal(6, grants.Length); // Every ADMIN, including an inactive one; STAFF never receives these grants.
-        Assert.Equal(new[] { 3, 3, 9, 9, 12, 12 }, grants.Select(x => x.NhanVienId));
+        Assert.Equal(8, grants.Length); // Every ADMIN, including an inactive one; STAFF never receives these grants.
+        Assert.Equal(new[] { 1, 1, 3, 3, 9, 9, 12, 12 }, grants.Select(x => x.NhanVienId));
         Assert.All(grants, x => Assert.Equal(3, x.CapBoiId));
         var threshold = await db.CauHinhHeThongSet.SingleAsync(x => x.Khoa == "CUSTOMER_RISK_THRESHOLD");
         Assert.Equal(existingThreshold ? "5" : "2", threshold.GiaTri);
@@ -182,6 +177,46 @@ public class Sprint3SchemaMigrationTests
         Assert.Equal(PostgresErrorCodes.UniqueViolation, dedupe.SqlState);
         var delete = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync("DELETE FROM don_dat_lich WHERE id = 1"));
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, delete.SqlState);
+    }
+
+    [Theory]
+    [InlineData("PENDING")]
+    [InlineData("SENDING")]
+    [InlineData("SENT")]
+    [InlineData("FAILED")]
+    [InlineData("DEAD")]
+    public async Task OutboxStatus_EnumRoundTripsAsExistingDatabaseString(string expected)
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.CreateContext();
+        var property = typeof(EmailOutbox).GetProperty(nameof(EmailOutbox.TrangThai))!;
+        Assert.True(property.PropertyType.IsEnum);
+        var row = new EmailOutbox { Loai = "TRACKING_RESEND", NguoiNhan = "test@example.invalid", GuiLucSomNhat = DateTimeOffset.UtcNow };
+        property.SetValue(row, Enum.Parse(property.PropertyType, expected));
+        db.EmailOutboxSet.Add(row);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        Assert.Equal(expected, (await db.EmailOutboxSet.SingleAsync()).TrangThai.ToString());
+        Assert.Equal(expected, await ScalarTextAsync(db, "SELECT trang_thai FROM email_outbox"));
+    }
+
+    [Theory]
+    [InlineData("NONE")]
+    [InlineData("WARNING")]
+    [InlineData("BLOCKED")]
+    public async Task CustomerRiskLevel_EnumRoundTripsAsExistingDatabaseString(string expected)
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.CreateContext();
+        var property = typeof(KhachHang).GetProperty(nameof(KhachHang.MucCanhBao))!;
+        Assert.True(property.PropertyType.IsEnum);
+        var row = new KhachHang { HoTen = "Customer", SoDienThoai = "0901234567", Email = "" };
+        property.SetValue(row, Enum.Parse(property.PropertyType, expected));
+        db.KhachHangSet.Add(row);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        Assert.Equal(expected, (await db.KhachHangSet.SingleAsync()).MucCanhBao.ToString());
+        Assert.Equal(expected, await ScalarTextAsync(db, "SELECT muc_canh_bao FROM khach_hang"));
     }
 
     [Theory]

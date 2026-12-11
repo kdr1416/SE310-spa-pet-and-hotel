@@ -2,19 +2,29 @@
 
 Task 12 / Issue #25 bổ sung [Staging runbook](#staging-runbook--issue-25) bên dưới. Các mục M3 ghi lại nền tảng schema, không thay thế các checkpoint vận hành Staging.
 
-- Core: 15 enums, 34 entities after S3-00; no EF dependency.
+- Core: 17 enums, 34 entities after S3-00; no EF dependency.
 - Api/Data: one configuration per entity, PetSpaDbContext and a connectionless design-time factory.
 - Migrations: InitialCoreSchema, AmendTinhTrangLongToJsonb, Sprint3EnterpriseReadiness and snapshot; S3-00 verification applies migrations only to isolated local test databases.
 
 ## Local verification
 
-### S3-00 — điều kiện nâng cấp Production
+### S3-00 — Migration và seed Production
 
-Migration `Sprint3EnterpriseReadiness` yêu cầu **ít nhất một ADMIN active tồn tại trước khi chạy**. Thiếu ADMIN active ⇒ lỗi rõ ràng và rollback, không bỏ qua seed. Production trống phải được bootstrap riêng tới migration trước S3-00 rồi cấp ADMIN bằng quy trình vận hành được duyệt; S3-00 không cung cấp công cụ tạo tài khoản Production và không bật `DbInitializer` ở Production.
+`Sprint3EnterpriseReadiness` migrate thẳng tới latest trên DB trống, không yêu cầu hoặc tạo ADMIN. Migration luôn chèn hai quyền `CUSTOMER_RISK_MANAGE`, `REPORT_READ` bằng SQL `ON CONFLICT DO NOTHING`. Grant mọi ADMIN hiện có; cả grant và cấu hình chọn actor bằng `ORDER BY is_active DESC, id LIMIT 1`: ADMIN active ID nhỏ nhất, nếu không có active thì ADMIN bất kỳ ID nhỏ nhất. Không có ADMIN nào ⇒ 0 grant, không có `CUSTOMER_RISK_THRESHOLD`.
 
-Migration thêm `CUSTOMER_RISK_MANAGE`, `REPORT_READ`, gán hai quyền cho mọi ADMIN hiện có; ADMIN active có ID nhỏ nhất là actor cấp quyền và `sua_boi_id` của cấu hình mới. `CUSTOMER_RISK_THRESHOLD` là JSON số `2`, version `1`. SQL dùng `ON CONFLICT DO NOTHING`, bảo toàn cấu hình/grant đã tồn tại. `DbInitializer` tiếp tục bổ sung cùng seed ở Development/Testing/Staging.
+Threshold mặc định khi chèn là JSON số `2`, version `1`; seed bảo toàn giá trị/grant đã có. Code đọc `CUSTOMER_RISK_THRESHOLD` **phải mặc định 2 khi thiếu khóa** theo R2.3; phần đọc config thuộc S3-R1, không triển khai trong S3-00. DbInitializer chỉ bổ sung seed ở Development/Testing/Staging, không chạy ở Production.
 
-Test fixture chỉ dùng PostgreSQL loopback, tạo ADMIN tạm trước S3-00 và dọn actor/seed tạm để mỗi test tự arrange dữ liệu. Test migration riêng kiểm tra database nâng cấp, thiếu ADMIN, seed lặp và ràng buộc PostgreSQL. Không dùng fixture này làm bootstrap Production. Task S3-00 không chạy `database update` lên Neon.
+### Bootstrap Production lần đầu — checklist vận hành
+
+Chỉ tài liệu; người vận hành thực hiện bằng quy trình/script được duyệt, không dùng DbInitializer hoặc dữ liệu mẫu Staging trên Production:
+
+- [ ] Migrate tới bản mới nhất bằng migration connection đã được duyệt.
+- [ ] Tạo ADMIN theo quy trình tài khoản/mật khẩu được duyệt; migration không tạo ADMIN.
+- [ ] Chèn đủ **26 quyền** theo danh sách `DbInitializer.Permissions` và grant cho ADMIN. Migration chỉ cấp hai quyền mới cho ADMIN đã tồn tại lúc chạy; tạo ADMIN sau migration không tự có quyền.
+- [ ] Chèn `EXTENSION_SETTINGS` với `otpEmail=false`, `cocHotel=false`, `giuCho=false` ban đầu; `FUR_CONDITIONS` đủ sáu mã chuẩn; `CUSTOMER_RISK_THRESHOLD` là JSON số `2`. Gán `sua_boi_id` cho ADMIN thực tế và version hợp lệ; không ghi đè cấu hình hiện có.
+- [ ] Kiểm tra đăng nhập, đủ quyền/config và giá trị cấu hình trước khi phục vụ traffic.
+
+Test fixture chỉ dùng PostgreSQL loopback, migrate bình thường; mỗi test tự arrange dữ liệu nghiệp vụ. Không dùng fixture làm bootstrap Production. Task S3-00 không cập nhật Neon.
 
 Run from repository root:
 
@@ -205,30 +215,20 @@ Chỉ process con được mở từ shell này nhận các biến. Không dùng
 
 ### 3. Migration qua direct connection
 
-Từ root, sau import, xác nhận đúng target Staging trong Console và giữ hai seed flags false. **Database nâng cấp đã có ADMIN active** chạy lệnh latest dưới đây. Chỉ áp dụng migrations hiện có; không tạo migration mới hoặc EnsureCreated/EnsureDeleted:
+Từ root, sau import, xác nhận đúng target trong Console và giữ hai seed flags false. Chỉ lệnh dưới áp dụng migrations hiện có; không tạo migration mới hoặc EnsureCreated/EnsureDeleted:
 
 ```powershell
 dotnet tool restore
 dotnet ef database update --project backend/src/PetSpa.Api --startup-project backend/src/PetSpa.Api
 ```
 
-Factory đọc `ConnectionStrings__MigrationConnection` trong process, không truyền password bằng CLI arguments. Role migration phải có quyền DDL để áp dụng schema. Không bật verbose/trace làm lộ cấu hình. Khi thiếu biến, factory vẫn dùng connectionless fallback cho migration generation nhưng database update sẽ không có connection để chạy. Runtime không đọc MigrationConnection và không tự migrate. Schema sau S3-00 gồm 34 bảng ứng dụng và bảng EF `__EFMigrationsHistory` riêng.
-
-**Database Development/Staging trống:** không chạy latest ngay. Chỉ apply đến migration tiền nhiệm, rồi làm bước 4 để tạo ADMIN trước S3-00:
-
-```powershell
-dotnet ef database update 20261116161819_AmendTinhTrangLongToJsonb --project backend/src/PetSpa.Api --startup-project backend/src/PetSpa.Api
-```
-
-Không mở traffic và không chạy worker trên schema tiền nhiệm. Trình tự này chỉ dành cho Development/Staging; Production bootstrap riêng theo điều kiện S3-00 ở đầu tài liệu.
+Factory đọc `ConnectionStrings__MigrationConnection` trong process, không truyền password bằng CLI arguments. Role migration phải có quyền DDL để áp dụng schema. Không bật verbose/trace làm lộ cấu hình. Khi thiếu biến, factory vẫn dùng connectionless fallback cho migration generation nhưng database update sẽ không có connection để chạy. Runtime không đọc MigrationConnection và không tự migrate. Schema gồm 34 bảng ứng dụng và bảng EF `__EFMigrationsHistory` riêng.
 
 ### 4. Bootstrap một lần trong môi trường Staging
 
-Chọn `SeedData__Date` theo ngày nghiệm thu tại Việt Nam. Với DB trống, bước 3 phải dừng ở migration tiền nhiệm trước khi bootstrap; DB đã nâng cấp có thể seed bổ sung như cũ. Trong cùng shell đã import, lưu trạng thái worker và tắt trong giai đoạn bootstrap/migrate:
+Migrate tới latest ở bước 3 trước, rồi bootstrap bằng DbInitializer trong Staging. Chọn `SeedData__Date` theo ngày nghiệm thu tại Việt Nam. Trong cùng shell đã import:
 
 ```powershell
-$petspaPreviousExpiry = $env:DepositExpiry__BackgroundEnabled
-$env:DepositExpiry__BackgroundEnabled = 'false'
 $env:SeedData__Enabled = 'true'
 try {
     dotnet run --no-launch-profile --project backend/src/PetSpa.Api
@@ -239,26 +239,13 @@ finally {
 }
 ```
 
-Sau khi dừng API bootstrap, xác nhận startup/seed thành công và ADMIN active đã được tạo. Giữ seed flags false, apply S3-00 rồi mới khôi phục worker và khởi động phục vụ traffic:
-
-```powershell
-dotnet ef database update --project backend/src/PetSpa.Api --startup-project backend/src/PetSpa.Api
-if ($LASTEXITCODE -ne 0) { throw 'Migration failed; keep workers disabled and do not serve traffic.' }
-if ($null -eq $petspaPreviousExpiry) {
-    Remove-Item Env:DepositExpiry__BackgroundEnabled -ErrorAction SilentlyContinue
-} else {
-    $env:DepositExpiry__BackgroundEnabled = $petspaPreviousExpiry
-}
-Remove-Variable petspaPreviousExpiry
-```
-
 `--no-launch-profile` giữ Staging env thay vì bị launch profile đổi về Development. Chờ startup hoàn tất và kiểm tra dữ liệu; dừng API bằng Ctrl+C, rồi khối finally tắt seed/gỡ seed passwords. Xóa ba seed password khỏi file .env, giữ `SeedData__Enabled=false` trong file, sau đó khởi động lại API không seed:
 
 ```powershell
 dotnet run --no-launch-profile --project backend/src/PetSpa.Api
 ```
 
-Không import lại .env còn cờ seed true. Không đổi môi trường sang Development. Seeder tạo 3 account `admin/staff1/staff2`, 26 permissions và grants, 4 sizes, 3 services, 1 combo, 2 room types, 16 prices, 2 ca và slot/đăng ký APPROVED của staff chăm sóc cho ngày đã chọn. `CUSTOMER_RISK_THRESHOLD` mặc định là JSON số `2`; `FUR_CONDITIONS` có 6 mã; `EXTENSION_SETTINGS` ban đầu là `{ "otpEmail": false, "cocHotel": false, "giuCho": false }`. Giá/catalog seed là mẫu phục vụ nghiệm thu, chưa là giá vận hành được duyệt.
+Không import lại .env còn cờ seed true. Không đổi môi trường sang Development. Seeder tạo 3 account `admin/staff1/staff2`, 26 permissions và grants, 4 sizes, 3 services, 1 combo, 2 room types, 16 prices, 2 ca và slot/đăng ký APPROVED của staff chăm sóc cho ngày đã chọn. `CUSTOMER_RISK_THRESHOLD` mặc định JSON số `2`; `FUR_CONDITIONS` có 6 mã; `EXTENSION_SETTINGS` ban đầu là `{ "otpEmail": false, "cocHotel": false, "giuCho": false }`. Giá/catalog seed là mẫu phục vụ nghiệm thu, chưa là giá vận hành được duyệt.
 
 Nhắc đổi mật khẩu bootstrap, đặc biệt Admin, theo quy trình quản trị được Lead duyệt trước khi bàn giao rộng. Đổi biến seed password hoặc chạy lại seed không đổi hash account đã có. Issue này không tạo API đổi/reset password; không dùng route giả hoặc SQL ghi hash tùy tiện. Ghi trạng thái rotation còn chờ nếu quy trình chưa sẵn sàng.
 
@@ -296,7 +283,7 @@ finally {
 
 File .env mặc định giữ flag false; nếu trước đó đã bật true trong shell, cuối phiên phải tự tắt hoặc đóng shell. Flag theo code mẫu spec chấp nhận true không phân biệt hoa/thường, không trim hay nhận 1/yes. Thiếu/sai config khi bật phải fail, không fallback sang mock. Mỗi test chỉ yêu cầu config dịch vụ của nó; có thể filter thêm tên test để chạy lại đúng dịch vụ cần kiểm tra.
 
-- Neon: chỉ đọc qua pooled endpoint, timeout kết nối tối thiểu 30 giây; kiểm tra đủ 33 tên bảng đúng schema, FUR_CONDITIONS và EXTENSION_SETTINGS hợp lệ. Cold start có thể chậm; có thể đánh thức branch qua Console trước chạy, không tắt TLS hoặc đổi sang local để lấy PASS.
+- Neon: chỉ đọc qua pooled endpoint, timeout kết nối tối thiểu 30 giây; kiểm tra đủ 34 tên bảng đúng schema, FUR_CONDITIONS và EXTENSION_SETTINGS hợp lệ. Cold start có thể chậm; có thể đánh thức branch qua Console trước chạy, không tắt TLS hoặc đổi sang local để lấy PASS.
 - Storage: PNG 1×1 hợp lệ được upload phẳng tại root bucket Staging thành `{GUID}.png`, signed URL TTL 300 giây được tải anonymous và đối chiếu byte, public URL anonymous phải từ chối 400/403/404. Delete đúng object trong finally bằng token riêng 15 giây. `CLEANUP_FAILED` làm test fail và hiện objectPath để Lead dọn tay; không xóa theo toàn bucket. Nếu upload thành công nhưng mất response trước nhận path, có thể còn object chưa xác định: kiểm tra bucket theo thời điểm chạy, không cam kết cleanup tuyệt đối khi mất mạng.
 - SMTP: gửi một email thật chứa mã giả `SMOKE-TEST-...` tới `LiveSpike__EmailRecipient`; không tự retry. PASS chỉ chứng minh server chấp nhận mail. Lead kiểm tra inbox/spam để xác nhận delivery và ghi hai kết quả riêng.
 

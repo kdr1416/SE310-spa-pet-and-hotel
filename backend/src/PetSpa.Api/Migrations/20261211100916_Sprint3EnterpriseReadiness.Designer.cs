@@ -12,7 +12,7 @@ using PetSpa.Api.Data;
 namespace PetSpa.Api.Migrations
 {
     [DbContext(typeof(PetSpaDbContext))]
-    [Migration("20261211084809_Sprint3EnterpriseReadiness")]
+    [Migration("20261211100916_Sprint3EnterpriseReadiness")]
     partial class Sprint3EnterpriseReadiness
     {
         /// <inheritdoc />
@@ -2228,6 +2228,8 @@ namespace PetSpa.Api.Migrations
 
                     b.HasIndex("TrangThai", "GuiLucSomNhat")
                         .HasDatabaseName("ix_email_outbox_trang_thai_gui_luc_som_nhat");
+
+                    b.HasIndex(new[] { "DonDatLichId", "Id" }, "ix_email_outbox_booking_latest");
 
                     b.ToTable("email_outbox", null, t =>
                         {

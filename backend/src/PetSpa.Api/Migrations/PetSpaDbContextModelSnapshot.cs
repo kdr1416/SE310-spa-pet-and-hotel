@@ -2226,6 +2226,8 @@ namespace PetSpa.Api.Migrations
                     b.HasIndex("TrangThai", "GuiLucSomNhat")
                         .HasDatabaseName("ix_email_outbox_trang_thai_gui_luc_som_nhat");
 
+                    b.HasIndex(new[] { "DonDatLichId", "Id" }, "ix_email_outbox_booking_latest");
+
                     b.ToTable("email_outbox", null, t =>
                         {
                             t.HasCheckConstraint("ck_email_outbox_trang_thai_values", "trang_thai IN ('PENDING', 'SENDING', 'SENT', 'FAILED', 'DEAD')");

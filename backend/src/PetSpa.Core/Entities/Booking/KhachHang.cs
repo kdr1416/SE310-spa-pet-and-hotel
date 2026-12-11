@@ -13,7 +13,7 @@ public class KhachHang
     public string HoTen { get; set; } = string.Empty;
     public string SoDienThoai { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
-    public string MucCanhBao { get; set; } = "NONE";
+    public CustomerRiskLevel MucCanhBao { get; set; } = CustomerRiskLevel.NONE;
     public string? LyDoCanhBao { get; set; }
     public int? CanhBaoBoiId { get; set; }
     public DateTimeOffset? CanhBaoAt { get; set; }

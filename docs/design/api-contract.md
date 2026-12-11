@@ -21,7 +21,7 @@ Success: {success:true,data:<response DTO>,message:string}. Error: {success:fals
 | 409 | INVALID_TRANSITION, CAPACITY_EXCEEDED, INVOICE_LOCKED, IDEMPOTENCY_CONFLICT, ASSIGNMENT_UNAVAILABLE, DEPOSIT_EXPIRED, AMOUNT_MISMATCH, REVIEW_EXISTS: xung đột state/data. |
 | 413 / 415 | FILE_TOO_LARGE / UNSUPPORTED_FILE. |
 | 429 | RATE_LIMITED: kèm Retry-After, không dùng 423 riêng cho khóa tracking. |
-| 429 | TOO_MANY_PENDING: vượt số booking PENDING qua E04; TOO_MANY_REQUESTS: vượt rate limit Public E04/E50 (Sprint 3 planned). |
+| 429 | TOO_MANY_PENDING: vượt số booking PENDING qua E04; Rate limit Public E04/E50 dùng RATE_LIMITED kèm Retry-After (Sprint 3 planned). |
 | 503 | STORAGE_UNAVAILABLE, TEMPORARY_FAILURE: integration lỗi trước commit; SMTP sau booking commit không đổi success thành 503. |
 
 Mỗi operation áp các lỗi chung thích hợp: 400 cho query/body/path sai; 401/403 nội bộ; 404 khi target không tồn tại; 409 cho command không đạt guard; 413/415 multipart; 429 Public/login/OTP/tracking; 503 hạ tầng chưa commit. Các lỗi nghiệp vụ cụ thể ở mục 5. Không để SQL/stack trace ra response.

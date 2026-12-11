@@ -12,18 +12,6 @@ namespace PetSpa.Api.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            // Production has no DbInitializer. Fail before any schema/seed change if
-            // the separately provisioned installation has no active ADMIN actor.
-            migrationBuilder.Sql("""
-                LOCK TABLE nhan_vien IN SHARE ROW EXCLUSIVE MODE;
-                DO $$
-                BEGIN
-                    IF NOT EXISTS (SELECT 1 FROM nhan_vien WHERE vai_tro = 'ADMIN' AND is_active) THEN
-                        RAISE EXCEPTION 'Sprint3EnterpriseReadiness requires an active ADMIN before migration; bootstrap Production separately.';
-                    END IF;
-                END $$;
-                """);
-
             migrationBuilder.AddColumn<DateTimeOffset>(
                 name: "canh_bao_at",
                 table: "khach_hang",
@@ -93,6 +81,11 @@ namespace PetSpa.Api.Migrations
                 sql: "muc_canh_bao IN ('NONE', 'WARNING', 'BLOCKED')");
 
             migrationBuilder.CreateIndex(
+                name: "ix_email_outbox_booking_latest",
+                table: "email_outbox",
+                columns: new[] { "don_dat_lich_id", "id" });
+
+            migrationBuilder.CreateIndex(
                 name: "ix_email_outbox_dedupe_key",
                 table: "email_outbox",
                 column: "dedupe_key",
@@ -118,23 +111,28 @@ namespace PetSpa.Api.Migrations
                 principalTable: "nhan_vien",
                 principalColumn: "id",
                 onDelete: ReferentialAction.Restrict);
-
+            // Production does not run DbInitializer. Definitions are unconditional;
+            // actor-dependent inserts naturally skip an installation without ADMIN.
             migrationBuilder.Sql("""
                 INSERT INTO quyen (ma_quyen, ten_quyen)
                 VALUES ('CUSTOMER_RISK_MANAGE', 'CUSTOMER_RISK_MANAGE'), ('REPORT_READ', 'REPORT_READ')
                 ON CONFLICT DO NOTHING;
 
                 INSERT INTO nhan_vien_quyen (nhan_vien_id, ma_quyen, cap_boi_id, cap_at)
-                SELECT admin.id, permission.ma_quyen,
-                    (SELECT min(id) FROM nhan_vien WHERE vai_tro = 'ADMIN' AND is_active), now()
+                SELECT admin.id, permission.ma_quyen, actor.id, now()
                 FROM nhan_vien AS admin
+                CROSS JOIN (
+                    SELECT id FROM nhan_vien WHERE vai_tro = 'ADMIN'
+                    ORDER BY is_active DESC, id LIMIT 1
+                ) AS actor
                 CROSS JOIN (VALUES ('CUSTOMER_RISK_MANAGE'), ('REPORT_READ')) AS permission(ma_quyen)
                 WHERE admin.vai_tro = 'ADMIN'
                 ON CONFLICT DO NOTHING;
 
                 INSERT INTO cau_hinh_he_thong (khoa, gia_tri, phien_ban, sua_boi_id)
                 SELECT 'CUSTOMER_RISK_THRESHOLD', '2'::jsonb, 1, id
-                FROM nhan_vien WHERE vai_tro = 'ADMIN' AND is_active ORDER BY id LIMIT 1
+                FROM nhan_vien WHERE vai_tro = 'ADMIN'
+                ORDER BY is_active DESC, id LIMIT 1
                 ON CONFLICT DO NOTHING;
                 """);
         }
@@ -142,8 +140,7 @@ namespace PetSpa.Api.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            // Preserve seed rows: ON CONFLICT may have reused pre-existing grants
-            // or configuration. A rollback cannot safely establish their ownership.
+            // Preserve shared seed rows: idempotent inserts may have reused pre-existing data.
             migrationBuilder.DropForeignKey(
                 name: "fk_khach_hang_canh_bao_boi_id",
                 table: "khach_hang");

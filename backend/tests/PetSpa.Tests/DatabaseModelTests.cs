@@ -141,6 +141,9 @@ public class DatabaseModelTests
             i.Properties.Select(p => p.Name).SequenceEqual(["DonDatLichId"]));
         Assert.Contains(entity.GetIndexes(), i => !i.IsUnique &&
             i.Properties.Select(p => p.Name).SequenceEqual(["TrangThai", "GuiLucSomNhat"]));
+        Assert.Contains(entity.GetIndexes(), i => i.GetDatabaseName() == "ix_email_outbox_booking_latest" &&
+            !i.IsUnique && i.GetFilter() is null &&
+            i.Properties.Select(p => p.Name).SequenceEqual(["DonDatLichId", "Id"]));
     }
 
     [Theory]
