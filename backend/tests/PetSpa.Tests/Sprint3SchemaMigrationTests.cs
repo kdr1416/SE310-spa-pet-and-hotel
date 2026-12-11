@@ -122,6 +122,38 @@ public class Sprint3SchemaMigrationTests
         Assert.False(db.Database.HasPendingModelChanges());
     }
 
+    [Fact]
+    public async Task Migration_ReplayedSeed_PreservesExistingGrantActorAndTimestamp()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync(PostgresTestDatabase.BeforeSprint3);
+        await using var db = database.CreateContext();
+        await AddActorAsync(db, 3, "ADMIN", true);
+        await AddActorAsync(db, 9, "ADMIN", true);
+        await db.Database.MigrateAsync();
+
+        // Seed selects actor 3 and now(); preserve a deliberately different audit history.
+        var originalTimestamp = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var grant = await db.NhanVienQuyenSet.SingleAsync(x => x.NhanVienId == 9 && x.MaQuyen == "REPORT_READ");
+        grant.CapBoiId = 9;
+        grant.CapAt = originalTimestamp;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var assembly = db.GetService<IMigrationsAssembly>();
+        var type = assembly.Migrations.Single(m => m.Key.EndsWith("_Sprint3EnterpriseReadiness")).Value;
+        var migration = assembly.CreateMigration(type, db.Database.ProviderName!);
+        await using var replay = await db.Database.BeginTransactionAsync();
+        foreach (var operation in migration.UpOperations.OfType<SqlOperation>())
+            await db.Database.ExecuteSqlRawAsync(operation.Sql);
+        await replay.CommitAsync();
+
+        var preserved = await db.NhanVienQuyenSet.AsNoTracking()
+            .SingleAsync(x => x.NhanVienId == 9 && x.MaQuyen == "REPORT_READ");
+        Assert.Equal(9, preserved.CapBoiId);
+        Assert.Equal(originalTimestamp, preserved.CapAt);
+        Assert.Equal(4, await db.NhanVienQuyenSet.CountAsync());
+    }
+
     private static async Task<string?> ScalarTextAsync(PetSpaDbContext db, string sql)
     {
         await db.Database.OpenConnectionAsync();
