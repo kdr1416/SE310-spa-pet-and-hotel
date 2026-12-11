@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using PetSpa.Api.Data;
 
@@ -21,7 +23,9 @@ public sealed class PostgresTestDatabase : IAsyncDisposable
         }.ConnectionString;
     }
 
-    public static async Task<PostgresTestDatabase> CreateAsync()
+    public const string BeforeSprint3 = "20261116161819_AmendTinhTrangLongToJsonb";
+
+    public static async Task<PostgresTestDatabase> CreateAsync(string? targetMigration = null)
     {
         var connection = Environment.GetEnvironmentVariable("PETSPA_TEST_POSTGRES");
         if (string.IsNullOrWhiteSpace(connection))
@@ -38,8 +42,11 @@ public sealed class PostgresTestDatabase : IAsyncDisposable
         try
         {
             await using var context = database.CreateContext();
-            // Apply existing migrations only to this newly created, isolated test database.
-            await context.Database.MigrateAsync();
+            var migrator = context.GetService<IMigrator>();
+            if (targetMigration is null)
+                await context.Database.MigrateAsync();
+            else
+                await migrator.MigrateAsync(targetMigration);
             return database;
         }
         catch

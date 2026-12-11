@@ -15,7 +15,8 @@ public static class DbInitializer
         "BOOKING_RESCHEDULE", "CHECKIN_PERFORM", "CARE_UPDATE", "PHOTO_UPLOAD", "PET_HANDOVER",
         "INVOICE_CREATE", "INVOICE_COLLECT", "INVOICE_REVOKE", "PET_CANCEL_LINE", "SCHEDULE_REGISTER",
         "SCHEDULE_APPROVE", "SYSTEM_CONFIG", "EARLY_HANDOVER_APPROVE", "DEPOSIT_CONFIRM", "DEPOSIT_REFUND",
-        "TRACKING_UNLOCK", "PERMISSION_MANAGE", "PHOTO_EXCEPTION_APPROVE", "REVIEW_READ"
+        "TRACKING_UNLOCK", "PERMISSION_MANAGE", "PHOTO_EXCEPTION_APPROVE", "REVIEW_READ",
+        "CUSTOMER_RISK_MANAGE", "REPORT_READ"
     ];
 
     public static async Task InitializeAsync(PetSpaDbContext context, SeedDataOptions options,
@@ -45,6 +46,13 @@ public static class DbInitializer
             });
         }
         await CatalogSeed.EnsureFurConditionsAsync(context, admin.Id, cancellationToken);
+        if (!await context.CauHinhHeThongSet.AnyAsync(s => s.Khoa == "CUSTOMER_RISK_THRESHOLD", cancellationToken))
+        {
+            context.CauHinhHeThongSet.Add(new CauHinhHeThong
+            {
+                Khoa = "CUSTOMER_RISK_THRESHOLD", GiaTri = "2", PhienBan = 1, SuaBoiId = admin.Id
+            });
+        }
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }

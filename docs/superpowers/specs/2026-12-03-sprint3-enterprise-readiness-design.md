@@ -115,7 +115,7 @@ Nguyên tắc: thêm service trong `PetSpa.Api/Services/<Module>`, DTO trong `Pe
 | `sent_at` | `timestamptz` | null |
 | `created_at` | `timestamptz` | not null, default `now()` |
 
-Index: `(trang_thai, gui_luc_som_nhat)`; **partial unique** `(don_dat_lich_id) WHERE loai = 'SERVICES_CHANGED' AND trang_thai = 'PENDING'`.
+Index: `(trang_thai, gui_luc_som_nhat)`; index thường `ix_email_outbox_booking_latest (don_dat_lich_id, id)` cho bản mới nhất của booking (R1.4) và kiểm FK; **partial unique** `(don_dat_lich_id) WHERE loai = 'SERVICES_CHANGED' AND trang_thai = 'PENDING'`.
 
 - **Dồn `SERVICES_CHANGED` (R1.7):** enqueue = `INSERT … gui_luc_som_nhat = now() + 10 phút … ON CONFLICT DO NOTHING`. Đã có bản PENDING ⇒ không chèn (nội dung render lúc gửi nên tự gồm thay đổi mới). Bản đang `SENDING`/`FAILED`/`DEAD`/`SENT` không còn PENDING ⇒ thay đổi mới tạo bản PENDING mới, không mất cập nhật và không kẹt vĩnh viễn.
 - **Worker:** mỗi 15s, trong 1 transaction ngắn: `SELECT … WHERE (trang_thai IN ('PENDING','FAILED') AND gui_luc_som_nhat <= now()) OR (trang_thai = 'SENDING' AND khoa_den < now()) ORDER BY id LIMIT {batch} FOR UPDATE SKIP LOCKED`, đặt `SENDING`, `khoa_den = now()+2m`, commit. Gửi ngoài transaction, rồi cập nhật: OK ⇒ `SENT`, `sent_at`; lỗi ⇒ `so_lan_thu+1`, `FAILED` + `gui_luc_som_nhat` theo backoff, hoặc `DEAD` nếu `so_lan_thu = 5`. Cập nhật booking theo R1.4 trong cùng transaction kết quả. Cờ `EmailOutbox:WorkerEnabled` (false trong `Testing`, như `DepositExpiry:BackgroundEnabled`).
@@ -147,7 +147,7 @@ Index: `(trang_thai, gui_luc_som_nhat)`; **partial unique** `(don_dat_lich_id) W
   - E05 Quầy: được đặt; response có `canhBao`. Không chặn.
   - Response nội bộ E05, E06, E10a/E10b, care tasks (E38): thêm `canhBao: { muc, lyDo } | null` (`null` khi `NONE`). Response Public không bao giờ có `canhBao`.
 - R2.5 **Chống spam Public** (áp cho mọi khách, kể cả NONE):
-  - Rate limiter theo IP: E04 *Đề xuất* 10 req/giờ/IP, E50 *Đề xuất* 5 req/giờ/IP ⇒ `429 TOO_MANY_REQUESTS`. Tắt được qua cấu hình trong `Testing`.
+  - Rate limiter theo IP: E04 *Đề xuất* 10 req/giờ/IP, E50 *Đề xuất* 5 req/giờ/IP ⇒ `429 RATE_LIMITED` kèm `Retry-After`. Tắt được qua cấu hình trong `Testing`.
   - Tối đa 3 booking `PENDING` cùng khách (theo SĐT) ⇒ booking thứ 4 qua E04 trả `429 TOO_MANY_PENDING`. Không áp cho E05.
 
 **API mới (Wave 1):**
@@ -469,12 +469,12 @@ E72 `GET /api/admin/reports/customers?tuNgay&denNgay` bỏ qua `nhom` (R7.0), ch
 |---|---|---|
 | Bảng mới | `email_outbox` (DDL ở M1) | M1 |
 | Cột mới | `khach_hang.muc_canh_bao varchar(10) not null default 'NONE'` check ∈ `NONE, WARNING, BLOCKED`; `ly_do_canh_bao varchar(500) null`; `canh_bao_boi_id integer null` FK `nhan_vien(id) ON DELETE RESTRICT`; `canh_bao_at timestamptz null` | M2 |
-| Seed | quyền `CUSTOMER_RISK_MANAGE`, `REPORT_READ` (gán ADMIN); `cau_hinh_he_thong` khóa `CUSTOMER_RISK_THRESHOLD` = `2`. Thêm vào `DbInitializer` **và** vào migration bằng SQL idempotent, vì seeder không chạy ở Production (R7.0) | M2, M3, M7 |
+| Seed | quyền `CUSTOMER_RISK_MANAGE`, `REPORT_READ` (grant ADMIN hiện có); `CUSTOMER_RISK_THRESHOLD` = JSON số `2` khi có ADMIN. Actor cho grant/config: `ORDER BY is_active DESC, id LIMIT 1` trong tập ADMIN. Không có ADMIN: chỉ chèn hai quyền, không grant/config; reader S3-R1 fallback `2` theo R2.3. Seed ở `DbInitializer` **và** migration SQL idempotent; seeder không chạy Production (R7.0). | M2, M3, M7 |
 | Route mới | E67, E68 (risk), E69 (KPI). E65/E66 giữ số hiệu, dời Wave 3. E70, E71 (báo cáo, Wave 2); E72 (Wave 3) | M2, M3, M7 |
 | Dependency mới | Frontend `chart.js` (MIT, ~70 KB gzip; chỉ trong chunk route Báo cáo). Backend không thêm package | M7 |
 | Field additive | E14 `taiViec/diemGoiY/lyDo/laGoiY`; E27 `soPetDuocGan`; BookingPet `tenLoaiPhong/tenCa/gioBatDauCa/gioKetThucCa/mocCuoiCa/canhBao`; Booking nội bộ `canhBao` | M2–M5 |
 | Ngữ nghĩa đổi | `emailDelivery` thêm `QUEUED` (D21 thay M2-14) | M1 |
-| Mã lỗi mới | `BOOKING_NOT_ALLOWED` 403, `TOO_MANY_PENDING` 429, `TOO_MANY_REQUESTS` 429 | M2 |
+| Mã lỗi mới | `BOOKING_NOT_ALLOWED` 403, `TOO_MANY_PENDING` 429 | M2 |
 
 **Schema Amendment:** đây là thay đổi schema đầu tiên sau khi đóng băng 33 bảng, nên đi theo [Schema Amendment Protocol](../../plans/sprint-1-core-plan.md) mục 5.1. Cụ thể là nhánh `schema/amend-*` do Tech Lead tạo từ `develop`, PR cần ≥ 2 approve. Lý do không dùng được cột hiện có:
 - outbox cần trạng thái/retry riêng cho từng email;

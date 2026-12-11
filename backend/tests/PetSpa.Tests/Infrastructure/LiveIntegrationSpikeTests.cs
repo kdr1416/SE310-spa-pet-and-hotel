@@ -53,7 +53,7 @@ public sealed class LiveIntegrationSpikeTests(ITestOutputHelper output)
                 if (!values.TryGetValue("FUR_CONDITIONS", out var fur) || !values.TryGetValue("EXTENSION_SETTINGS", out var extensions))
                     throw new LiveSpikeException("NEON_SEED_MISSING: FUR_CONDITIONS or EXTENSION_SETTINGS; bootstrap Staging first.");
                 VerifyNeonState(tables, actual, fur, extensions);
-                output.WriteLine("PASS: Neon pooled connection, 33 application tables and seed configuration verified (read-only).");
+                output.WriteLine("PASS: Neon pooled connection, 34 application tables and seed configuration verified (read-only).");
             });
 
     [Fact]
@@ -117,8 +117,8 @@ public sealed class LiveIntegrationSpikeTests(ITestOutputHelper output)
     internal static void VerifyNeonState(IReadOnlyCollection<string> expectedTables,
         IReadOnlyCollection<string> actualTables, string furConditionsJson, string extensionSettingsJson)
     {
-        if (expectedTables.Count != 33 || expectedTables.Distinct(StringComparer.Ordinal).Count() != 33)
-            throw new LiveSpikeException("NEON_MODEL_INVALID: expected 33 distinct application tables.");
+        if (expectedTables.Count != 34 || expectedTables.Distinct(StringComparer.Ordinal).Count() != 34)
+            throw new LiveSpikeException("NEON_MODEL_INVALID: expected 34 distinct application tables.");
         var missing = expectedTables.Except(actualTables, StringComparer.Ordinal).ToArray();
         if (missing.Length != 0)
             throw new LiveSpikeException($"NEON_TABLES_MISSING: {string.Join(", ", missing)}");
