@@ -1,6 +1,6 @@
 # S3-N1 — Outbox core
 
-Base được người dùng duyệt: `origin/feat/sprint3-enterprise-readiness` tại `f74041f`; nhánh `feat/s3-n1-outbox-core`, PR target `feat/sprint3-enterprise-readiness`. Chỉ commit local, chưa push.
+Base được người dùng duyệt: `origin/feat/sprint3-enterprise-readiness` tại `f74041f`; nhánh `feat/s3-n1-outbox-core`, PR target `feat/sprint3-enterprise-readiness`.
 
 ## Thay đổi
 
