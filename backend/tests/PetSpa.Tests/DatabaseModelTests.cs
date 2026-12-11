@@ -16,11 +16,11 @@ public class DatabaseModelTests
         new(new DbContextOptionsBuilder<PetSpaDbContext>().UseNpgsql().Options);
 
     [Fact]
-    public void Model_ContainsExactlyThe33ContractTables()
+    public void Model_ContainsExactlyThe34ContractTables()
     {
         using var context = CreateContext();
         string[] expected = [
-            "nhan_vien", "quyen", "nhan_vien_quyen", "otp_challenge", "bao_ve_tracking", "audit_log",
+            "nhan_vien", "quyen", "nhan_vien_quyen", "otp_challenge", "bao_ve_tracking", "audit_log", "email_outbox",
             "khach_hang", "thu_cung", "don_dat_lich", "chi_tiet_don",
             "ho_so_tiem_chung", "nhat_ky_cham_soc", "danh_gia",
             "dich_vu", "combo", "chi_tiet_combo", "bang_gia_size", "he_so_can_nang", "loai_phong",
@@ -106,7 +106,7 @@ public class DatabaseModelTests
         Assert.Contains(context.Database.GetMigrations(), m => m.EndsWith("_InitialCoreSchema"));
         Assert.False(context.Database.HasPendingModelChanges());
         var sql = context.GetService<IMigrator>().GenerateScript();
-        Assert.Equal(33, System.Text.RegularExpressions.Regex.Matches(sql, "CREATE TABLE (?!IF NOT EXISTS)").Count);
+        Assert.Equal(34, System.Text.RegularExpressions.Regex.Matches(sql, "CREATE TABLE (?!IF NOT EXISTS)").Count);
         Assert.Contains("ON DELETE RESTRICT", sql);
         Assert.DoesNotContain("ON DELETE CASCADE", sql);
         Assert.Contains("trang_thai <> 'REVOKED'", sql);
@@ -128,8 +128,34 @@ public class DatabaseModelTests
         using var scope = factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
         Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", context.Database.ProviderName);
-        Assert.Equal(33, context.Model.GetEntityTypes().Count());
+        Assert.Equal(34, context.Model.GetEntityTypes().Count());
     }
+    [Fact]
+    public void Outbox_EnforcesDedupeAndOnePendingServiceChangePerBooking()
+    {
+        using var context = CreateContext();
+        var entity = context.Model.GetEntityTypes().Single(e => e.GetTableName() == "email_outbox");
+        Assert.Contains(entity.GetIndexes(), i => i.IsUnique && i.GetFilter() == "dedupe_key IS NOT NULL");
+        Assert.Contains(entity.GetIndexes(), i => i.IsUnique &&
+            i.GetFilter() == "loai = 'SERVICES_CHANGED' AND trang_thai = 'PENDING'" &&
+            i.Properties.Select(p => p.Name).SequenceEqual(["DonDatLichId"]));
+        Assert.Contains(entity.GetIndexes(), i => !i.IsUnique &&
+            i.Properties.Select(p => p.Name).SequenceEqual(["TrangThai", "GuiLucSomNhat"]));
+        Assert.Contains(entity.GetIndexes(), i => i.GetDatabaseName() == "ix_email_outbox_booking_latest" &&
+            !i.IsUnique && i.GetFilter() is null &&
+            i.Properties.Select(p => p.Name).SequenceEqual(["DonDatLichId", "Id"]));
+    }
+
+    [Theory]
+    [InlineData("khach_hang", "muc_canh_bao", "character varying(10)", false)]
+    [InlineData("khach_hang", "ly_do_canh_bao", "character varying(500)", true)]
+    [InlineData("khach_hang", "canh_bao_boi_id", "integer", true)]
+    [InlineData("khach_hang", "canh_bao_at", "timestamp with time zone", true)]
+    [InlineData("email_outbox", "payload", "jsonb", false)]
+    [InlineData("email_outbox", "don_dat_lich_id", "integer", true)]
+    public void Sprint3Columns_PreserveTypesAndNullability(string table, string column, string type, bool nullable)
+        => Columns_PreservePostgresTypesAndNullability(table, column, type, nullable);
+
     [Fact]
     public void ApiContainer_UsesTheExistingRuntimeConnectionKey_WithoutConnecting()
     {

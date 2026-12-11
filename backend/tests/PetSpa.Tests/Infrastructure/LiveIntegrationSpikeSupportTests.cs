@@ -2,7 +2,9 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Net;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using PetSpa.Api.Data;
 using PetSpa.Api.Services.Storage;
 using static PetSpa.Tests.Infrastructure.LiveIntegrationSpikeTests;
 
@@ -13,7 +15,7 @@ public sealed class LiveIntegrationSpikeSupportTests
     private const string Path = "00112233445566778899aabbccddeeff.png";
     private const string Secret = "DO_NOT_DISCLOSE_SENTINEL";
     private const string Settings = "{\"otpEmail\":false,\"cocHotel\":true,\"giuCho\":true}";
-    private static readonly string[] Tables = Enumerable.Range(1, 33).Select(i => $"public.table_{i}").ToArray();
+    private static readonly string[] Tables = Enumerable.Range(1, 34).Select(i => $"public.table_{i}").ToArray();
     private static readonly string[] Codes = ["BINH_THUONG", "ROI_NHE", "ROI_NANG", "VE_RAN", "LONG_NGAN", "LONG_DAI"];
     private static string FurJson => JsonSerializer.Serialize(Codes.Select(code => new { ma = code }));
 
@@ -63,6 +65,15 @@ public sealed class LiveIntegrationSpikeSupportTests
         var error = Assert.Throws<LiveSpikeException>(() => RequireSetting(config, "Smtp:Host"));
         Assert.Contains("Smtp:Host", error.Message);
         Assert.DoesNotContain(Secret, error.ToString());
+    }
+
+    [Fact]
+    public void NeonState_CurrentApplicationModelPassesOffline()
+    {
+        using var context = new PetSpaDbContext(new DbContextOptionsBuilder<PetSpaDbContext>().UseNpgsql().Options);
+        var tables = context.Model.GetRelationalModel().Tables
+            .Select(t => $"{t.Schema ?? "public"}.{t.Name}").ToArray();
+        VerifyNeonState(tables, tables, FurJson, Settings);
     }
 
     [Fact]

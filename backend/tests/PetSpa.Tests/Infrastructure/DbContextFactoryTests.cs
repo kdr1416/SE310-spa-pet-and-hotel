@@ -19,7 +19,7 @@ public sealed class DbContextFactoryTests
             using var context = new PetSpaDbContextFactory().CreateDbContext([]);
             Assert.Equal(migration, context.Database.GetConnectionString());
             Assert.Equal(ConnectionState.Closed, context.Database.GetDbConnection().State);
-            Assert.Equal(33, context.Model.GetEntityTypes().Count());
+            Assert.Equal(34, context.Model.GetEntityTypes().Count());
         });
     }
 
@@ -33,7 +33,7 @@ public sealed class DbContextFactoryTests
         {
             using var context = new PetSpaDbContextFactory().CreateDbContext([]);
             Assert.Null(context.Database.GetConnectionString());
-            Assert.Equal(33, context.Model.GetEntityTypes().Count());
+            Assert.Equal(34, context.Model.GetEntityTypes().Count());
         });
     }
 

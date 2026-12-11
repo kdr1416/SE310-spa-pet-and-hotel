@@ -95,7 +95,7 @@ Mọi request kiểm tra server; quyền đã thu hồi phải có hiệu lực 
 
 ## 4. Mô hình M2 sửa theo review L1–L5
 
-**Phạm vi:** mục 4.2–4.3 là hai sơ đồ con cho hồ sơ, đơn, hóa đơn và tiền; bảng phụ thuộc/actor ở 4.4. Mục 4.11 là ERD tổng thể 33 bảng; không dùng riêng một sơ đồ con để sinh schema.
+**Phạm vi:** mục 4.2–4.3 là hai sơ đồ con cho hồ sơ, đơn, hóa đơn và tiền; bảng phụ thuộc/actor ở 4.4. Mục 4.11 là ERD tổng thể 34 bảng sau amendment S3-00 (baseline 33); không dùng riêng một sơ đồ con để sinh schema.
 
 **Nguồn quyết định:** [bổ sung M2 đã duyệt](../requirements/scope-and-decisions.md#m2-decisions). Chi tiết FK/cột/status dưới đây thuộc baseline kỹ thuật đã duyệt, không phải migration đã chạy.
 
@@ -204,6 +204,10 @@ Role/permission kiểm tra server theo FR01. Assignment FK đơn thuần không 
 
 33 là tổng số bảng trong baseline đã duyệt; dictionary phần còn lại ở 4.10. Không tạo bảng không có nghiệp vụ chỉ để đủ số.
 
+**Schema amendment S3-00 (11/12/2026, D21–D25):** baseline 33 → **34 bảng**, thêm `email_outbox` và 4 cột cảnh báo ở `khach_hang`. Outbox cần trạng thái/retry riêng cho từng email; cảnh báo cần đọc trực tiếp ở E04, không suy ra từ audit. Một migration `Sprint3EnterpriseReadiness`, theo Schema Amendment Protocol. Backend không thêm dependency hoặc bảng/view/cache analytics (AC7.10).
+
+Migration chạy được trên DB trống, không tạo ADMIN hoặc yêu cầu ADMIN active. SQL idempotent luôn chèn `CUSTOMER_RISK_MANAGE`, `REPORT_READ`; grant mọi ADMIN hiện có và chèn cấu hình JSON số `CUSTOMER_RISK_THRESHOLD=2`, version 1 khi có ADMIN. Cả hai dùng actor `ORDER BY is_active DESC, id LIMIT 1`: ưu tiên active rồi ID nhỏ nhất, fallback ADMIN inactive. Không có ADMIN thì không grant/threshold; reader S3-R1 fallback 2 theo R2.3. DbInitializer không chạy Production; bootstrap Production migrate → tạo ADMIN → đủ 26 quyền/grant → cấu hình theo checklist README. Không ghi đè cấu hình/grant đã có. `Down` giữ seed chung vì không thể xác định ownership của dữ liệu đã có trước migration.
+
 ### 4.6 Dictionary phần thay đổi quan trọng
 
 Quy ước: id integer identity PK; FK integer cùng kiểu; tiền numeric(14,0), cân numeric(5,2), số đêm/số lượng integer, thời điểm timestamptz, ngày date, mã varchar(40), tên varchar(150), ghi chú text. Dấu ? là NULL; không có ? là NOT NULL. Các bảng nghiệp vụ có created_at; bảng có thay đổi có updated_at. Quy ước FK không thay thế kiểm tra cùng booking.
@@ -274,11 +278,12 @@ FK row không đủ kiểm tra nguồn cùng booking, tổng tiền hoặc deadl
 
 ### 4.10 Hoàn thiện dictionary các bảng còn lại
 
-Kế thừa kiểu/nullability ở 4.6. Mọi bảng có id PK và created_at/updated_at trừ bảng khóa kép và audit append-only. Cột actor là FK nhan_vien; cột *_id khác trỏ bảng cùng tên theo ERD. JSON snapshot phải validate schema; không được dùng JSON thay quan hệ tiền/ownership. Những cột/cấu trúc sau thuộc baseline kỹ thuật đã duyệt.
+Kế thừa kiểu/nullability ở 4.6. Mọi bảng có id PK và created_at/updated_at trừ bảng khóa kép, audit append-only và `email_outbox` (chỉ created_at). Cột actor là FK nhan_vien; cột *_id khác trỏ bảng cùng tên theo ERD. JSON snapshot phải validate schema; không được dùng JSON thay quan hệ tiền/ownership. Những cột/cấu trúc sau thuộc baseline kỹ thuật đã duyệt và amendment S3-00.
 
 | Bảng | Cột nghiệp vụ bắt buộc; cột ? được NULL | Ràng buộc bổ sung |
 |---|---|---|
-| khach_hang | ho_ten; so_dien_thoai varchar(15); email varchar(254); deleted_at? | SĐT 10 chữ số chuẩn hóa, index không UNIQUE toàn cục vì UC01 cho Admin tách hồ sơ gia đình. Public không tự chọn ngẫu nhiên một master khi mơ hồ. |
+| khach_hang | ho_ten; so_dien_thoai varchar(15); email varchar(254); deleted_at?; **S3-00:** muc_canh_bao varchar(10) NOT NULL DEFAULT 'NONE'; ly_do_canh_bao? varchar(500); canh_bao_boi_id? integer; canh_bao_at? timestamptz | SĐT 10 chữ số chuẩn hóa, index không UNIQUE toàn cục vì UC01 cho Admin tách hồ sơ gia đình. Public không tự chọn ngẫu nhiên một master khi mơ hồ. CHECK muc_canh_bao IN (NONE, WARNING, BLOCKED); canh_bao_boi_id FK nhan_vien(id) RESTRICT, có index. |
+| email_outbox (S3-00) | id integer identity PK; loai varchar(40); don_dat_lich_id? integer; nguoi_nhan varchar(254); payload jsonb DEFAULT '{}'; dedupe_key? varchar(200); trang_thai varchar(10) DEFAULT 'PENDING'; so_lan_thu integer DEFAULT 0; gui_luc_som_nhat timestamptz; khoa_den? timestamptz; loi_cuoi? varchar(500); sent_at? timestamptz; created_at timestamptz DEFAULT now() | Cột không `?` NOT NULL. FK don_dat_lich_id → don_dat_lich(id) RESTRICT; null cho TRACKING_RESEND. CHECK trang_thai IN (PENDING, SENDING, SENT, FAILED, DEAD). Payload chỉ id/tham số, không ghi chú nội bộ; loi_cuoi không chứa nội dung email. |
 | thu_cung | khach_hang_id; ten_thu_cung; loai_pet; can_nang numeric(5,2); giong?; ngay_sinh? date; loai_long?; ghi_chu_di_ung?; deleted_at? | CHO/MEO, cân >0; tên không unique; snapshot lịch sử không đổi theo hồ sơ. |
 | ho_so_tiem_chung | thu_cung_id; loai_vaccine; ngay_tiem date; hieu_luc_den? date; object_path? text; co_so_cap?; ghi_chu? | Bằng chứng giấy hoặc ảnh; ngày không ngược; xác minh áp dụng theo lượt riêng, không coi có ảnh là hợp lệ. |
 | dich_vu | ten_dich_vu; loai_dich_vu; thoi_luong_phut int; yeu_cau_tiem_chung bool; is_active bool; mo_ta? | Thời lượng >0; cắt tỉa không được mua riêng; giá ở bang_gia_size. |
@@ -309,12 +314,31 @@ Các cột bổ sung cho chi_tiet_don: tinh_trang_long? (jsonb mảng mã từ c
 Giấy hợp lệ theo chính sách vận hành: đúng pet, loại vaccine được cấu hình chấp nhận cho dịch vụ, có ngày tiêm và đủ bằng chứng về hiệu lực tại ngày tiếp nhận. Không suy đoán hiệu lực nếu giấy thiếu thông tin: yêu cầu làm rõ trước check-in. Tiệm cung cấp danh sách vaccine/mốc chấp nhận; phần mềm không tự đặt chỉ định y khoa. Lưu tiêu chí snapshot và người xác minh.
 
 
-### 4.11 ERD tổng thể 33 bảng
+Index outbox: `ix_email_outbox_booking_latest` không UNIQUE, không filter, (don_dat_lich_id, id) phục vụ R1.4 và kiểm FK; `ix_email_outbox_dedupe_key` UNIQUE(dedupe_key) WHERE dedupe_key IS NOT NULL; `ix_email_outbox_trang_thai_gui_luc_som_nhat` (trang_thai, gui_luc_som_nhat); `ix_email_outbox_services_changed_pending` UNIQUE(don_dat_lich_id) WHERE loai = 'SERVICES_CHANGED' AND trang_thai = 'PENDING'. Bản không còn PENDING không chặn thay đổi dịch vụ tiếp theo. Worker/enqueue thuộc S3-N1/N2; S3-00 chỉ tạo schema/seed.
+
+### 4.11 ERD tổng thể 34 bảng
 
 Bao gồm cả hai sơ đồ con và các nguồn ca/actor/quyền/cấu hình. Các cạnh optional nguồn phải đọc cùng XOR và guard trong dictionary; không tạo FK đa hình cho audit.
 
 ```mermaid
 erDiagram
+    DON_DAT_LICH o|--o{ EMAIL_OUTBOX : thong_bao
+    NHAN_VIEN o|--o{ KHACH_HANG : gan_canh_bao
+    EMAIL_OUTBOX {
+        integer id PK
+        varchar loai
+        integer don_dat_lich_id FK "nullable"
+        varchar nguoi_nhan
+        jsonb payload
+        varchar dedupe_key "nullable"
+        varchar trang_thai
+        integer so_lan_thu
+        timestamptz gui_luc_som_nhat
+        timestamptz khoa_den "nullable"
+        varchar loi_cuoi "nullable"
+        timestamptz sent_at "nullable"
+        timestamptz created_at
+    }
     KHACH_HANG ||--o{ THU_CUNG : so_huu
     KHACH_HANG ||--o{ DON_DAT_LICH : co_don
     THU_CUNG ||--o{ CHI_TIET_DON : tham_gia_cac_luot

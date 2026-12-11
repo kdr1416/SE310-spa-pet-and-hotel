@@ -2,11 +2,29 @@
 
 Task 12 / Issue #25 bổ sung [Staging runbook](#staging-runbook--issue-25) bên dưới. Các mục M3 ghi lại nền tảng schema, không thay thế các checkpoint vận hành Staging.
 
-- Core: 15 enums, 33 entities; no EF dependency.
+- Core: 17 enums, 34 entities after S3-00; no EF dependency.
 - Api/Data: one configuration per entity, PetSpaDbContext and a connectionless design-time factory.
-- Migrations: InitialCoreSchema and snapshot; no database has been updated by this task.
+- Migrations: InitialCoreSchema, AmendTinhTrangLongToJsonb, Sprint3EnterpriseReadiness and snapshot; S3-00 verification applies migrations only to isolated local test databases.
 
 ## Local verification
+
+### S3-00 — Migration và seed Production
+
+`Sprint3EnterpriseReadiness` migrate thẳng tới latest trên DB trống, không yêu cầu hoặc tạo ADMIN. Migration luôn chèn hai quyền `CUSTOMER_RISK_MANAGE`, `REPORT_READ` bằng SQL `ON CONFLICT DO NOTHING`. Grant mọi ADMIN hiện có; cả grant và cấu hình chọn actor bằng `ORDER BY is_active DESC, id LIMIT 1`: ADMIN active ID nhỏ nhất, nếu không có active thì ADMIN bất kỳ ID nhỏ nhất. Không có ADMIN nào ⇒ 0 grant, không có `CUSTOMER_RISK_THRESHOLD`.
+
+Threshold mặc định khi chèn là JSON số `2`, version `1`; seed bảo toàn giá trị/grant đã có. Code đọc `CUSTOMER_RISK_THRESHOLD` **phải mặc định 2 khi thiếu khóa** theo R2.3; phần đọc config thuộc S3-R1, không triển khai trong S3-00. DbInitializer chỉ bổ sung seed ở Development/Testing/Staging, không chạy ở Production.
+
+### Bootstrap Production lần đầu — checklist vận hành
+
+Chỉ tài liệu; người vận hành thực hiện bằng quy trình/script được duyệt, không dùng DbInitializer hoặc dữ liệu mẫu Staging trên Production:
+
+- [ ] Migrate tới bản mới nhất bằng migration connection đã được duyệt.
+- [ ] Tạo ADMIN theo quy trình tài khoản/mật khẩu được duyệt; migration không tạo ADMIN.
+- [ ] Chèn đủ **26 quyền** theo danh sách `DbInitializer.Permissions` và grant cho ADMIN. Migration chỉ cấp hai quyền mới cho ADMIN đã tồn tại lúc chạy; tạo ADMIN sau migration không tự có quyền.
+- [ ] Chèn `EXTENSION_SETTINGS` với `otpEmail=false`, `cocHotel=false`, `giuCho=false` ban đầu; `FUR_CONDITIONS` đủ sáu mã chuẩn; `CUSTOMER_RISK_THRESHOLD` là JSON số `2`. Gán `sua_boi_id` cho ADMIN thực tế và version hợp lệ; không ghi đè cấu hình hiện có.
+- [ ] Kiểm tra đăng nhập, đủ quyền/config và giá trị cấu hình trước khi phục vụ traffic.
+
+Test fixture chỉ dùng PostgreSQL loopback, migrate bình thường; mỗi test tự arrange dữ liệu nghiệp vụ. Không dùng fixture làm bootstrap Production. Task S3-00 không cập nhật Neon.
 
 Run from repository root:
 
@@ -31,7 +49,7 @@ dotnet ef migrations add InitialCoreSchema --project backend/src/PetSpa.Api --st
 
 Do not rerun that name after the migration exists. To apply existing migrations to Staging, follow the runbook below; the API and live smoke tests do not migrate automatically.
 
-DatabaseModelTests inspect the real Npgsql model, DI wiring, restrictive FKs, keys/indexes/types and the generated migration script, including snapshot consistency. The SQL script has 33 application tables plus EF's own __EFMigrationsHistory; that history table is not a 34th domain entity.
+DatabaseModelTests inspect the real Npgsql model, DI wiring, restrictive FKs, keys/indexes/types and the generated migration script, including snapshot consistency. After S3-00 the SQL script has 34 application tables plus EF's own __EFMigrationsHistory; that history table is not a domain entity.
 
 ## Boundaries
 
@@ -88,7 +106,7 @@ Seeder nằm ở `src/PetSpa.Api/Data/Seeding/DbInitializer.cs`. Mặc định t
 
 Cho phép môi trường `Development`, `Testing` hoặc bootstrap `Staging` có chủ đích khi `SeedData:Enabled=true`; `Production` và môi trường khác bị chặn trước khi seeder truy cập database. Dùng database riêng đã có schema; seeder **không** gọi `Migrate`/`EnsureCreated`. Seed ghi dữ liệu vào database được cấu hình, vì vậy hãy kiểm tra đúng database trước khi bật. Sau bootstrap Staging phải tắt cờ, gỡ mật khẩu seed và restart theo runbook bên dưới.
 
-Seed gồm 4 khoảng size, 2 ca, 3 dịch vụ, 1 combo đủ 4 size, 2 loại phòng và tổng 16 giá, 3 tài khoản hash bằng ASP.NET Core `PasswordHasher<NhanVien>`, 24 permissions cùng grants FR01, slot/đăng ký ca cho ngày chọn và cấu hình `EXTENSION_SETTINGS` với `otpEmail`, `cocHotel`, `giuCho` đều `false`. Login ở Issue #5 cần dùng cùng cơ chế verify hash. Các lựa chọn dữ liệu mẫu chưa được kế hoạch chỉ định chi tiết: dịch vụ thứ ba là **Vệ sinh tai**, 30 phút, giá S/M/L/XL lần lượt 50/70/90/110 nghìn VND; key nội bộ cho nhóm cờ là `EXTENSION_SETTINGS`. Đây là dữ liệu phát triển, không phải quyết định giá vận hành thật. Dịch vụ cắt tỉa vẫn không được mua riêng theo contract nghiệp vụ.
+Seed gồm 4 khoảng size, 2 ca, 3 dịch vụ, 1 combo đủ 4 size, 2 loại phòng và tổng 16 giá, 3 tài khoản hash bằng ASP.NET Core `PasswordHasher<NhanVien>`, 26 permissions cùng grants FR01, slot/đăng ký ca cho ngày chọn và cấu hình `EXTENSION_SETTINGS` với `otpEmail`, `cocHotel`, `giuCho` đều `false`. Login ở Issue #5 cần dùng cùng cơ chế verify hash. Các lựa chọn dữ liệu mẫu chưa được kế hoạch chỉ định chi tiết: dịch vụ thứ ba là **Vệ sinh tai**, 30 phút, giá S/M/L/XL lần lượt 50/70/90/110 nghìn VND; key nội bộ cho nhóm cờ là `EXTENSION_SETTINGS`. Đây là dữ liệu phát triển, không phải quyết định giá vận hành thật. Dịch vụ cắt tỉa vẫn không được mua riêng theo contract nghiệp vụ.
 
 Mỗi lần chạy dùng một transaction và advisory lock PostgreSQL; chỉ thêm bản ghi thiếu theo username, mã size/permission, tên dịch vụ/ca và các khóa liên quan. Không đổi mật khẩu, giá, cờ cấu hình, reservation hoặc quyết định duyệt ca đã có. Xung đột role/tài khoản bị khóa thì dừng và rollback thay vì reset account. Chạy lại sẽ khôi phục cả grant seed bị xóa; không dùng seeder để quản trị quyền thực tế. Không sửa Entity, DbContext hoặc migration để seed.
 
@@ -129,6 +147,20 @@ Expiry writer truyền IDs ca/loại phòng cần đặt qua optional target arg
 | `Smtp:Username`, `Smtp:Password` | Credential qua environment/user secrets; không ghi vào Git/log. Không có username thì không authenticate. |
 
 Email adapter có timeout8 giây và cancellation; gửi sau commit theo semantics SENT/FAILED hiện tại. SMTP sau commit thất bại không rollback booking. SMTP tests dùng loopback port động, không email thật. Seed mới thêm Phòng Tiêu Chuẩn250k/5 suất, VIP450k/3 suất và Combo Tắm Cắt Toàn Diện350k/480k/620k/800k; chạy lại chỉ bổ sung phần thiếu. EXTENSION_SETTINGS mặc định vẫn ba cờ false.
+
+### S3-N1 — Outbox core
+
+`AddNotificationOutbox` đăng ký `IEmailOutbox`, renderer, transport HTML/text và hosted worker. S3-N1 chưa chuyển các lời gọi email nghiệp vụ hiện tại; S3-N2 sở hữu event wiring, `QUEUED` trong HTTP response, đoạn M2-14 của api-contract và test HTTP AC1.10. E65/E66 vẫn thuộc Wave 3.
+
+| Key | Ý nghĩa |
+|---|---|
+| `EmailOutbox:WorkerEnabled` | Mặc định false trong `Testing`, true ở môi trường khác; có thể ghi đè rõ ràng. |
+| `PublicBaseUrl` | URL HTTP(S) công khai, ví dụ `https://petspa.example`; không chứa credentials, query hay fragment. Renderer tạo `/tracking?code=...`, không gắn SĐT/email. Thiếu/sai config được xử lý như lỗi giao hàng, không gửi link sai. |
+| `Smtp:*` | Dùng lại cấu hình và timeout 8 giây của adapter ở trên; worker gửi multipart HTML + plain text tiếng Việt. |
+
+Caller lưu thay đổi nghiệp vụ bằng `SaveChangesAsync` trong transaction hiện tại, gọi `IEmailOutbox.EnqueueAsync(EnqueueEmailRequest, ct)` làm bước ghi cuối rồi commit. Enqueue không tự `SaveChanges`, không mở transaction riêng, không thêm khóa tường minh và không gửi SMTP. Caller chịu trách nhiệm đặt `emailDelivery=QUEUED` trước enqueue; giá trị trả về false nghĩa là thiếu email snapshot hoặc sự kiện đã được dedupe/dồn. Rollback của caller cũng rollback outbox. `TRACKING_RESEND` nhận `DanhSachMaDon` có cùng email snapshot, không gắn `DonDatLichId`, không cập nhật delivery của booking. Payload chỉ chứa ID và tham số lịch; RESCHEDULED cần đủ lịch cũ/mới cùng `RequestId`, REFUND cần `HoanCocId`, REMINDER cần `NgayNhac` và `CaId`. N3 sở hữu việc chọn đúng booking/cửa sổ nhắc lịch; core cung cấp dedupe key.
+
+Worker quét mỗi 15 giây, claim tối đa 10 bản bằng `FOR UPDATE SKIP LOCKED`, lease 2 phút và commit trước SMTP. Kết quả chỉ được ghi khi trạng thái và lease còn khớp; booking được khóa trước outbox, cập nhật delivery bằng điều kiện không có bản mới hơn. Lỗi 1–4 chờ 1/5/15/60 phút; lỗi thứ 5 thành `DEAD` và log `EmailOutboxDead`. `so_lan_thu` đếm lỗi, không đếm lần gửi thành công. Lỗi lưu `DELIVERY_FAILED`; log không chứa nội dung email, recipient hoặc thông điệp exception SMTP. Cancellation khi dừng worker giữ `SENDING` để lease hết hạn được nhặt lại. Giao hàng **at-least-once**: crash sau SMTP nhưng trước ghi SENT có thể gửi lặp.
 
 Chạy với PETSPA_TEST_POSTGRES đã cấu hình trỏ PostgreSQL loopback riêng, không Neon:
 
@@ -204,11 +236,11 @@ dotnet tool restore
 dotnet ef database update --project backend/src/PetSpa.Api --startup-project backend/src/PetSpa.Api
 ```
 
-Factory đọc `ConnectionStrings__MigrationConnection` trong process, không truyền password bằng CLI arguments. Role migration phải có quyền DDL để áp dụng schema. Không bật verbose/trace làm lộ cấu hình. Khi thiếu biến, factory vẫn dùng connectionless fallback cho migration generation nhưng database update sẽ không có connection để chạy. Runtime không đọc MigrationConnection và không tự migrate. Schema gồm 33 bảng ứng dụng và bảng EF `__EFMigrationsHistory` riêng.
+Factory đọc `ConnectionStrings__MigrationConnection` trong process, không truyền password bằng CLI arguments. Role migration phải có quyền DDL để áp dụng schema. Không bật verbose/trace làm lộ cấu hình. Khi thiếu biến, factory vẫn dùng connectionless fallback cho migration generation nhưng database update sẽ không có connection để chạy. Runtime không đọc MigrationConnection và không tự migrate. Schema gồm 34 bảng ứng dụng và bảng EF `__EFMigrationsHistory` riêng.
 
 ### 4. Bootstrap một lần trong môi trường Staging
 
-Chọn `SeedData__Date` theo ngày nghiệm thu tại Việt Nam. Trong cùng shell đã import:
+Migrate tới latest ở bước 3 trước, rồi bootstrap bằng DbInitializer trong Staging. Chọn `SeedData__Date` theo ngày nghiệm thu tại Việt Nam. Trong cùng shell đã import:
 
 ```powershell
 $env:SeedData__Enabled = 'true'
@@ -227,7 +259,7 @@ finally {
 dotnet run --no-launch-profile --project backend/src/PetSpa.Api
 ```
 
-Không import lại .env còn cờ seed true. Không đổi môi trường sang Development. Seeder tạo 3 account `admin/staff1/staff2`, 24 permissions và grants, 4 sizes, 3 services, 1 combo, 2 room types, 16 prices, 2 ca và slot/đăng ký APPROVED của staff chăm sóc cho ngày đã chọn. `FUR_CONDITIONS` có 6 mã; `EXTENSION_SETTINGS` ban đầu là `{ "otpEmail": false, "cocHotel": false, "giuCho": false }`. Giá/catalog seed là mẫu phục vụ nghiệm thu, chưa là giá vận hành được duyệt.
+Không import lại .env còn cờ seed true. Không đổi môi trường sang Development. Seeder tạo 3 account `admin/staff1/staff2`, 26 permissions và grants, 4 sizes, 3 services, 1 combo, 2 room types, 16 prices, 2 ca và slot/đăng ký APPROVED của staff chăm sóc cho ngày đã chọn. `CUSTOMER_RISK_THRESHOLD` mặc định JSON số `2`; `FUR_CONDITIONS` có 6 mã; `EXTENSION_SETTINGS` ban đầu là `{ "otpEmail": false, "cocHotel": false, "giuCho": false }`. Giá/catalog seed là mẫu phục vụ nghiệm thu, chưa là giá vận hành được duyệt.
 
 Nhắc đổi mật khẩu bootstrap, đặc biệt Admin, theo quy trình quản trị được Lead duyệt trước khi bàn giao rộng. Đổi biến seed password hoặc chạy lại seed không đổi hash account đã có. Issue này không tạo API đổi/reset password; không dùng route giả hoặc SQL ghi hash tùy tiện. Ghi trạng thái rotation còn chờ nếu quy trình chưa sẵn sàng.
 
@@ -265,7 +297,7 @@ finally {
 
 File .env mặc định giữ flag false; nếu trước đó đã bật true trong shell, cuối phiên phải tự tắt hoặc đóng shell. Flag theo code mẫu spec chấp nhận true không phân biệt hoa/thường, không trim hay nhận 1/yes. Thiếu/sai config khi bật phải fail, không fallback sang mock. Mỗi test chỉ yêu cầu config dịch vụ của nó; có thể filter thêm tên test để chạy lại đúng dịch vụ cần kiểm tra.
 
-- Neon: chỉ đọc qua pooled endpoint, timeout kết nối tối thiểu 30 giây; kiểm tra đủ 33 tên bảng đúng schema, FUR_CONDITIONS và EXTENSION_SETTINGS hợp lệ. Cold start có thể chậm; có thể đánh thức branch qua Console trước chạy, không tắt TLS hoặc đổi sang local để lấy PASS.
+- Neon: chỉ đọc qua pooled endpoint, timeout kết nối tối thiểu 30 giây; kiểm tra đủ 34 tên bảng đúng schema, FUR_CONDITIONS và EXTENSION_SETTINGS hợp lệ. Cold start có thể chậm; có thể đánh thức branch qua Console trước chạy, không tắt TLS hoặc đổi sang local để lấy PASS.
 - Storage: PNG 1×1 hợp lệ được upload phẳng tại root bucket Staging thành `{GUID}.png`, signed URL TTL 300 giây được tải anonymous và đối chiếu byte, public URL anonymous phải từ chối 400/403/404. Delete đúng object trong finally bằng token riêng 15 giây. `CLEANUP_FAILED` làm test fail và hiện objectPath để Lead dọn tay; không xóa theo toàn bucket. Nếu upload thành công nhưng mất response trước nhận path, có thể còn object chưa xác định: kiểm tra bucket theo thời điểm chạy, không cam kết cleanup tuyệt đối khi mất mạng.
 - SMTP: gửi một email thật chứa mã giả `SMOKE-TEST-...` tới `LiveSpike__EmailRecipient`; không tự retry. PASS chỉ chứng minh server chấp nhận mail. Lead kiểm tra inbox/spam để xác nhận delivery và ghi hai kết quả riêng.
 
