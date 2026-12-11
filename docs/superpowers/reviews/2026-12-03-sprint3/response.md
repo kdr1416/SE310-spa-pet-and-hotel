@@ -73,3 +73,7 @@ Nguồn: [delta2_r70_plan_review_report.md](delta2_r70_plan_review_report.md). S
 | P6 | Đúng | Link tới sheet phân công. |
 | P7 | Đúng | R2 thêm 2 dòng (`UseRateLimiter`); cờ `RateLimiting:Enabled`; tên file extension; B1/B2/B4/B5 đăng ký trong `AddReporting`. |
 | Nit 1–7 (plan) | Đã sửa | Báo cáo = 4 + 0,5 verify; cột tải Wave 3; bàn giao tab Vận hành của B3 cho TV4; file đầy đủ cho B2/C3; router + `AppLayout.vue` có cả Wave 3; Mermaid thêm `R2 ⇢ N2` và ghi chú W1/W2; tổng số operation cập nhật bằng commit riêng sau merge. |
+
+## S3-N1 — Tách trách nhiệm AC1.10 (11/12/2026)
+
+Đã được người dùng duyệt: N1 kiểm chứng enqueue chỉ ghi outbox trong transaction nghiệp vụ và không gọi SMTP. N2 chịu trách nhiệm test HTTP E04 trả 201 với emailDelivery=QUEUED khi SMTP lỗi, đồng thời Fake SMTP đếm 0 lần trong request. Chỉ đánh dấu AC1.10 hoàn tất sau N2; N1 không đổi event wiring, DTO HTTP hay đoạn M2-14 của api-contract. Nhánh N1 và PR lấy feat/sprint3-enterprise-readiness làm base theo quyết định đã duyệt.

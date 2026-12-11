@@ -2,11 +2,15 @@ using System.Globalization;
 using MailKit;
 using MailKit.Security;
 using MimeKit;
+using PetSpa.Api.Services.Notification;
 
 namespace PetSpa.Api.Services.Booking;
 
-public sealed class SmtpEmailSender(IConfiguration configuration) : IEmailSender
+public sealed class SmtpEmailSender(IConfiguration configuration) : IEmailSender, IOutboxEmailSender
 {
+    public Task SendAsync(string recipient, RenderedEmail email, CancellationToken cancellationToken) =>
+        SendMimeAsync(recipient, email.Subject, new BodyBuilder { HtmlBody = email.HtmlBody, TextBody = email.TextBody }.ToMessageBody(), cancellationToken);
+
     public Task SendTrackingCodeAsync(string recipient, string trackingCode, CancellationToken cancellationToken) =>
         SendAsync(recipient, "Mã tra cứu lịch PetSpa",
             $"Mã tra cứu lịch hẹn của bạn là {trackingCode}. Vui lòng giữ mã để tra cứu lịch trên PetSpa.", cancellationToken);
@@ -29,7 +33,10 @@ public sealed class SmtpEmailSender(IConfiguration configuration) : IEmailSender
             $"PetSpa đã hoàn {money} VND cho lịch hẹn {trackingCode}. Mã hoàn cọc: {refundId}. Thời gian: {time} (giờ Việt Nam).", ct);
     }
 
-    private async Task SendAsync(string recipient, string subject, string body, CancellationToken cancellationToken)
+    private Task SendAsync(string recipient, string subject, string body, CancellationToken cancellationToken) =>
+        SendMimeAsync(recipient, subject, new TextPart("plain") { Text = body }, cancellationToken);
+
+    private async Task SendMimeAsync(string recipient, string subject, MimeEntity body, CancellationToken cancellationToken)
     {
         var smtp = configuration.GetSection("Smtp");
         var host = smtp["Host"];
@@ -48,7 +55,7 @@ public sealed class SmtpEmailSender(IConfiguration configuration) : IEmailSender
         message.From.Add(MailboxAddress.Parse(from));
         message.To.Add(MailboxAddress.Parse(recipient));
         message.Subject = subject;
-        message.Body = new TextPart("plain") { Text = body };
+        message.Body = body;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(8));
         using var client = new MailKit.Net.Smtp.SmtpClient { Timeout = 8000 };
