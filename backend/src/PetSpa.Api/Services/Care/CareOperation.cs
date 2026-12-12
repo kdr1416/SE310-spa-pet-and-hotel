@@ -8,10 +8,12 @@ using PetSpa.Api.Services.Storage;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Care;
+using PetSpa.Core.DTOs.Notification;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Care;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Enums;
+using PetSpa.Core.Interfaces.Notification;
 
 namespace PetSpa.Api.Services.Care;
 
@@ -21,7 +23,8 @@ internal sealed record CareCommand(
 
 internal sealed record CareResult<T>(
     int StatusCode, T? Data = null, string Message = "", string? ErrorCode = null,
-    List<ApiErrorItem>? Errors = null, int? AssigneeId = null, string? OverrideReason = null, string? Action = null)
+    List<ApiErrorItem>? Errors = null, int? AssigneeId = null, string? OverrideReason = null,
+    string? Action = null, EnqueueEmailRequest? EmailEvent = null)
     where T : class
 {
     public bool IsSuccess => StatusCode is >= 200 and < 300;
@@ -37,7 +40,8 @@ internal sealed record CareResult<T>(
 }
 
 public sealed class CareOperation(
-    PetSpaDbContext db, IFileStorageService storage, TimeProvider clock, ILogger<CareOperation> logger)
+    PetSpaDbContext db, IFileStorageService storage, TimeProvider clock, ILogger<CareOperation> logger,
+    IEmailOutbox? emailOutbox = null)
 {
     internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -129,6 +133,8 @@ public sealed class CareOperation(
                     CreatedAt = now
                 });
                 await db.SaveChangesAsync(cancellationToken);
+                if (result.EmailEvent is { } emailEvent && emailOutbox is not null)
+                    await emailOutbox.EnqueueAsync(emailEvent, cancellationToken);
                 // Once the commit is sent, a connection failure can leave its outcome unknown.
                 // Retain the private upload because the database may already reference it.
                 retainUpload = true;

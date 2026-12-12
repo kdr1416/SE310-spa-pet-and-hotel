@@ -7,17 +7,19 @@ using Npgsql;
 using PetSpa.Api.Data;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
+using PetSpa.Core.DTOs.Notification;
 using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Entities.Scheduling;
 using PetSpa.Core.Enums;
+using PetSpa.Core.Interfaces.Notification;
 
 namespace PetSpa.Api.Services.Booking;
 
 public sealed class BookingManagementService(
-    PetSpaDbContext db, HotelCapacityCalculator hotelCalculator, IEmailSender email,
-    IConfiguration configuration, TimeProvider clock, ILogger<BookingManagementService> logger)
+    PetSpaDbContext db, HotelCapacityCalculator hotelCalculator, IEmailOutbox emailOutbox,
+    IConfiguration configuration, TimeProvider clock)
 {
     private const string ConfirmOperation = "BOOKING_CONFIRM";
     private const string CancelOperation = "BOOKING_CANCEL";
@@ -95,22 +97,8 @@ public sealed class BookingManagementService(
     public async Task<ApiResponse<BookingResponse>> ConfirmAsync(
         int id, BookingCommand request, int actorId, string traceId, CancellationToken cancellationToken)
     {
-        var (result, committed) = await ApplyAsync(id, actorId, traceId, request.RequestId,
+        var (result, _) = await ApplyAsync(id, actorId, traceId, request.RequestId,
             ConfirmOperation, null, null, cancellationToken);
-        if (committed)
-        {
-            // Keep the original booking email status and avoid retrying SMTP on command replays.
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-            try
-            {
-                await email.SendBookingConfirmedAsync(result.Data!.LienHe.Email, result.Data.TrackingCode, timeout.Token);
-            }
-            catch (Exception exception)
-            {
-                logger.LogWarning("Approval email failed for booking {BookingId}. Failure type: {FailureType}.",
-                    id, exception.GetType().Name);
-            }
-        }
         return result;
     }
 
@@ -190,6 +178,9 @@ public sealed class BookingManagementService(
                 booking.DuyetAt = now;
             }
 
+            if (!string.IsNullOrWhiteSpace(booking.EmailSnapshot))
+                booking.EmailDelivery = "QUEUED";
+
             booking.UpdatedAt = now;
             var result = WithoutQr(BookingProjection.ProjectCurrent(booking, configuration));
             db.AuditLogSet.Add(new AuditLog
@@ -210,6 +201,8 @@ public sealed class BookingManagementService(
                 CreatedAt = now
             });
             await db.SaveChangesAsync(cancellationToken);
+            var emailType = cancellationType.HasValue ? "BOOKING_CANCELLED" : "BOOKING_CONFIRMED";
+            await emailOutbox.EnqueueAsync(new EnqueueEmailRequest(emailType, booking.Id), cancellationToken);
             if (transaction is not null)
                 await transaction.CommitAsync(cancellationToken);
             return (ApiResponse<BookingResponse>.Ok(result), true);
@@ -476,6 +469,9 @@ public sealed class BookingManagementService(
                 service.KhungGioId = newSlot.Id;
             }
 
+            if (!string.IsNullOrWhiteSpace(booking.EmailSnapshot))
+                booking.EmailDelivery = "QUEUED";
+
             booking.UpdatedAt = now;
 
             var result = WithoutQr(BookingProjection.ProjectCurrent(booking, configuration));
@@ -497,6 +493,14 @@ public sealed class BookingManagementService(
             });
 
             await db.SaveChangesAsync(cancellationToken);
+            await emailOutbox.EnqueueAsync(new EnqueueEmailRequest("BOOKING_RESCHEDULED", booking.Id)
+            {
+                RequestId = request.RequestId,
+                BatDauCu = oldStart,
+                KetThucCu = oldEnd,
+                BatDauMoi = booking.BatDauDuKien,
+                KetThucMoi = booking.KetThucDuKien
+            }, cancellationToken);
             if (transaction is not null)
                 await transaction.CommitAsync(cancellationToken);
             return ApiResponse<BookingResponse>.Ok(result);

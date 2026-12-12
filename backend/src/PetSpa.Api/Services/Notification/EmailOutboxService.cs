@@ -1,5 +1,7 @@
 using PetSpa.Api.Data;
 using PetSpa.Core.DTOs.Notification;
+using PetSpa.Core.Entities.Notification;
+using PetSpa.Core.Enums;
 using PetSpa.Core.Interfaces.Notification;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
@@ -14,7 +16,8 @@ public sealed class EmailOutboxService(PetSpaDbContext db, TimeProvider clock) :
 
     public async Task<bool> EnqueueAsync(EnqueueEmailRequest request, CancellationToken cancellationToken = default)
     {
-        if (db.Database.CurrentTransaction is null)
+        var isRelational = db.Database.IsRelational();
+        if (isRelational && db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("Enqueue requires the caller's business transaction.");
 
         var id = request.DonDatLichId;
@@ -57,6 +60,28 @@ public sealed class EmailOutboxService(PetSpaDbContext db, TimeProvider clock) :
         }, Json);
         var now = clock.GetUtcNow();
         var earliest = request.Loai == "SERVICES_CHANGED" ? now.AddMinutes(10) : now;
+        if (!isRelational)
+        {
+            if (dedupeKey is not null && await db.EmailOutboxSet.AnyAsync(x => x.DedupeKey == dedupeKey, cancellationToken))
+                return false;
+            if (request.Loai == "SERVICES_CHANGED" && id is int bookingId &&
+                await db.EmailOutboxSet.AnyAsync(x => x.DonDatLichId == bookingId && x.Loai == "SERVICES_CHANGED" && x.TrangThai == EmailOutboxStatus.PENDING, cancellationToken))
+                return false;
+
+            db.EmailOutboxSet.Add(new EmailOutbox
+            {
+                Loai = request.Loai,
+                DonDatLichId = id,
+                NguoiNhan = recipient,
+                Payload = payload,
+                DedupeKey = dedupeKey,
+                TrangThai = EmailOutboxStatus.PENDING,
+                GuiLucSomNhat = earliest,
+                CreatedAt = now
+            });
+            await db.SaveChangesAsync(cancellationToken);
+            return true;
+        }
         // The caller has already saved its business state. This is the last write; no extra row locks or SaveChanges.
         return await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO email_outbox (loai, don_dat_lich_id, nguoi_nhan, payload, dedupe_key, gui_luc_som_nhat, created_at)
