@@ -405,6 +405,8 @@ public sealed class CatalogService(PetSpaDbContext context, TimeProvider? clock 
             if (replay is not null)
                 return replay;
 
+            await AcquireCompositionLockAsync(operation, cancellationToken);
+
             var now = _clock.GetUtcNow();
             var (result, targetId, before) = await perform(now);
             if (result.StatusCode is < 200 or >= 300)
@@ -446,6 +448,16 @@ public sealed class CatalogService(PetSpaDbContext context, TimeProvider? clock 
         }
     }
 
+    private async Task AcquireCompositionLockAsync(string operation, CancellationToken cancellationToken)
+    {
+        if (!context.Database.IsRelational() || operation is not ("COMBO_CREATE" or "COMBO_PATCH" or "SERVICE_PATCH"))
+            return;
+
+        // Lock before reading composition: request-id locks only serialize replays.
+        var key = BinaryPrimitives.ReadInt64BigEndian(SHA256.HashData(
+            Encoding.UTF8.GetBytes("catalog-admin:composition:v1")));
+        await context.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({key})", cancellationToken);
+    }
     private Task<NhanVien?> FindActorAsync(int actorId, CancellationToken cancellationToken) =>
         context.NhanVienSet.AsNoTracking().SingleOrDefaultAsync(x => x.Id == actorId && x.IsActive &&
             x.NhanVienQuyenNhanVienItems.Any(g => g.MaQuyen == "SYSTEM_CONFIG"), cancellationToken);
