@@ -16,6 +16,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.doUnmock("../../s
 it.each([
   ["getBookingOptions", { ngay: "2035-01-01" }, "/booking-options"],
   ["getAssignmentCandidates", { ngay: "2035-01-01", maCa: 7 }, "/internal/assignment-candidates"],
+  ["getAssignmentCandidates", { ngay: "2035-01-01", maCa: 7, maChiTietDon: 301 }, "/internal/assignment-candidates"],
   ["getFurConditions", {}, "/internal/fur-conditions"],
   ["listCareTasks", { trang: 2, kichThuocTrang: 20, trangThai: "READY" }, "/internal/care-tasks"],
 ])("routes %s through shared transport without workspace events", async (action, payload, url) => {

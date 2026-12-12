@@ -21,6 +21,7 @@
       <article v-for="booking in displayed" :key="booking.maDon" class="panel space-y-3">
         <h2>{{ booking.trackingCode }}</h2><p>{{ booking.date }} · {{ booking.trangThai }}</p>
         <p>{{ booking.khachHang?.tenKhachHang ?? booking.khachHang?.hoTen ?? 'Thông tin khách chưa khả dụng' }}</p>
+        <CustomerRiskBadge :warning="booking.canhBao" :show-reason="false" />
         <p>{{ booking.thuCung.length }} thú cưng</p>
         <button class="btn" :data-testid="`open-${booking.maDon}`" :disabled="detailBusy" @click="openDetail(booking)">Chi tiết</button>
       </article>
@@ -53,6 +54,7 @@ import { bookingService } from "@/services/api/bookingService";
 import LiveSpaBookingDetail from "./LiveSpaBookingDetail.vue";
 import LiveSpaBookingForm from "./LiveSpaBookingForm.vue";
 import CustomerLookupPanel from "./CustomerLookupPanel.vue";
+import CustomerRiskBadge from "./CustomerRiskBadge.vue";
 const store = useWorkspaceStore(), auth = useAuthStore(), route = useRoute(), router = useRouter();
 const states = ["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
 const loading = ref(false), error = ref(""), selected = ref(null), detailBusy = ref(false), from = ref(""), to = ref(""), calendar = ref(false), createOpen = ref(false);

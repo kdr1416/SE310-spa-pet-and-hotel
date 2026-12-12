@@ -21,6 +21,7 @@ const liveUiPermissions = new Map([
   ["FINANCE_MANAGE", ["INVOICE_CREATE", "INVOICE_COLLECT", "INVOICE_REVOKE", "DEPOSIT_CONFIRM", "DEPOSIT_REFUND"]],
   ["STAFF_MANAGE", ["SCHEDULE_APPROVE", "PERMISSION_MANAGE"]],
   ["SYSTEM_MANAGE", ["SYSTEM_CONFIG"]],
+  ["REPORT_VIEW", ["REPORT_READ"]],
 ]);
 
 const knownBackendPermissions = new Set([
@@ -46,6 +47,7 @@ const knownBackendPermissions = new Set([
   "REVIEW_READ",
   "TRACKING_UNLOCK",
   "PHOTO_EXCEPTION_APPROVE",
+  "REPORT_READ",
 ]);
 
 export function canAccess(user, capability) {
@@ -56,6 +58,10 @@ export function canAccess(user, capability) {
     if ((user.dangHoatDong ?? user.isActive) === false) return false;
     const permissions = Array.isArray(user.quyen) ? user.quyen : [];
     const required = liveUiPermissions.get(capability);
+    if (capability === "REPORT_READ" || required?.includes("REPORT_READ"))
+      return permissions.includes("REPORT_READ");
+    if (capability === "CUSTOMER_RISK_MANAGE")
+      return user.vaiTro === "ADMIN" && permissions.includes("CUSTOMER_RISK_MANAGE");
     if (!required) {
       return (
         (user.vaiTro === "ADMIN" && knownBackendPermissions.has(capability)) ||

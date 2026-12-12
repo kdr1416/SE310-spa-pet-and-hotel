@@ -7,7 +7,6 @@ using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Billing;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Care;
-using PetSpa.Core.DTOs.Identity;
 using PetSpa.Core.Interfaces.Care;
 
 namespace PetSpa.Api.Controllers.Care;
@@ -27,13 +26,13 @@ public class BookingPetsController(
     };
 
     [HttpGet("/api/internal/assignment-candidates")]
-    public async Task<ActionResult<ApiResponse<IReadOnlyList<Employee>>>> AssignmentCandidates(
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<AssignmentCandidate>>>> AssignmentCandidates(
         [FromQuery] ShiftQuery query,
         CancellationToken cancellationToken)
     {
         if (!int.TryParse(User.FindFirst("id")?.Value, out var actorId) || actorId <= 0)
         {
-            return Unauthorized(ApiResponse<IReadOnlyList<Employee>>.Fail(
+            return Unauthorized(ApiResponse<IReadOnlyList<AssignmentCandidate>>.Fail(
                 "Phiên đăng nhập không hợp lệ.",
                 "UNAUTHENTICATED",
                 null,
@@ -43,14 +42,14 @@ public class BookingPetsController(
         var result = await checkinService.GetAssignmentCandidatesAsync(actorId, query, cancellationToken);
         if (!result.IsSuccess)
         {
-            return StatusCode(result.StatusCode, ApiResponse<IReadOnlyList<Employee>>.Fail(
+            return StatusCode(result.StatusCode, ApiResponse<IReadOnlyList<AssignmentCandidate>>.Fail(
                 result.Message,
                 result.ErrorCode ?? "VALIDATION_FAILED",
                 result.Errors,
                 HttpContext.TraceIdentifier));
         }
 
-        return Ok(ApiResponse<IReadOnlyList<Employee>>.Ok(result.Data!, result.Message));
+        return Ok(ApiResponse<IReadOnlyList<AssignmentCandidate>>.Ok(result.Data!, result.Message));
     }
 
     [HttpPut("{id:int}/assignment")]

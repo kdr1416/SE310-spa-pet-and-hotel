@@ -239,7 +239,12 @@ public sealed class WorkScheduleService(PetSpaDbContext db, TimeProvider clock)
                     (!employeeId.HasValue || x.NhanVienId == employeeId))
                 .OrderBy(x => x.Ngay).ThenBy(x => x.CaLamViec.GioBatDau).ThenBy(x => x.Id)
                 .Select(x => new ShiftRegistrationDto(x.Id, x.NhanVienId, x.Ngay, x.CaLamViecId,
-                    x.TrangThai.ToString(), x.LyDoDieuChuyen, x.NhanVien.TenNhanVien)).ToListAsync(ct);
+                    x.TrangThai.ToString(), x.LyDoDieuChuyen, x.NhanVien.TenNhanVien)
+                {
+                    SoPetDuocGan = db.ChiTietDonSet.Count(pet => pet.NhanVienId == x.NhanVienId &&
+                        pet.TrangThaiChamSoc != PetCareState.CANCELLED &&
+                        pet.DonDatLich.KhungGio.Ngay == x.Ngay && pet.DonDatLich.KhungGio.CaLamViecId == x.CaLamViecId)
+                }).ToListAsync(ct);
             return new(200, rows, "Lấy lịch làm việc thành công.");
         }
         catch (Exception error) when (IsTransient(error))

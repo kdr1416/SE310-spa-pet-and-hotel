@@ -81,6 +81,8 @@ public sealed class ShiftQuery : IValidatableObject
     public DateOnly Ngay { get; init; }
     [JsonRequired, Range(1, int.MaxValue)]
     public int MaCa { get; init; }
+    [Range(1, int.MaxValue)]
+    public int? MaChiTietDon { get; init; }
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (Ngay == default) yield return new ValidationResult("Ngày là bắt buộc.", [nameof(Ngay)]);

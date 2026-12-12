@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -370,11 +371,87 @@ public class AssignmentEndpointTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var body = await response.Content.ReadFromJsonAsync<ApiResponse<List<Employee>>>();
         body!.Success.Should().BeTrue();
-        body.Data!.Select(e => e.MaNhanVien).Should().Equal(202, 203);
+        var employees = body.Data!;
+        employees.Select(e => e.MaNhanVien).Should().Equal(203, 202);
+
+        var existingEmployee = employees[1];
+        existingEmployee.TenNhanVien.Should().Be("KTV Spa 1");
+        existingEmployee.TenDangNhap.Should().Be("care1");
+        existingEmployee.VaiTro.Should().Be("STAFF");
+        existingEmployee.Quyen.Should().Equal("CARE_UPDATE");
+        existingEmployee.DangHoatDong.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("", 1)]
+    [InlineData("&maChiTietDon=10", 0)]
+    public async Task Candidates_ReportsWorkloadAndExcludesTargetFromShiftCount(string targetQuery, int expectedShiftCount)
+    {
+        using var factory = CareTestSupport.Create(db => SeedAssignmentScenario(db));
+        using var client = CreateAuthorizedClient(factory);
+
+        var response = await client.GetAsync("/api/internal/assignment-candidates?ngay=2026-11-20&maCa=1" + targetQuery);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        var candidates = body.RootElement.GetProperty("data");
+        var recommended = candidates[0];
+        recommended.GetProperty("maNhanVien").GetInt32().Should().Be(203);
+        recommended.GetProperty("diemGoiY").GetInt32().Should().Be(100);
+        recommended.GetProperty("laGoiY").GetBoolean().Should().BeTrue();
+
+        var existingAssignee = candidates[1];
+        existingAssignee.GetProperty("maNhanVien").GetInt32().Should().Be(202);
+        existingAssignee.GetProperty("diemGoiY").GetInt32().Should().Be(79);
+        existingAssignee.GetProperty("laGoiY").GetBoolean().Should().BeFalse();
+        var workload = existingAssignee.GetProperty("taiViec");
+        workload.GetProperty("soPetTrongCa").GetInt32().Should().Be(expectedShiftCount);
+        workload.GetProperty("phutTrongCa").GetInt32().Should().Be(60);
+        workload.GetProperty("soPetDangXuLy").GetInt32().Should().Be(1);
+        workload.GetProperty("soPet7Ngay").GetInt32().Should().Be(0);
+        var expectedReason = expectedShiftCount == 0
+            ? "Chưa giữ pet nào trong ca"
+            : "Đang giữ 1 pet · còn 60 phút việc trong ca";
+        existingAssignee.GetProperty("lyDo")[0].GetString().Should().Be(expectedReason);
+    }
+
+    [Theory]
+    [InlineData(false, 202, 100)]
+    [InlineData(true, 203, 85)]
+    public async Task Candidates_TiesUseRecentWorkloadThenEmployeeId(bool differentRecentWorkload, int firstId, int score)
+    {
+        using var factory = CareTestSupport.Create(db =>
+        {
+            SeedAssignmentScenario(db, petState: differentRecentWorkload ? PetCareState.WAITING : PetCareState.NOT_ARRIVED);
+            if (!differentRecentWorkload) return;
+
+            db.ChiTietDonSet.Single().NhanVienId = 203;
+            db.DichVuTrongDonSet.Single().ThoiLuongSnapshot = 35;
+            db.ChiTietDonSet.Add(new ChiTietDon
+            {
+                Id = 11, DonDatLichId = 1, ThuCungId = 1, NhanVienId = 202,
+                TenPetSnapshot = "Mochi", CanNangKhaiBao = 4.5m,
+                TrangThaiChamSoc = PetCareState.READY,
+                ReadyAt = CareTestSupport.Now.AddDays(-7)
+            });
+            db.SaveChanges();
+        });
+        using var client = CreateAuthorizedClient(factory);
+
+        var response = await client.GetAsync("/api/internal/assignment-candidates?ngay=2026-11-20&maCa=1");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var data = (await response.Content.ReadFromJsonAsync<ApiResponse<List<AssignmentCandidate>>>())!.Data!;
+        data.Should().HaveCount(2);
+        data.Should().OnlyContain(candidate => candidate.DiemGoiY == score);
+        data[0].MaNhanVien.Should().Be(firstId);
+        data[0].LaGoiY.Should().BeTrue();
+        data[1].LaGoiY.Should().BeFalse();
     }
 
     [Theory]
     [InlineData("/api/internal/assignment-candidates?maCa=1")]
+    [InlineData("/api/internal/assignment-candidates?ngay=2026-11-20&maCa=1&maChiTietDon=0")]
     [InlineData("/api/internal/assignment-candidates?ngay=2026-11-20&maCa=0")]
     public async Task Candidates_InvalidQuery_Returns400ValidationFailed(string url)
     {

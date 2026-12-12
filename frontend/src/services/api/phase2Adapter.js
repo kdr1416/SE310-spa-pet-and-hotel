@@ -15,7 +15,7 @@ export function callPhase2Operation(action, payload = {}) {
       errors: [{ field: "maCa", message: "Cần mã ca hợp lệ." }] };
   }
   const keys = action === "getBookingOptions" ? ["ngay"]
-    : action === "getAssignmentCandidates" ? ["ngay", "maCa"]
+    : action === "getAssignmentCandidates" ? ["ngay", "maCa", "maChiTietDon"]
     : action === "listCareTasks" ? ["trang", "kichThuocTrang", "tuNgay", "denNgay", "trangThai"] : [];
   const params = Object.fromEntries(keys.filter(key => payload[key] !== undefined).map(key => [key, payload[key]]));
   return httpClient.get(routes.get(action), { params });

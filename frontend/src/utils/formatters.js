@@ -64,6 +64,19 @@ export function formatTime(timeStr) {
   return timeStr;
 }
 
+export function getCustomerRiskBadge(level) {
+  switch (level) {
+    case "WARNING":
+      return { label: "Khách cần lưu ý", colorClass: "border-amber-200 bg-amber-50 text-amber-900" };
+    case "BLOCKED":
+      return { label: "Chặn đặt online", colorClass: "border-red-200 bg-red-50 text-red-800" };
+    case "NONE":
+      return null;
+    default:
+      return { label: "Không xác định", colorClass: "border-stone-200 bg-stone-50 text-stone-800" };
+  }
+}
+
 /**
  * Trả về cấu hình nhãn, màu nền, màu chữ cho trạng thái chăm sóc thú cưng
  * @param {string} status 'WAITING' | 'IN_PROGRESS' | 'PAUSED' | 'READY' | 'DONE'

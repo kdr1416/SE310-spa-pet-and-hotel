@@ -124,6 +124,16 @@ const routes = [
         component: () => import("@/views/shared/AccountSettingsView.vue"),
         meta: { title: "Tài khoản của bạn" },
       },
+      {
+        path: "staff-kpi",
+        component: () => import("@/views/admin/AdminStaffKpiView.vue"),
+        meta: { capability: "REPORT_VIEW", title: "KPI nhân viên" },
+      },
+      {
+        path: "customer-risk",
+        component: () => import("@/views/admin/AdminCustomerRiskView.vue"),
+        meta: { capability: "CUSTOMER_RISK_MANAGE", title: "Khách cần lưu ý" },
+      },
       { path: "services", redirect: "/admin/finance" },
       { path: "shifts-slots", redirect: "/admin/settings" },
     ],

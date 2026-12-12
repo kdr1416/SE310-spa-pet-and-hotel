@@ -74,11 +74,13 @@
         >
           <strong class="text-zinc-900">{{ cust.hoTen }}</strong>
           <span v-if="cust.email" class="ml-1.5 text-stone-600">{{ maskEmail(cust.email) }}</span>
+          <CustomerRiskBadge class="ml-1.5" :warning="cust.canhBao" :show-reason="false" />
         </button>
       </div>
     </div>
 
     <div v-if="matchedCustomer" class="space-y-2 rounded-lg border border-stone-200 bg-stone-50/70 p-3">
+      <CustomerRiskBadge :warning="matchedCustomer.canhBao" />
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="text-xs font-semibold text-zinc-900">
           Thú cưng đã lưu của {{ matchedCustomer.hoTen }} (chọn con đến hôm nay):
@@ -117,6 +119,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { bookingService } from "@/services/api/bookingService";
+import CustomerRiskBadge from "./CustomerRiskBadge.vue";
 
 const props = defineProps({
   modelValue: {
