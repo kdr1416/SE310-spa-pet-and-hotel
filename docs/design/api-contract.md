@@ -122,7 +122,7 @@ Registry dự kiến, chưa xác nhận endpoint đã triển khai. Tên DTO là
 | E66 | POST | /api/admin/email-outbox/{id}/retry | SYSTEM_CONFIG | EmailOutboxRetry | EmailOutboxItem | 200 | planned |
 | E67 | GET | /api/admin/customers/risk | CUSTOMER_RISK_MANAGE | CustomerRiskQuery | PageCustomerRiskItem | 200 | planned |
 | E68 | PUT | /api/admin/customers/{id}/risk-flag | CUSTOMER_RISK_MANAGE | CustomerRiskFlagUpdate | CustomerRiskItem | 200 | planned |
-| E69 | GET | /api/admin/reports/staff-kpi | REPORT_READ | ReportPeriodQuery | StaffKpiReport | 200 | planned |
+| E69 | GET | /api/admin/reports/staff-kpi | REPORT_READ | ReportPeriodQuery | StaffKpiReport | 200 | Wave 1 |
 | E70 | GET | /api/admin/reports/revenue | REPORT_READ | ReportPeriodQuery | RevenueReport | 200 | planned |
 | E71 | GET | /api/admin/reports/operations | REPORT_READ | ReportPeriodQuery | OperationsReport | 200 | planned |
 | E72 | GET | /api/admin/reports/customers | REPORT_READ | CustomerReportQuery | CustomersReport | 200 | planned |
@@ -139,6 +139,7 @@ Registry dự kiến, chưa xác nhận endpoint đã triển khai. Tên DTO là
 | Login | tenDangNhap:text(1..50); matKhau:text(1..128) |
 | PageQuery | trang?:int>=1=1; kichThuocTrang?:int[1,100]=20 |
 | DateQuery | tuNgay:date; denNgay:date |
+| ReportPeriodQuery (E69 Wave 1) | tuNgay:date; denNgay:date (bao gồm hai đầu; tối đa 92 ngày). E69 bổ sung nhom ở Wave 3. |
 | BookingQuery | trang?:int>=1=1; kichThuocTrang?:int[1,100]=20; tuNgay?:date; denNgay?:date; trangThai?:code |
 | CustomerQuery | soDienThoai:text(10 chữ số) |
 | ShiftQuery | ngay:date; maCa:id; maChiTietDon?:id (loại dòng pet này khỏi soPetTrongCa) |
@@ -234,7 +235,9 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | BookingOptions | ngay:date; ca:BookingShiftOption[] |
 | BookingShiftOption | maCa:id; tenCa:text; gioBatDau:time; gioKetThuc:time; maKhungGio:id hoặc null; moNhanKhach:bool |
 | PageBookingPet | items:BookingPet[]; trang:int; kichThuocTrang:int; tongSo:int |
-| ShiftRegistration | maDangKy:id; maNhanVien:id; ngay:date; maCa:id; trangThai:PENDING/APPROVED/REJECTED; lyDoDieuChuyen:text hoặc null |
+| ShiftRegistration | maDangKy:id; maNhanVien:id; ngay:date; maCa:id; trangThai:PENDING/APPROVED/REJECTED; lyDoDieuChuyen:text hoặc null; soPetDuocGan:int (chỉ E27, đếm pet khác CANCELLED gán cho nhân viên trong ngày và ca của đăng ký) |
+| StaffKpiReport | items:StaffKpiItem[] (nhân viên đang hoạt động, theo maNhanVien tăng dần) |
+| StaffKpiItem | maNhanVien:id; tenNhanVien:text; soCaApproved:int; soPetHoanTat:int; phutDichVu:int; petTrenCa:number hoặc null (2 chữ số thập phân, null khi 0 ca); tyLeDungHan:number[0,1] hoặc null (ReadyAt ≤ MocCuoiCa trên pet có phút dịch vụ > 0, null khi mẫu số 0). Pet hoàn tất tính theo ReadyAt ngày Việt Nam và người phụ trách hiện tại. |
 | ShiftWindow | maDot:id; tuNgay:date; denNgay:date; moAt:instant; dongAt:instant |
 | Holiday | ngay:date; nghiNhanKhach:bool; lyDo:text |
 | ExtensionSettings | otpEmail:bool; cocHotel:bool; giuCho:bool; phienBan:int |

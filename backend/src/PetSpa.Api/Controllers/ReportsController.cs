@@ -1,0 +1,29 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using PetSpa.Api.Services.Reporting;
+using PetSpa.Core.Common;
+using PetSpa.Core.DTOs.Reporting;
+
+namespace PetSpa.Api.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/admin/reports")]
+public sealed class ReportsController(StaffKpiService staffKpiService) : ControllerBase
+{
+    [HttpGet("staff-kpi")]
+    public async Task<ActionResult<ApiResponse<StaffKpiReport>>> StaffKpi(
+        [FromQuery] string? tuNgay, [FromQuery] string? denNgay, CancellationToken ct)
+    {
+        if (!int.TryParse(User.FindFirst("id")?.Value, out var actorId) || actorId <= 0)
+            return Unauthorized(ApiResponse<StaffKpiReport>.Fail(
+                "Phiên đăng nhập không hợp lệ.", "UNAUTHENTICATED", traceId: HttpContext.TraceIdentifier));
+
+        var result = await staffKpiService.GetAsync(actorId, new ReportPeriodQuery(tuNgay, denNgay), ct);
+        if (result.Data is null)
+            return StatusCode(result.StatusCode, ApiResponse<StaffKpiReport>.Fail(
+                result.Message, result.ErrorCode!, result.Errors, HttpContext.TraceIdentifier));
+
+        return Ok(ApiResponse<StaffKpiReport>.Ok(result.Data, result.Message));
+    }
+}
