@@ -1,6 +1,7 @@
 <template>
   <div class="space-y-5">
     <h2>{{ booking.trackingCode }} · {{ booking.trangThai }}</h2>
+    <CustomerRiskBadge :warning="booking.canhBao" />
     <div v-if="error" ref="errorSummary" role="alert" tabindex="-1" class="panel text-red-800">{{ error }}<ul><li v-for="(item, i) in errors" :key="i">{{ item.message ?? item }}</li></ul></div>
     <p v-if="message" role="status">{{ message }}</p>
     <section v-if="booking.tienCoc" data-testid="booking-deposit-panel" class="panel space-y-3">
@@ -72,11 +73,12 @@
       <h3>Phân công lại KTV cho {{ reassignPetTarget.tenThuCung }}</h3>
       <fieldset :disabled="locked || loading" class="grid gap-3 sm:grid-cols-2">
         <label class="label">Ca thao tác *<select v-model.number="maCa" class="field" required @change="loadEmployees"><option value="">Chọn ca</option><option v-for="shift in shifts" :key="shift.maCa" :value="shift.maCa">{{ shift.tenCa }}</option></select></label>
-        <label class="label">Nhân viên mới *<select v-model.number="reassignForm.maNhanVien" data-testid="reassign-employee" class="field" required><option value="">Chọn nhân viên</option><option v-for="emp in employees" :key="emp.maNhanVien" :value="emp.maNhanVien">{{ emp.tenNhanVien }}</option></select></label>
+        <AssigneeSelect v-model="reassignForm.maNhanVien" :candidates="employees" :shift="selectedShift" :loading="loading"
+          label="Nhân viên mới" test-id="reassign-employee" />
         <label class="label sm:col-span-2">Lý do *<input v-model="reassignForm.lyDo" data-testid="reassign-reason" class="field" maxlength="1000" required /></label>
       </fieldset>
       <div class="flex gap-2">
-        <button type="submit" class="btn-primary" :disabled="busy">{{ reassignUncertain ? 'Thử lại đổi KTV' : 'Xác nhận đổi KTV' }}</button>
+        <button type="submit" class="btn-primary" :disabled="busy || loading">{{ reassignUncertain ? 'Thử lại đổi KTV' : 'Xác nhận đổi KTV' }}</button>
         <button type="button" class="btn" :disabled="busy" @click="reassignPetTarget = null">Đóng</button>
       </div>
     </form>
@@ -98,11 +100,11 @@
       <button type="button" class="btn" :disabled="locked || loading" @click="loadReferences">Tải lại ca và danh mục</button>
       <p v-if="loading" role="status">Đang tải dữ liệu tiếp nhận…</p>
       <p v-if="!loading && !shifts.length" role="status">Không có ca thao tác hiện tại. Chưa thể tiếp nhận bình thường.</p>
-      <p v-if="!loading && maCa && !employees.length" role="status">Không có nhân viên được duyệt trong ca này.</p>
       <fieldset :disabled="locked || loading" class="grid gap-4 sm:grid-cols-2">
         <legend>Thông tin thực tế, do người tiếp nhận xác nhận</legend>
         <label class="label">Ca thao tác hiện tại *<select v-model.number="maCa" class="field" required @change="loadEmployees"><option value="">Chọn ca</option><option v-for="shift in shifts" :key="shift.maCa" :value="shift.maCa">{{ shift.tenCa }}</option></select></label>
-        <label class="label">Nhân viên phụ trách *<select v-model.number="form.maNhanVien" data-testid="employee" class="field" required><option value="">Chọn nhân viên</option><option v-for="employee in employees" :key="employee.maNhanVien" :value="employee.maNhanVien">{{ employee.tenNhanVien }}</option></select></label>
+        <AssigneeSelect v-model="form.maNhanVien" :candidates="employees" :shift="selectedShift" :loading="loading"
+          label="Nhân viên phụ trách" test-id="employee" />
         <label class="label">Cân nặng thực tế (kg) *<input v-model.number="form.canNangThucTe" data-testid="weight" class="field" type="number" min="0.1" max="150" step="0.1" required /></label>
         <label class="label">Tình trạng lông *<select v-model="form.tinhTrangLong" data-testid="fur" class="field" required><option value="">Chọn tình trạng lông</option><option v-for="item in fur" :key="item.ma" :value="item.ma">{{ item.ten }}</option></select></label>
         <label class="label">Sức khỏe lúc tiếp nhận *<textarea v-model="form.ghiChuSucKhoe" data-testid="health" class="field" maxlength="1000" required /></label>
@@ -128,6 +130,9 @@ import { financeService } from "@/services/api/financeService";
 import { useSpaCommand } from "@/composables/useSpaCommand";
 import { validateImage } from "@/utils/bookingRules";
 import { formatCurrency as money } from "@/utils/formatters";
+import { localDate } from "@/utils/dates";
+import AssigneeSelect from "@/components/care/AssigneeSelect.vue";
+import CustomerRiskBadge from "./CustomerRiskBadge.vue";
 import LiveBookingFeesPanel from "./LiveBookingFeesPanel.vue";
 import LiveSpaInvoice from "./LiveSpaInvoice.vue";
 const props = defineProps({ booking: { type: Object, required: true } }), emit = defineEmits(["changed", "busy"]);
@@ -217,14 +222,17 @@ const reassignPetTarget = ref(null), reassignForm = ref({ maNhanVien: "", lyDo: 
 const extraPetTarget = ref(null), extraForm = ref({ maDichVu: "", maCombo: "", maKhungGio: "", lyDo: "" });
 const catalogServices = ref([]), catalogCombos = ref([]), extraShifts = ref([]);
 async function openReassign(pet) {
+  intakePet.value = null;
   reassignPetTarget.value = { ...pet };
   reassignForm.value = { maNhanVien: "", lyDo: "" };
   error.value = "";
   await loadReferences();
 }
 async function submitReassign() {
-  if (!reassignPetTarget.value || busy.value) return;
+  if (!reassignPetTarget.value || busy.value || loading.value) return;
   try {
+    if (!reassignUncertain.value && !employees.value.some(employee => employee.maNhanVien === reassignForm.value.maNhanVien))
+      throw new Error("Chọn nhân viên được duyệt trong ca hiện tại.");
     emit("busy", true);
     const res = await reassignCmd.run(
       { maChiTietDon: reassignPetTarget.value.maChiTietDon, maNhanVien: Number(reassignForm.value.maNhanVien), lyDo: reassignForm.value.lyDo.trim() },
@@ -318,7 +326,8 @@ async function reschedule() {
 const error = ref(""), errors = ref([]), errorSummary = ref(null), message = ref(""), rejection = ref("");
 const reviewDecision = ref(null);
 const intakePet = ref(null), shifts = ref([]), fur = ref([]), employees = ref([]), maCa = ref(""), loading = ref(false);
-let day = "", employeeSequence = 0;
+const selectedShift = computed(() => shifts.value.find(shift => shift.maCa === maCa.value));
+let day = "", employeeSequence = 0, referencesSequence = 0;
 const blank = () => ({ canNangThucTe: null, tinhTrangLong: "", maNhanVien: "", ghiChuSucKhoe: "", quyetDinhGia: "", noiDungThuGon: "", xacNhanKhach: false, xacNhanGiayHopLe: false, maHoSoTiemChung: "", anhTiepNhan: null });
 const form = ref(blank());
 function setPhoto(event) {
@@ -328,26 +337,61 @@ function setPhoto(event) {
 }
 async function showError(e) { error.value = e.message || "Không thể xử lý yêu cầu."; errors.value = e.errors ?? []; await nextTick(); errorSummary.value?.focus(); }
 async function loadEmployees() {
-  const sequence = ++employeeSequence; employees.value = []; form.value.maNhanVien = "";
-  if (!maCa.value) return;
-  try { const response = await bookingService.getAssignmentCandidates({ ngay: day, maCa: maCa.value }); if (sequence !== employeeSequence) return; if (!response.success) throw response; employees.value = response.data; }
-  catch (e) { if (sequence === employeeSequence) await showError(e); }
+  const sequence = ++employeeSequence;
+  employees.value = [];
+  form.value.maNhanVien = "";
+  reassignForm.value.maNhanVien = "";
+  const pet = reassignPetTarget.value ?? intakePet.value;
+  if (!maCa.value || !pet) return;
+  try {
+    const response = await bookingService.getAssignmentCandidates({
+      ngay: day, maCa: maCa.value, maChiTietDon: pet.maChiTietDon,
+    });
+    if (sequence !== employeeSequence) return;
+    if (!response.success) throw response;
+    employees.value = response.data;
+  } catch (e) {
+    if (sequence === employeeSequence) await showError(e);
+  }
 }
+
 async function loadReferences() {
+  const sequence = ++referencesSequence;
+  employeeSequence++;
   loading.value = true;
   try {
-    day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-    const time = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date());
+    const now = new Date();
+    day = localDate(now);
+    const time = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+    }).format(now);
     const [options, conditions] = await Promise.all([catalogService.getBookingOptions({ ngay: day }), catalogService.getFurConditions()]);
-    if (!options.success) throw options; if (!conditions.success) throw conditions;
+    if (sequence !== referencesSequence) return;
+    if (!options.success) throw options;
+    if (!conditions.success) throw conditions;
     shifts.value = options.data.ca.filter(shift => shift.gioBatDau <= time && time < shift.gioKetThuc);
     fur.value = conditions.data.filter(item => item.dangHoatDong);
     maCa.value = shifts.value.length === 1 ? shifts.value[0].maCa : "";
     await loadEmployees();
-  } catch (e) { shifts.value = []; fur.value = []; employees.value = []; maCa.value = ""; await showError(e); }
-  finally { loading.value = false; }
+  } catch (e) {
+    if (sequence !== referencesSequence) return;
+    shifts.value = [];
+    fur.value = [];
+    employees.value = [];
+    maCa.value = "";
+    await showError(e);
+  } finally {
+    if (sequence === referencesSequence) loading.value = false;
+  }
 }
-async function openIntake(pet) { intakePet.value = { ...pet }; form.value = blank(); error.value = ""; await loadReferences(); }
+
+async function openIntake(pet) {
+  reassignPetTarget.value = null;
+  intakePet.value = { ...pet };
+  form.value = blank();
+  error.value = "";
+  await loadReferences();
+}
 async function checkIn() {
   if (!intakePet.value || busy.value || loading.value) return;
   try {

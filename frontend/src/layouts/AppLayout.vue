@@ -172,6 +172,9 @@ const menuGroups = computed(() => {
           { to: "/admin/dashboard", label: "Thống kê", icon: BarChart3 },
           { to: "/admin/bookings", label: "Lịch booking", icon: CalendarDays },
           { to: "/admin/staff-schedule", label: "Lịch nhân viên", icon: CalendarDays },
+          ...(auth.can("REPORT_VIEW")
+            ? [{ to: "/admin/staff-kpi", label: "KPI nhân viên", icon: BarChart3 }]
+            : []),
         ],
       },
       {

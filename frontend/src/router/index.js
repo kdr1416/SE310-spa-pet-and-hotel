@@ -124,6 +124,11 @@ const routes = [
         component: () => import("@/views/shared/AccountSettingsView.vue"),
         meta: { title: "Tài khoản của bạn" },
       },
+      {
+        path: "staff-kpi",
+        component: () => import("@/views/admin/AdminStaffKpiView.vue"),
+        meta: { capability: "REPORT_VIEW", title: "KPI nhân viên" },
+      },
       { path: "services", redirect: "/admin/finance" },
       { path: "shifts-slots", redirect: "/admin/settings" },
     ],

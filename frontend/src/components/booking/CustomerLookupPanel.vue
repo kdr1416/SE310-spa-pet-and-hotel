@@ -13,6 +13,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <strong>{{ customer.hoTen }}</strong> · {{ customer.soDienThoai }} · {{ customer.email }}
+          <CustomerRiskBadge class="ml-2" :warning="customer.canhBao" />
         </div>
         <button type="button" class="btn-primary" :data-testid="`select-customer-${customer.maKhachHang}`" @click="selectCustomer(customer)">
           Chọn tạo đơn
@@ -47,6 +48,7 @@ import { ref } from "vue";
 import { useAuthStore } from "@/stores/auth";
 import { bookingService } from "@/services/api/bookingService";
 import { useSpaCommand } from "@/composables/useSpaCommand";
+import CustomerRiskBadge from "./CustomerRiskBadge.vue";
 
 const emit = defineEmits(["select"]);
 const auth = useAuthStore();

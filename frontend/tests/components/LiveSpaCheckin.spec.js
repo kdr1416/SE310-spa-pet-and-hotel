@@ -2,7 +2,7 @@
 import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
-const api = vi.hoisted(() => ({ getBookingOptions: vi.fn(), getFurConditions: vi.fn(), getAssignmentCandidates: vi.fn(), checkInPet: vi.fn(), reviewBooking: vi.fn() }));
+const api = vi.hoisted(() => ({ getBookingOptions: vi.fn(), getFurConditions: vi.fn(), getAssignmentCandidates: vi.fn(), checkInPet: vi.fn(), reassignPet: vi.fn(), reviewBooking: vi.fn() }));
 vi.mock("../../src/services/api/catalogService", () => ({ catalogService: api }));
 vi.mock("../../src/services/api/bookingService", () => ({ bookingService: api }));
 import { useAuthStore } from "../../src/stores/auth";
@@ -28,7 +28,7 @@ async function fill(wrapper) {
 }
 it("uses today's operating shift and explicit complete inputs to check in a second pet", async () => {
   const wrapper = await open();
-  expect(api.getAssignmentCandidates).toHaveBeenCalledWith({ ngay: "2035-01-01", maCa: 7 });
+  expect(api.getAssignmentCandidates).toHaveBeenCalledWith({ ngay: "2035-01-01", maCa: 7, maChiTietDon: 301 });
   expect(wrapper.get('[data-testid="consent"]').element.checked).toBe(false);
   expect(wrapper.get('[data-testid="price"]').element.value).toBe("");
   const file = await fill(wrapper); await wrapper.get('[data-testid="checkin-form"]').trigger("submit"); await flushPromises();
@@ -52,6 +52,41 @@ it("reloads assignment candidates on the canonical stale-assignment conflict", a
   expect(api.getAssignmentCandidates).toHaveBeenCalledTimes(2);
   expect(wrapper.get('[data-testid="employee"]').element.value).toBe("");
 });
+it("previews the recommendation and changes the dropdown only after the suggestion button is clicked", async () => {
+  api.getAssignmentCandidates.mockResolvedValue({
+    success: true,
+    data: [{
+      maNhanVien: 44, tenNhanVien: "Spa A", diemGoiY: 70, laGoiY: true,
+      taiViec: { soPetTrongCa: 1, phutTrongCa: 120, soPetDangXuLy: 0, soPet7Ngay: 0 },
+      lyDo: ["Đang giữ 1 pet · còn 120 phút việc trong ca"],
+    }],
+  });
+  const wrapper = await open();
+  expect(wrapper.get('[data-testid="employee"]').element.value).toBe("");
+  expect(wrapper.text()).toContain("Đang giữ 1 pet · còn 120 phút việc trong ca");
+  expect(wrapper.get("progress").attributes("value")).toBe("50");
+  await wrapper.findAll("button").find(button => button.text() === "Gán người đề xuất").trigger("click");
+  expect(wrapper.get('[data-testid="employee"]').element.value).toBe("44");
+  expect(api.checkInPet).not.toHaveBeenCalled();
+});
+
+it("loads the pet context and submits a manually confirmed technician change", async () => {
+  const currentBooking = booking();
+  currentBooking.thuCung[0].trangThai = "WAITING";
+  api.reassignPet.mockResolvedValue({ success: true, data: currentBooking.thuCung[0] });
+  const wrapper = mount(Detail, { props: { booking: currentBooking }, global: { plugins: [pinia] } });
+  await wrapper.get('[data-testid="reassign-301"]').trigger("click");
+  await flushPromises();
+  expect(api.getAssignmentCandidates).toHaveBeenCalledWith({ ngay: "2035-01-01", maCa: 7, maChiTietDon: 301 });
+  await wrapper.get('[data-testid="reassign-employee"]').setValue("44");
+  await wrapper.get('[data-testid="reassign-reason"]').setValue("Điều phối ca");
+  await wrapper.get('[data-testid="reassign-form"]').trigger("submit");
+  await flushPromises();
+  expect(api.reassignPet).toHaveBeenCalledWith(expect.objectContaining({
+    maChiTietDon: 301, maNhanVien: 44, lyDo: "Điều phối ca", requestId: expect.any(String),
+  }));
+});
+
 it("offers only a labeled retry of the original uncertain booking decision", async () => {
   useAuthStore().user.quyen = ["BOOKING_APPROVE"];
   const b = booking(); b.trangThai = "PENDING";
