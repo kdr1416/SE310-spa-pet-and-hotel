@@ -54,7 +54,7 @@ E03 đổi GET draft thành POST cùng /api/availability để truyền nhu cầ
 | E11 | POST | /api/internal/bookings/{id}/confirm | BOOKING_APPROVE | UC17 | Command | Booking | 200 |
 | E12 | POST | /api/internal/bookings/{id}/cancel | BOOKING_APPROVE | UC17/19 | Cancel | Booking | 200 |
 | E13 | POST | /api/internal/bookings/{id}/reschedule | BOOKING_RESCHEDULE | UC18 | Reschedule | Booking | 200 |
-| E14 | GET | /api/internal/assignment-candidates | CHECKIN_PERFORM | UC23B | ShiftQuery | Employee[] | 200 |
+| E14 | GET | /api/internal/assignment-candidates | CHECKIN_PERFORM | UC23B | ShiftQuery | AssignmentCandidate[] | 200 |
 | E15 | POST | /api/internal/booking-pets/{id}/check-in | CHECKIN_PERFORM | UC23 | Checkin | BookingPet | 200 |
 | E16 | PUT | /api/internal/booking-pets/{id}/assignment | CHECKIN_PERFORM | UC23B | Assignment | BookingPet | 200 |
 | E17 | POST | /api/internal/booking-pets/{id}/care-actions | CARE_UPDATE | UC24 | CareAction | BookingPet | 200 |
@@ -141,7 +141,7 @@ Registry dự kiến, chưa xác nhận endpoint đã triển khai. Tên DTO là
 | DateQuery | tuNgay:date; denNgay:date |
 | BookingQuery | trang?:int>=1=1; kichThuocTrang?:int[1,100]=20; tuNgay?:date; denNgay?:date; trangThai?:code |
 | CustomerQuery | soDienThoai:text(10 chữ số) |
-| ShiftQuery | ngay:date; maCa:id |
+| ShiftQuery | ngay:date; maCa:id; maChiTietDon?:id (loại dòng pet này khỏi soPetTrongCa) |
 | BookingOptionsQuery | ngay:date (hôm nay Asia/Ho_Chi_Minh đến +90 ngày, inclusive) |
 | ScheduleQuery | tuNgay:date; denNgay:date; maNhanVien?:id (Admin-only) |
 | AvailabilityQuery | maKhungGio:id; ngayTra:date; thuCung:PetDemand[] |
@@ -205,6 +205,8 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | Acknowledged | daTiepNhan:true; thongBao:text |
 | Session | accessToken:secret; expiresIn:int>0; nhanVien:Employee |
 | Employee | maNhanVien:id; tenNhanVien:text; tenDangNhap:text; vaiTro:ADMIN/STAFF; quyen:text[]; dangHoatDong:bool |
+| AssignmentCandidate | Các field Employee; taiViec:AssignmentWorkload; diemGoiY:int[0,100]; lyDo:text[1..3]; laGoiY:bool (chỉ phần tử đầu). Thứ tự: diemGoiY giảm, soPet7Ngay tăng, maNhanVien tăng (Sprint 3 R3.1–R3.4). |
+| AssignmentWorkload | soPetTrongCa:int; phutTrongCa:int; soPetDangXuLy:int; soPet7Ngay:int |
 | Pet | maThuCung:id; tenThuCung:text; loaiPet:CHO/MEO; giong:text hoặc null; canNang:weight; ngaySinh:date hoặc null; loaiLong:text hoặc null; ghiChuDiUng:text hoặc null |
 | Customer | maKhachHang:id; hoTen:text; soDienThoai:text; email:email; thuCung:Pet[] |
 | Catalog | dichVu:Service[]; combo:Combo[]; loaiPhong:RoomType[]; khoangSize:SizeBand[] |

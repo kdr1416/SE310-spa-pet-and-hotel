@@ -1,7 +1,6 @@
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Care;
-using PetSpa.Core.DTOs.Identity;
 
 namespace PetSpa.Core.Interfaces.Care;
 
@@ -30,7 +29,7 @@ public interface ICheckinService
 
 public sealed record AssignmentCandidatesResult(
     int StatusCode,
-    IReadOnlyList<Employee>? Data = null,
+    IReadOnlyList<AssignmentCandidate>? Data = null,
     string Message = "",
     string? ErrorCode = null,
     List<ApiErrorItem>? Errors = null)

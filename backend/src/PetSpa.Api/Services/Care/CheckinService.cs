@@ -5,7 +5,6 @@ using PetSpa.Api.Services.Scheduling;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Care;
-using PetSpa.Core.DTOs.Identity;
 using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Care;
@@ -20,6 +19,8 @@ public class CheckinService(PetSpaDbContext dbContext, CareOperation operation, 
 {
     private const string Permission = "CHECKIN_PERFORM";
     private const string ReassignOperation = "CARE_REASSIGN";
+    private static readonly PetCareState[] ActiveWorkStates =
+        [PetCareState.WAITING, PetCareState.IN_PROGRESS, PetCareState.PAUSED];
 
     public async Task<AssignmentCandidatesResult> GetAssignmentCandidatesAsync(
         int actorId,
@@ -38,9 +39,11 @@ public class CheckinService(PetSpaDbContext dbContext, CareOperation operation, 
         if (errors.Count > 0)
             return new AssignmentCandidatesResult(400, Message: "Dữ liệu không hợp lệ.", ErrorCode: "VALIDATION_FAILED", Errors: errors);
 
-        var shiftExists = await dbContext.CaLamViecSet.AsNoTracking()
-            .AnyAsync(shift => shift.Id == query.MaCa, cancellationToken);
-        if (!shiftExists)
+        var shiftHours = await dbContext.CaLamViecSet.AsNoTracking()
+            .Where(shift => shift.Id == query.MaCa)
+            .Select(shift => new { shift.GioBatDau, shift.GioKetThuc })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (shiftHours is null)
             return new AssignmentCandidatesResult(404, Message: "Không tìm thấy ca làm việc.", ErrorCode: "NOT_FOUND");
 
         var candidates = await dbContext.NhanVienSet.AsNoTracking()
@@ -50,8 +53,7 @@ public class CheckinService(PetSpaDbContext dbContext, CareOperation operation, 
                     shift.Ngay == query.Ngay &&
                     shift.CaLamViecId == query.MaCa &&
                     shift.TrangThai == ShiftRegistrationState.APPROVED))
-            .OrderBy(employee => employee.Id)
-            .Select(employee => new Employee
+            .Select(employee => new AssignmentCandidate
             {
                 MaNhanVien = employee.Id,
                 TenNhanVien = employee.TenNhanVien,
@@ -62,7 +64,68 @@ public class CheckinService(PetSpaDbContext dbContext, CareOperation operation, 
             })
             .ToListAsync(cancellationToken);
 
+        if (candidates.Count > 0)
+        {
+            var shiftMinutes = (decimal)(shiftHours.GioKetThuc.ToTimeSpan() - shiftHours.GioBatDau.ToTimeSpan()).TotalMinutes;
+            var workload = await LoadAssignmentWorkloadAsync(
+                candidates.Select(candidate => candidate.MaNhanVien).ToArray(), query, cancellationToken);
+
+            foreach (var candidate in candidates)
+                if (workload.TryGetValue(candidate.MaNhanVien, out var entry))
+                    candidate.TaiViec = entry;
+
+            var minRecentPets = candidates.Min(candidate => candidate.TaiViec.SoPet7Ngay);
+            var maxRecentPets = candidates.Max(candidate => candidate.TaiViec.SoPet7Ngay);
+            foreach (var candidate in candidates)
+                (candidate.DiemGoiY, candidate.LyDo) =
+                    AssignmentScoring.Score(candidate.TaiViec, shiftMinutes, minRecentPets, maxRecentPets);
+
+            candidates = candidates.OrderByDescending(candidate => candidate.DiemGoiY)
+                .ThenBy(candidate => candidate.TaiViec.SoPet7Ngay)
+                .ThenBy(candidate => candidate.MaNhanVien)
+                .ToList();
+            candidates[0].LaGoiY = true;
+        }
+
         return new AssignmentCandidatesResult(200, candidates, "Lấy danh sách kỹ thuật viên khả dụng thành công.");
+    }
+
+    private async Task<Dictionary<int, AssignmentWorkload>> LoadAssignmentWorkloadAsync(
+        int[] employeeIds, ShiftQuery query, CancellationToken cancellationToken)
+    {
+        var today = CareOperation.HcmDate(clock.GetUtcNow());
+        var todayStart = TimeZoneInfo.ConvertTimeToUtc(today.ToDateTime(TimeOnly.MinValue), CareOperation.ClinicTimeZone);
+        var recentStart = TimeZoneInfo.ConvertTimeToUtc(today.AddDays(-7).ToDateTime(TimeOnly.MinValue), CareOperation.ClinicTimeZone);
+        var rows = await dbContext.ChiTietDonSet.AsNoTracking()
+            .Where(pet => pet.NhanVienId.HasValue && employeeIds.Contains(pet.NhanVienId.Value))
+            .Select(pet => new
+            {
+                Pet = pet,
+                InShift = pet.DonDatLich.KhungGio.Ngay == query.Ngay && pet.DonDatLich.KhungGio.CaLamViecId == query.MaCa,
+                IsWorking = ActiveWorkStates.Contains(pet.TrangThaiChamSoc),
+                ReadyRecently = pet.ReadyAt >= recentStart && pet.ReadyAt < todayStart
+            })
+            .Where(row => (row.InShift && row.Pet.TrangThaiChamSoc != PetCareState.CANCELLED)
+                || (row.IsWorking && row.Pet.DonDatLich.KhungGio.Ngay == today)
+                || row.ReadyRecently)
+            .Select(row => new
+            {
+                EmployeeId = row.Pet.NhanVienId!.Value,
+                CountsInShift = row.InShift && row.Pet.TrangThaiChamSoc != PetCareState.CANCELLED
+                    && row.Pet.Id != query.MaChiTietDon,
+                ShiftMinutes = row.InShift && row.IsWorking
+                    ? row.Pet.DichVuTrongDonChiTietDonItems.Sum(service => service.ThoiLuongSnapshot)
+                    : 0,
+                WorkingToday = row.IsWorking && row.Pet.DonDatLich.KhungGio.Ngay == today,
+                row.ReadyRecently
+            })
+            .ToListAsync(cancellationToken);
+
+        return rows.GroupBy(row => row.EmployeeId).ToDictionary(group => group.Key, group => new AssignmentWorkload(
+            group.Count(row => row.CountsInShift),
+            group.Sum(row => row.ShiftMinutes),
+            group.Count(row => row.WorkingToday),
+            group.Count(row => row.ReadyRecently)));
     }
 
     public async Task<CheckinResult> ReassignAsync(
