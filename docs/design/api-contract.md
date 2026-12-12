@@ -122,7 +122,7 @@ Các dòng planned chưa xác nhận implementation. E69 đã có code A2; trạ
 | E66 | POST | /api/admin/email-outbox/{id}/retry | SYSTEM_CONFIG | EmailOutboxRetry | EmailOutboxItem | 200 | planned |
 | E67 | GET | /api/admin/customers/risk | CUSTOMER_RISK_MANAGE | CustomerRiskQuery | PageCustomerRiskItem | 200 | planned |
 | E68 | PUT | /api/admin/customers/{id}/risk-flag | CUSTOMER_RISK_MANAGE | CustomerRiskFlagUpdate | CustomerRiskItem | 200 | planned |
-| E69 | GET | /api/admin/reports/staff-kpi | REPORT_READ | ReportPeriodQuery | StaffKpiReport | 200 | Wave 1 |
+| E69 | GET | /api/admin/reports/staff-kpi | REPORT_READ | ReportPeriodQuery | StaffKpiReport | 200 | implemented (A2) |
 | E70 | GET | /api/admin/reports/revenue | REPORT_READ | ReportPeriodQuery | RevenueReport | 200 | planned |
 | E71 | GET | /api/admin/reports/operations | REPORT_READ | ReportPeriodQuery | OperationsReport | 200 | planned |
 | E72 | GET | /api/admin/reports/customers | REPORT_READ | CustomerReportQuery | CustomersReport | 200 | planned |
@@ -325,6 +325,8 @@ QR chỉ invoice UNPAID hiệu lực và conPhaiTra>0; nội dung mã đơn/mã 
 **Amendment được người dùng duyệt 2026-11-23 — Phase 2 Spa UI:** E64 Public đọc ca/slot, không ghi DB; active ca left join slot đúng ngày, nghỉ/đóng/missing slot không nhận khách. Không trả counters/employee/private data; E03/E04 vẫn quyết định sức chứa. Ngày ngoài khoảng hoặc sai format: 400 VALIDATION_FAILED; hạ tầng: 503 TEMPORARY_FAILURE. Sort gioBatDau rồi maCa.
 
 E62 đưa lên Sprint 2, chỉ trả FUR_CONDITIONS active theo schema FurConditionItem; không seed khi GET; thiếu/hỏng config: 503 TEMPORARY_FAILURE. E38 đưa lên Sprint 2, CARE_UPDATE; STAFF chỉ current assignment, ADMIN theo scope. Chỉ booking IN_PROGRESS và pet WAITING/IN_PROGRESS/PAUSED/READY. E38 dùng BookingQuery nhưng trangThai là PetState trong bốn mã này; date filters là ngày nhận booking, absent không lọc ngày; from<=to và khoảng tối đa 90 ngày. Count sau authorization, page default 20/max100; sort batDauDuKien rồi maChiTietDon. Media private ký sau filter/page. Không nhận maNhanVien để STAFF tự mở scope; permission/state errors theo mục1.
+
+Ledger bàn giao amendment tại 79f7b67: 71 baseline + E69 = **72**; chỉ thành 74 sau bàn giao E67/E68 thật. 79 hàng gồm8 placeholder không phải79 operation runtime. E30a/b, E31a/b, E32 nằm trong baseline, không cộng lại 5. Runtime cần đối chiếu source/evidence, không suy từ ledger.
 
 Registry baseline có **71 operation riêng biệt** sau E64: Sprint1=15, Sprint2=32, Sprint3=24. Con số68 bên dưới là baseline lịch sử M2-15; E62/E63 đã có trong registry nhưng bị bỏ sót ở tổng cũ (registry trước E64 có70). Amendment này chuẩn hóa số đếm và không đổi schema33bảng. Spec: `docs/superpowers/specs/2026-11-23-issue-26-phase2-spa-ui-design.md` đã duyệt.
 
