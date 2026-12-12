@@ -17,7 +17,11 @@ using PetSpa.Core.Interfaces.Billing;
 namespace PetSpa.Api.Services.Booking;
 
 public sealed record BookingCreateResult(
-    BookingResponse? Data = null, bool Replayed = false, string? ErrorCode = null, string? Message = null);
+    BookingResponse? Data = null,
+    bool Replayed = false,
+    string? ErrorCode = null,
+    string? Message = null,
+    CustomerRiskBadgeDto? RiskBadge = null);
 
 public sealed class BookingCreateService(
     PetSpaDbContext db,
@@ -59,7 +63,7 @@ public sealed class BookingCreateService(
         try
         {
             fingerprint = await FingerprintAsync(request, files, cancellationToken);
-            var replay = await FindReplayAsync(request.RequestId, fingerprint, cancellationToken);
+            var replay = await FindReplayAsync(request.RequestId, fingerprint, isInternal, cancellationToken);
             if (replay is not null)
                 return replay;
 
@@ -68,9 +72,18 @@ public sealed class BookingCreateService(
                 || !references.ToHashSet(StringComparer.Ordinal).SetEquals(files.Select(file => file.Name)))
                 return Invalid("Mỗi ảnh đính kèm phải khớp đúng một vaccinationFileKey.");
 
+            if (!isInternal)
+            {
+                var blockedByPhone = await db.KhachHangSet.AsNoTracking().AnyAsync(
+                    k => k.DeletedAt == null && k.SoDienThoai == request.LienHe.SoDienThoai && k.MucCanhBao == CustomerRiskLevel.BLOCKED,
+                    cancellationToken);
+                if (blockedByPhone)
+                    return Failure("BOOKING_NOT_ALLOWED", "Vui lòng liên hệ quầy để đặt lịch.");
+            }
+
             if (await proofs.ResolveAsync(request, lockChallenges: false, cancellationToken, isInternal) is null)
             {
-                return await FindReplayWithKeyLockAsync(request.RequestId, fingerprint, cancellationToken) ?? InvalidProof();
+                return await FindReplayWithKeyLockAsync(request.RequestId, fingerprint, isInternal, cancellationToken) ?? InvalidProof();
             }
 
             try
@@ -84,7 +97,7 @@ public sealed class BookingCreateService(
             }
             catch (FileStorageException exception)
             {
-                return await FindReplayWithKeyLockAsync(request.RequestId, fingerprint, cancellationToken)
+                return await FindReplayWithKeyLockAsync(request.RequestId, fingerprint, isInternal, cancellationToken)
                     ?? Failure(exception.ErrorCode, exception.Message);
             }
 
@@ -101,18 +114,38 @@ public sealed class BookingCreateService(
                 now, null, cancellationToken, targetKhungGioIds: slotIds, targetRoomTypeIds: roomTypeIds);
 
             BookingResponse response;
+            CustomerRiskBadgeDto? riskBadge = null;
             await using (var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null)
             {
                 if (db.Database.IsRelational())
                     await LockRequestKeyAsync(request.RequestId, cancellationToken);
 
-                replay = await FindReplayAsync(request.RequestId, fingerprint, cancellationToken);
+                replay = await FindReplayAsync(request.RequestId, fingerprint, isInternal, cancellationToken);
                 if (replay is not null)
                     return replay;
 
                 var proof = await proofs.ResolveAsync(request, lockChallenges: db.Database.IsRelational(), cancellationToken, isInternal);
                 if (proof is null)
                     return InvalidProof();
+
+                if (proof.CustomerId is { } proofCustomerId)
+                {
+                    var linkedCustomer = await db.KhachHangSet.AsNoTracking()
+                        .SingleOrDefaultAsync(k => k.Id == proofCustomerId && k.DeletedAt == null, cancellationToken);
+                    if (!isInternal && linkedCustomer?.MucCanhBao == CustomerRiskLevel.BLOCKED)
+                        return Failure("BOOKING_NOT_ALLOWED", "Vui lòng liên hệ quầy để đặt lịch.");
+                    if (isInternal)
+                        riskBadge = CustomerRiskService.ToBadge(linkedCustomer);
+                }
+                else if (isInternal)
+                {
+                    var phoneCustomer = await db.KhachHangSet.AsNoTracking()
+                        .Where(k => k.DeletedAt == null && k.SoDienThoai == request.LienHe.SoDienThoai)
+                        .OrderByDescending(k => k.MucCanhBao == CustomerRiskLevel.BLOCKED ? 2 : k.MucCanhBao == CustomerRiskLevel.WARNING ? 1 : 0)
+                        .ThenBy(k => k.Id)
+                        .FirstOrDefaultAsync(cancellationToken);
+                    riskBadge = CustomerRiskService.ToBadge(phoneCustomer);
+                }
 
                 if (db.Database.IsRelational())
                 {
@@ -289,11 +322,13 @@ public sealed class BookingCreateService(
                     await transaction.CommitAsync(CancellationToken.None);
             }
 
-            return new BookingCreateResult(response with { EmailDelivery = await DeliverEmailAsync(response) });
+            return new BookingCreateResult(
+                response with { EmailDelivery = await DeliverEmailAsync(response) },
+                RiskBadge: riskBadge);
         }
         catch (DbUpdateException exception) when (IsUniqueViolation(exception, RequestIndex))
         {
-            return await FindReplayAsync(request.RequestId, fingerprint, cancellationToken) ?? TemporaryFailure();
+            return await FindReplayAsync(request.RequestId, fingerprint, isInternal, cancellationToken) ?? TemporaryFailure();
         }
         catch (Exception exception) when (exception is DbUpdateException or NpgsqlException)
         {
@@ -311,31 +346,49 @@ public sealed class BookingCreateService(
     }
 
     private async Task<BookingCreateResult?> FindReplayWithKeyLockAsync(
-        Guid requestId, string fingerprint, CancellationToken cancellationToken)
+        Guid requestId, string fingerprint, bool isInternal, CancellationToken cancellationToken)
     {
         await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
         if (db.Database.IsRelational())
             await LockRequestKeyAsync(requestId, cancellationToken);
-        return await FindReplayAsync(requestId, fingerprint, cancellationToken);
+        return await FindReplayAsync(requestId, fingerprint, isInternal, cancellationToken);
     }
 
-    private async Task<BookingCreateResult?> FindReplayAsync(Guid requestId, string? fingerprint, CancellationToken cancellationToken)
+    private async Task<BookingCreateResult?> FindReplayAsync(Guid requestId, string? fingerprint, bool isInternal, CancellationToken cancellationToken)
     {
-        var booking = await db.DonDatLichSet.AsNoTracking().SingleOrDefaultAsync(row => row.RequestId == requestId, cancellationToken);
+        var booking = await db.DonDatLichSet.AsNoTracking()
+            .Include(row => row.KhachHang)
+            .SingleOrDefaultAsync(row => row.RequestId == requestId, cancellationToken);
         if (booking is null)
             return null;
         if (!string.Equals(booking.Fingerprint, fingerprint, StringComparison.Ordinal))
             return Failure("IDEMPOTENCY_CONFLICT", "Mã yêu cầu đã được dùng cho nội dung đặt lịch khác.");
 
+        var riskBadge = isInternal ? await ResolveInternalRiskBadgeAsync(booking, cancellationToken) : null;
+
         using var snapshot = JsonDocument.Parse(booking.ChinhSachSnapshot);
         if (snapshot.RootElement.ValueKind == JsonValueKind.Object
             && snapshot.RootElement.TryGetProperty("creationResponse", out var created)
             && created.Deserialize<BookingResponse>(JsonOptions) is { } response)
-            return new BookingCreateResult(response with { EmailDelivery = booking.EmailDelivery ?? "FAILED" }, Replayed: true);
+            return new BookingCreateResult(response with { EmailDelivery = booking.EmailDelivery ?? "FAILED" }, Replayed: true, RiskBadge: riskBadge);
 
         var legacy = await BookingProjection.IncludeDetails(db.DonDatLichSet).AsNoTracking()
             .SingleAsync(row => row.Id == booking.Id, cancellationToken);
-        return new BookingCreateResult(BookingProjection.Project(legacy), Replayed: true);
+        return new BookingCreateResult(BookingProjection.Project(legacy), Replayed: true, RiskBadge: riskBadge);
+    }
+
+    private async Task<CustomerRiskBadgeDto?> ResolveInternalRiskBadgeAsync(DonDatLich booking, CancellationToken cancellationToken)
+    {
+        var direct = CustomerRiskService.ToBadge(booking.KhachHang);
+        if (direct is not null)
+            return direct;
+
+        var byPhone = await db.KhachHangSet.AsNoTracking()
+            .Where(k => k.DeletedAt == null && k.SoDienThoai == booking.SoDienThoaiSnapshot && k.MucCanhBao != CustomerRiskLevel.NONE)
+            .OrderByDescending(k => k.MucCanhBao == CustomerRiskLevel.BLOCKED ? 2 : 1)
+            .ThenBy(k => k.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        return CustomerRiskService.ToBadge(byPhone);
     }
 
     private Task LockRequestKeyAsync(Guid requestId, CancellationToken cancellationToken)

@@ -12,20 +12,20 @@ namespace PetSpa.Api.Controllers.Booking;
 public sealed class BookingManagementController(BookingManagementService bookings) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<ApiResponse<PageBooking>>> List(
+    public async Task<ActionResult<ApiResponse<InternalPageBooking>>> List(
         [FromQuery] BookingQuery query, CancellationToken cancellationToken)
     {
         if (!TryActorId(out var actorId))
-            return Respond(ApiResponse<PageBooking>.Fail("Phiên đăng nhập không hợp lệ.", "UNAUTHENTICATED"));
+            return Respond(ApiResponse<InternalPageBooking>.Fail("Phiên đăng nhập không hợp lệ.", "UNAUTHENTICATED"));
         return Respond(await bookings.ListAsync(query, actorId, cancellationToken));
     }
 
     [HttpGet("{id:int}")]
-    public async Task<ActionResult<ApiResponse<BookingResponse>>> GetById(
+    public async Task<ActionResult<ApiResponse<InternalBookingResponse>>> GetById(
         int id, CancellationToken cancellationToken)
     {
         if (!TryActorId(out var actorId))
-            return Respond(ApiResponse<BookingResponse>.Fail("Phiên đăng nhập không hợp lệ.", "UNAUTHENTICATED"));
+            return Respond(ApiResponse<InternalBookingResponse>.Fail("Phiên đăng nhập không hợp lệ.", "UNAUTHENTICATED"));
         return Respond(await bookings.GetByIdAsync(id, actorId, cancellationToken));
     }
 

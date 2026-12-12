@@ -13,6 +13,7 @@ public static class BookingProjection
 {
     internal static IQueryable<DonDatLich> IncludeDetails(IQueryable<DonDatLich> bookings) =>
         bookings
+            .Include(booking => booking.KhachHang)
             .Include(booking => booking.KhungGio)
             .Include(booking => booking.ChiTietDonDonDatLichItems).ThenInclude(pet => pet.NhanVien)
             .Include(booking => booking.ChiTietDonDonDatLichItems).ThenInclude(pet => pet.DichVuTrongDonChiTietDonItems)
@@ -32,6 +33,11 @@ public static class BookingProjection
             .ThenByDescending(invoice => invoice.Id).FirstOrDefault();
         return Project(booking, invoice is null ? null : InvoiceProjection.Project(invoice, configuration, includeInternalDetails: false), includeInternalDetails);
     }
+
+    internal static InternalBookingResponse ProjectInternalCurrent(DonDatLich booking, IConfiguration configuration) =>
+        InternalBookingResponse.FromBooking(
+            ProjectCurrent(booking, configuration, includeInternalDetails: true),
+            CustomerRiskService.ToBadge(booking.KhachHang));
 
     public static BookingResponse Project(DonDatLich booking, InvoiceResponseDto? invoice = null, bool includeInternalDetails = false)
     {

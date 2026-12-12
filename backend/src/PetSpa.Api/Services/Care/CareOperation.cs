@@ -6,6 +6,7 @@ using PetSpa.Api.Data;
 using PetSpa.Api.Services.Booking;
 using PetSpa.Api.Services.Storage;
 using PetSpa.Core.Common;
+using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Care;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Care;
@@ -311,25 +312,36 @@ internal static class CareProjection
             .Include(pet => pet.NhatKyChamSocChiTietDonItems)
                 .ThenInclude(log => log.NhanVien);
 
-    public static BookingPet Pet(ChiTietDon pet, NhanVien actor, string? assigneeName = null) => new()
+    public static BookingPet Pet(ChiTietDon pet, NhanVien actor, string? assigneeName = null) =>
+        Populate(new BookingPet(), pet, actor, assigneeName);
+
+    public static CareTaskBookingPet TaskPet(ChiTietDon pet, NhanVien actor, CustomerRiskBadgeDto? canhBao = null, string? assigneeName = null)
     {
-        MaChiTietDon = pet.Id,
-        MaThuCung = pet.ThuCungId,
-        TenThuCung = pet.TenPetSnapshot,
-        TrangThai = pet.TrangThaiChamSoc.ToString(),
-        CanNangChot = pet.CanNangChot,
-        SizeThucTe = pet.SizeThucTe?.ToString(),
-        SizeChot = pet.SizeChot?.ToString(),
-        TinhTrangLong = ParseFurConditions(pet.TinhTrangLong),
-        MaLoaiPhong = pet.LoaiPhongId,
-        TenNhanVienPhuTrach = assigneeName ?? pet.NhanVien?.TenNhanVien,
-        DichVu = pet.DichVuTrongDonChiTietDonItems.OrderBy(line => line.Id).Select(OrderService).ToList(),
-        NhatKy = pet.NhatKyChamSocChiTietDonItems.OrderBy(log => log.GhiNhanAt).ThenBy(log => log.Id)
-            .Select(log => Log(log, actor)).ToList(),
-        NhanSom = pet.NhanSom,
-        BanGiaoAt = pet.BanGiaoAt,
-        TraLaiAt = pet.TraLaiAt
-    };
+        var dto = Populate(new CareTaskBookingPet(), pet, actor, assigneeName);
+        dto.CanhBao = canhBao;
+        return dto;
+    }
+
+    private static T Populate<T>(T target, ChiTietDon pet, NhanVien actor, string? assigneeName) where T : BookingPet
+    {
+        target.MaChiTietDon = pet.Id;
+        target.MaThuCung = pet.ThuCungId;
+        target.TenThuCung = pet.TenPetSnapshot;
+        target.TrangThai = pet.TrangThaiChamSoc.ToString();
+        target.CanNangChot = pet.CanNangChot;
+        target.SizeThucTe = pet.SizeThucTe?.ToString();
+        target.SizeChot = pet.SizeChot?.ToString();
+        target.TinhTrangLong = ParseFurConditions(pet.TinhTrangLong);
+        target.MaLoaiPhong = pet.LoaiPhongId;
+        target.TenNhanVienPhuTrach = assigneeName ?? pet.NhanVien?.TenNhanVien;
+        target.DichVu = pet.DichVuTrongDonChiTietDonItems.OrderBy(line => line.Id).Select(OrderService).ToList();
+        target.NhatKy = pet.NhatKyChamSocChiTietDonItems.OrderBy(log => log.GhiNhanAt).ThenBy(log => log.Id)
+            .Select(log => Log(log, actor)).ToList();
+        target.NhanSom = pet.NhanSom;
+        target.BanGiaoAt = pet.BanGiaoAt;
+        target.TraLaiAt = pet.TraLaiAt;
+        return target;
+    }
 
     public static OrderService OrderService(Core.Entities.Billing.DichVuTrongDon line) => new()
     {
