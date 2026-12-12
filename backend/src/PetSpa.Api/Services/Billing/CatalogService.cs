@@ -155,6 +155,11 @@ public sealed class CatalogService(PetSpaDbContext context, TimeProvider? clock 
                 if (service is null)
                     return (Missing<CatalogServiceItemDto>("Không tìm thấy dịch vụ."), null, null);
 
+                if (request.DangHoatDong == false && await context.ChiTietComboSet
+                    .AnyAsync(item => item.DichVuId == serviceId && item.Combo.IsActive, cancellationToken))
+                    return (new CatalogMutationResult<CatalogServiceItemDto>(409,
+                        Message: "Hãy sửa hoặc tắt combo đang sử dụng dịch vụ trước.", ErrorCode: "INVALID_TRANSITION"), null, null);
+
                 var before = MapService(service);
                 if (payload.tenDichVu is not null) service.TenDichVu = payload.tenDichVu;
                 if (request.ThoiLuongPhut is { } duration) service.ThoiLuongPhut = duration;
@@ -203,6 +208,10 @@ public sealed class CatalogService(PetSpaDbContext context, TimeProvider? clock 
                     .ToListAsync(cancellationToken);
                 if (services.Count != serviceIds.Count)
                     return (Validation<CatalogComboDto>("maDichVu", "Một hoặc nhiều dịch vụ thành phần không tồn tại."), null, null);
+
+                if (request.DangHoatDong && await ValidateActiveComponentsAsync(serviceIds, cancellationToken) is { Count: > 0 } activeErrors)
+                    return (new CatalogMutationResult<CatalogComboDto>(400, Message: "Dữ liệu không hợp lệ.",
+                        ErrorCode: "VALIDATION_FAILED", Errors: activeErrors), null, null);
 
                 var combo = new Combo
                 {
@@ -268,6 +277,12 @@ public sealed class CatalogService(PetSpaDbContext context, TimeProvider? clock 
                     .SingleOrDefaultAsync(x => x.Id == comboId, cancellationToken);
                 if (combo is null)
                     return (Missing<CatalogComboDto>("Không tìm thấy combo."), null, null);
+
+                var effectiveServiceIds = request.MaDichVu ?? combo.ChiTietComboComboItems.Select(item => item.DichVuId).ToList();
+                if ((request.DangHoatDong ?? combo.IsActive) &&
+                    await ValidateActiveComponentsAsync(effectiveServiceIds, cancellationToken) is { Count: > 0 } activeErrors)
+                    return (new CatalogMutationResult<CatalogComboDto>(400, Message: "Dữ liệu không hợp lệ.",
+                        ErrorCode: "VALIDATION_FAILED", Errors: activeErrors), null, null);
 
                 var before = MapCombo(combo);
                 if (request.MaDichVu is not null)
@@ -405,6 +420,8 @@ public sealed class CatalogService(PetSpaDbContext context, TimeProvider? clock 
             if (replay is not null)
                 return replay;
 
+            await AcquireCompositionLockAsync(operation, cancellationToken);
+
             var now = _clock.GetUtcNow();
             var (result, targetId, before) = await perform(now);
             if (result.StatusCode is < 200 or >= 300)
@@ -446,6 +463,24 @@ public sealed class CatalogService(PetSpaDbContext context, TimeProvider? clock 
         }
     }
 
+    private async Task<List<ApiErrorItem>> ValidateActiveComponentsAsync(
+        IReadOnlyCollection<int> serviceIds, CancellationToken cancellationToken)
+    {
+        if (serviceIds.Count > 0 && await context.DichVuSet.CountAsync(
+            service => serviceIds.Contains(service.Id) && service.IsActive, cancellationToken) == serviceIds.Count)
+            return [];
+        return [new ApiErrorItem { Field = "maDichVu", Message = "Combo đang hoạt động phải có dịch vụ thành phần tồn tại và đang hoạt động." }];
+    }
+    private async Task AcquireCompositionLockAsync(string operation, CancellationToken cancellationToken)
+    {
+        if (!context.Database.IsRelational() || operation is not ("COMBO_CREATE" or "COMBO_PATCH" or "SERVICE_PATCH"))
+            return;
+
+        // Lock before reading composition: request-id locks only serialize replays.
+        var key = BinaryPrimitives.ReadInt64BigEndian(SHA256.HashData(
+            Encoding.UTF8.GetBytes("catalog-admin:composition:v1")));
+        await context.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({key})", cancellationToken);
+    }
     private Task<NhanVien?> FindActorAsync(int actorId, CancellationToken cancellationToken) =>
         context.NhanVienSet.AsNoTracking().SingleOrDefaultAsync(x => x.Id == actorId && x.IsActive &&
             x.NhanVienQuyenNhanVienItems.Any(g => g.MaQuyen == "SYSTEM_CONFIG"), cancellationToken);

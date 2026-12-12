@@ -164,13 +164,16 @@ Index: `(trang_thai, gui_luc_som_nhat)`; index thường `ix_email_outbox_bookin
 - AC2.6 SĐT có 3 PENDING ⇒ booking thứ 4 qua E04 trả 429 `TOO_MANY_PENDING`; qua E05 vẫn 201.
 - AC2.7 Bật rate limiter (cấu hình test riêng): request thứ 11 tới E04 trong 1 giờ từ cùng IP ⇒ 429.
 
+**Shape/handoff R1 đã chốt 12/12/2026:** E67 default FLAGGED/page 1/size 20, page>=1, size 1..100, enum sai trả 400 VALIDATION_FAILED đúng field; PageCustomerRiskItem `{items,trang,kichThuocTrang,tongSo}`, count sau filter/quyền, sort maKhachHang tăng. Item `{maKhachHang,hoTen,soDienThoai,muc,lyDo,canhBaoAt,soNoShow90,soHuyMuon90}`; server mask 0901234567⇒090****567, thiếu⇒****. lyDo/canhBaoAt là metadata SET/CLEAR cuối, null nếu chưa có, NONE có thể giữ metadata lần gỡ. E68 giữ requestId/muc/lyDo, trả item; lý do bắt buộc cả NONE, replay không đổi metadata/audit.
+
+Projection: E05/E10b data.canhBao; E06 data[i].canhBao; E10a/E38 data.items[i].canhBao. NONE nội bộ phải có property=null. Public E04/E08/E09 không có property ở mọi tầng kể cả null, không có lý do sentinel; test success E04 WARNING 201, E08 valid pair200, E09 eligible cancel200 và BLOCKED 403 message chung. Assert status/envelope/nghiệp vụ trước privacy. Contract chi tiết ở api-contract §3.3/§4; owner R1 thực hiện/test trước bàn giao, không đợi U0. R1 chưa có code trong baseline này.
 ### M3 — Smart assignment + KPI (G3, D23)
 
 #### Yêu cầu
 - R3.1 E14 giữ route và điều kiện lọc (ca APPROVED + `CARE_UPDATE`); **thêm field** (additive) cho mỗi `Employee`: `taiViec: { soPetTrongCa, phutTrongCa, soPetDangXuLy, soPet7Ngay }`, `diemGoiY: int`, `lyDo: string[]`, `laGoiY: bool`.
 - R3.2 **Định nghĩa đầu vào**, với ca X = (ngày hẹn, ca) của pet đang được gán, hôm nay theo `Asia/Ho_Chi_Minh`:
   - `soPetTrongCa` = số pet gán cho nhân viên, thuộc ca X, trạng thái ≠ `CANCELLED` (không tính pet đang gán).
-  - `phutTrongCa` = tổng phút dịch vụ của các pet gán cho nhân viên, thuộc ca X, đang "còn việc".
+  - `phutTrongCa` = tổng phút dịch vụ khác HUY của các pet gán cho nhân viên, thuộc ca X, đang "còn việc". Không loại pet đang gán khỏi phút; chỉ loại khỏi soPetTrongCa như trên.
   - `soPetDangXuLy` = số pet gán cho nhân viên, mọi ca hôm nay, đang "còn việc".
   - `soPet7Ngay` = số pet có `chi_tiet_don.nhan_vien_id` = nhân viên và `ReadyAt` trong [hôm nay − 7 ngày, hôm nay).
 - R3.3 **Điểm** (hằng số trong lớp `AssignmentScoring`, không lưu DB):
@@ -187,10 +190,10 @@ Index: `(trang_thai, gui_luc_som_nhat)`; index thường `ix_email_outbox_bookin
 - R3.6 KPI: E69 `GET /api/admin/reports/staff-kpi?tuNgay&denNgay` — ngay từ Wave 1 đặt trong `ReportsController` + `Services/Reporting`. Quyền, tham số, thứ tự và mã lỗi theo R7.0 (giới hạn 92 hoặc 366 ngày tùy `nhom`; Wave 1 chưa có `nhom` nên dùng mặc định `ngay` ⇒ 92). Ngày của `ReadyAt` tính theo giờ VN. Mỗi nhân viên `active` (nhân viên đã khóa không xuất hiện):
   - `soCaApproved` = số `dang_ky_ca` APPROVED có ngày trong khoảng.
   - `soPetHoanTat` = số pet có `ReadyAt` trong khoảng và `chi_tiet_don.nhan_vien_id` **hiện tại** là nhân viên đó (xấp xỉ — không lưu người phụ trách tại thời điểm READY).
-  - `phutDichVu` = tổng phút dịch vụ của các pet trên.
+  - `phutDichVu` = tổng phút dịch vụ khác HUY của các pet trên. Mẫu số tyLeDungHan dùng phút sau lọc; Hotel chỉ còn Spa HUY không tham gia mẫu số.
   - `petTrenCa` = `soPetHoanTat / soCaApproved`, 2 chữ số thập phân; `null` khi `soCaApproved = 0`.
   - `tyLeDungHan` (*Đề xuất*) = tỷ lệ pet có `ReadyAt ≤ MocCuoiCa` trên các pet có phút dịch vụ > 0 (loại pet chỉ Hotel); `null` khi mẫu số 0.
-  - Chỉ truy vấn aggregate, theo [scope-and-decisions mục 1](../../requirements/scope-and-decisions.md) ("không phân hệ analytics riêng"). Không có `soLanChuyenNguoi` ở Wave 1 (audit `CARE_REASSIGN` hiện chỉ lưu người mới).
+  - Aggregate nhẹ cho phép bounded projection theo nhân viên/ngày, lọc đúng ngày VN và gom trong bộ nhớ; không N+1 hoặc nạp graph rộng. Giữ ComputeAsync/ReportPeriod, không thêm analytics/ETL/materialized view; hiệu năng vẫn cần đo. Chỉ truy vấn aggregate, theo [scope-and-decisions mục 1](../../requirements/scope-and-decisions.md) ("không phân hệ analytics riêng"). Không có `soLanChuyenNguoi` ở Wave 1 (audit `CARE_REASSIGN` hiện chỉ lưu người mới).
 
 #### Acceptance
 - AC3.1 Ca có A giữ 2 pet còn việc (120 phút, ca 240 phút) và B giữ 0 ⇒ B `laGoiY = true`, `diemGoiY` B > A; lý do của A chứa "Đang giữ 2 pet".
@@ -463,6 +466,11 @@ E72 `GET /api/admin/reports/customers?tuNgay&denNgay` bỏ qua `nhom` (R7.0), ch
 - **AC7.9 — Hiệu năng** (đo thủ công, ghi ở bước verify của wave): E70 và E71 với khoảng 92 ngày trên dữ liệu demo phản hồi server < 500 ms, đã gồm truy vấn kỳ trước.
 - **AC7.10 — Không thêm hạ tầng analytics:** diff của Wave 2/3 không có migration mới (ngoài Schema Amendment S3-00), không có bảng/view/cache báo cáo. Kiểm bằng review PR và `git diff --stat backend/src/PetSpa.Api/Migrations`.
 
+### Clarification Catalog/E32 (12/12/2026, đã duyệt)
+
+E30b/E31a/E31b giữ invariant combo active: ít nhất một thành phần, mọi service tồn tại/active, đủ 4 size/giá. Combo active vi phạm ⇒400 VALIDATION_FAILED field maDichVu; tắt service thuộc active combo ⇒409 INVALID_TRANSITION. Draft inactive có thể giữ service inactive. Serialize mutation liên quan trước đọc collection; hai PATCH hợp lệ đều 200 và kết thúc ở đúng một tập request, audit/replay riêng. Bao phủ race create/reactivate/replace với tắt service ở cả hai thứ tự, gồm PostgreSQL waiter thật.
+
+Trước mở bán, audit read-only combo active cũ; Admin sửa/tắt qua E31b hoặc giữ bán liên quan chưa mở, không migration sửa dữ liệu hay ghi lại snapshot booking. E32 áp biên hiện hành cho pet chưa check-in kể cả booking cũ, giữ bảng giá snapshot theo mã size. Khi thay giá/dịch vụ cần xác nhận SIZE_THUC_TE/THU_GON hiện hành; không tự cập nhật tiền/size cũ hoặc invoice PAID, không thêm lịch sử biên cân. Fallback legacy thiếu/hỏng snapshot ngoài phạm vi đổi chính sách. Chi tiết COR-01…10 và ví dụ 8kg M200000/L300000 ở [amendment](2026-12-12-sprint3-integration-corrections-design.md).
 ## 5. Tổng hợp thay đổi dữ liệu & API
 
 | Loại | Thay đổi | Module |

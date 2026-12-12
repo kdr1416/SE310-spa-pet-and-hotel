@@ -114,7 +114,9 @@ public class CheckinService(PetSpaDbContext dbContext, CareOperation operation, 
                 CountsInShift = row.InShift && row.Pet.TrangThaiChamSoc != PetCareState.CANCELLED
                     && row.Pet.Id != query.MaChiTietDon,
                 ShiftMinutes = row.InShift && row.IsWorking
-                    ? row.Pet.DichVuTrongDonChiTietDonItems.Sum(service => service.ThoiLuongSnapshot)
+                    ? row.Pet.DichVuTrongDonChiTietDonItems
+                        .Where(service => service.TrangThai != OrderServiceState.HUY)
+                        .Sum(service => service.ThoiLuongSnapshot)
                     : 0,
                 WorkingToday = row.IsWorking && row.Pet.DonDatLich.KhungGio.Ngay == today,
                 row.ReadyRecently
