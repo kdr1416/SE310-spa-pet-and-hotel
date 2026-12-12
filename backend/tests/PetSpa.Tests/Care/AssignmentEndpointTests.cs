@@ -360,6 +360,81 @@ public class AssignmentEndpointTests
         db.SaveChanges();
     }
 
+    [Theory]
+    [InlineData("", 2)]
+    [InlineData("&maChiTietDon=10", 1)]
+    public async Task Candidates_TwoPetsKeep120MinutesAndOtherShiftIsExcluded(string target, int shiftCount)
+    {
+        using var factory = CareTestSupport.Create(db =>
+        {
+            SeedAssignmentScenario(db);
+            db.ChiTietDonSet.Add(new ChiTietDon
+            {
+                Id = 11, DonDatLichId = 1, ThuCungId = 1, NhanVienId = 202,
+                TrangThaiChamSoc = PetCareState.IN_PROGRESS, TenPetSnapshot = "Second pet"
+            });
+            db.DichVuTrongDonSet.Add(new DichVuTrongDon
+            {
+                Id = 101, RequestId = Guid.NewGuid(), ChiTietDonId = 11, DichVuId = 1,
+                KhungGioId = 1, ThoiLuongSnapshot = 60, TrangThai = OrderServiceState.CHO_THUC_HIEN
+            });
+            db.CaLamViecSet.Add(new CaLamViec { Id = 2, TenCa = "Ca chiều", GioBatDau = new(13, 0), GioKetThuc = new(17, 0) });
+            db.KhungGioDatLichSet.Add(new KhungGioDatLich { Id = 2, Ngay = new(2026, 11, 20), CaLamViecId = 2 });
+            db.DonDatLichSet.Add(new DonDatLich { Id = 2, KhachHangId = 1, KhungGioId = 2, RequestId = Guid.NewGuid() });
+            db.ChiTietDonSet.Add(new ChiTietDon
+            {
+                Id = 12, DonDatLichId = 2, ThuCungId = 1, NhanVienId = 202,
+                TrangThaiChamSoc = PetCareState.WAITING, TenPetSnapshot = "Other shift"
+            });
+            db.DichVuTrongDonSet.Add(new DichVuTrongDon
+            {
+                Id = 102, RequestId = Guid.NewGuid(), ChiTietDonId = 12, DichVuId = 1,
+                KhungGioId = 2, ThoiLuongSnapshot = 90
+            });
+            db.SaveChanges();
+        });
+        using var client = CreateAuthorizedClient(factory);
+        using var response = await client.GetAsync("/api/internal/assignment-candidates?ngay=2026-11-20&maCa=1" + target);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var row = json.RootElement.GetProperty("data").EnumerateArray().Single(x => x.GetProperty("maNhanVien").GetInt32() == 202);
+        var workload = row.GetProperty("taiViec");
+        Assert.Equal(shiftCount, workload.GetProperty("soPetTrongCa").GetInt32());
+        Assert.Equal(120, workload.GetProperty("phutTrongCa").GetInt32());
+        Assert.Equal(3, workload.GetProperty("soPetDangXuLy").GetInt32());
+        Assert.Equal(0, workload.GetProperty("soPet7Ngay").GetInt32());
+        Assert.Equal(1, json.RootElement.GetProperty("data").EnumerateArray().Count(x => x.GetProperty("laGoiY").GetBoolean()));
+    }
+    [Theory]
+    [InlineData("2026-11-12T16:59:59Z", 0, 79)]
+    [InlineData("2026-11-12T17:00:00Z", 1, 64)]
+    [InlineData("2026-11-19T16:59:59Z", 1, 64)]
+    [InlineData("2026-11-19T17:00:00Z", 0, 79)]
+    public async Task Candidates_RecentHistoryUsesVietnameseMidnightBounds(string readyAt, int recentPets, int score)
+    {
+        using var factory = CareTestSupport.Create(db =>
+        {
+            SeedAssignmentScenario(db);
+            db.KhungGioDatLichSet.Add(new KhungGioDatLich { Id = 2, Ngay = new(2026, 11, 13), CaLamViecId = 1 });
+            db.DonDatLichSet.Add(new DonDatLich { Id = 2, KhachHangId = 1, KhungGioId = 2, RequestId = Guid.NewGuid() });
+            db.ChiTietDonSet.Add(new ChiTietDon
+            {
+                Id = 11, DonDatLichId = 2, ThuCungId = 1, NhanVienId = 202, TenPetSnapshot = "Recent history",
+                TrangThaiChamSoc = PetCareState.READY, ReadyAt = DateTimeOffset.Parse(readyAt)
+            });
+            db.SaveChanges();
+        });
+        using var client = CreateAuthorizedClient(factory);
+        using var response = await client.GetAsync("/api/internal/assignment-candidates?ngay=2026-11-20&maCa=1");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var rows = json.RootElement.GetProperty("data").EnumerateArray().ToArray();
+        Assert.Equal(new[] {203, 202}, rows.Select(x => x.GetProperty("maNhanVien").GetInt32()));
+        Assert.True(rows[0].GetProperty("laGoiY").GetBoolean());
+        Assert.False(rows[1].GetProperty("laGoiY").GetBoolean());
+        Assert.Equal(recentPets, rows[1].GetProperty("taiViec").GetProperty("soPet7Ngay").GetInt32());
+        Assert.Equal(score, rows[1].GetProperty("diemGoiY").GetInt32());
+    }
     [Fact]
     public async Task Candidates_ReturnsOnlyActiveCareStaffWithApprovedShift()
     {

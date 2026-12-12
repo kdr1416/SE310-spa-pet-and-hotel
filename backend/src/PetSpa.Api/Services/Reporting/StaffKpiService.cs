@@ -57,7 +57,9 @@ public sealed class StaffKpiService(PetSpaDbContext db, CareOperation care)
                 EmployeeId = pet.NhanVienId!.Value,
                 ReadyAt = pet.ReadyAt!.Value,
                 pet.DonDatLich.MocCuoiCa,
-                ServiceMinutes = pet.DichVuTrongDonChiTietDonItems.Sum(service => service.ThoiLuongSnapshot)
+                ServiceMinutes = pet.DichVuTrongDonChiTietDonItems
+                    .Where(service => service.TrangThai != OrderServiceState.HUY)
+                    .Sum(service => service.ThoiLuongSnapshot)
             })
             .ToListAsync(ct);
 

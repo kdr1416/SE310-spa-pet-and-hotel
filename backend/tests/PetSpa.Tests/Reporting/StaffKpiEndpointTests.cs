@@ -22,6 +22,28 @@ public class StaffKpiEndpointTests
     private static readonly DateOnly Day = new(2026, 11, 20);
     private static readonly DateTimeOffset ShiftEnd = new(2026, 11, 20, 5, 0, 0, TimeSpan.Zero);
 
+    [Theory]
+    [InlineData("2035-01-01T16:59:59Z", 0)]
+    [InlineData("2035-01-01T17:00:00Z", 1)]
+    [InlineData("2035-01-02T16:59:59Z", 1)]
+    [InlineData("2035-01-02T17:00:00Z", 0)]
+    public async Task E69_UsesExactVietnameseMidnightBoundaries(string readyAt, int completed)
+    {
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            Seed(db);
+            foreach (var pet in db.ChiTietDonSet) pet.ReadyAt = null;
+            db.ChiTietDonSet.Find(1)!.ReadyAt = DateTimeOffset.Parse(readyAt);
+            db.SaveChanges();
+        });
+        using var client = AuthorizedClient(factory, 1);
+        using var response = await client.GetAsync(Kpi + "?tuNgay=2035-01-02&denNgay=2035-01-02");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var row = json.RootElement.GetProperty("data").GetProperty("items").EnumerateArray().Single(x => x.GetProperty("maNhanVien").GetInt32() == 1);
+        Assert.Equal(completed, row.GetProperty("soPetHoanTat").GetInt32());
+        Assert.Equal(completed * 35, row.GetProperty("phutDichVu").GetInt32());
+    }
     [Fact]
     public async Task E69_UsesCurrentAssigneeAndVietnameseDayForKpi()
     {
