@@ -2,6 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using PetSpa.Api.Extensions;
 using Microsoft.Net.Http.Headers;
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Api.Data;
@@ -26,6 +28,7 @@ public sealed class BookingCreateController(BookingCreateService bookings, PetSp
 
     [HttpPost("api/bookings")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitingExtensions.PublicBookingPolicy)]
     [RequestSizeLimit(MaximumRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaximumRequestBytes, ValueCountLimit = 32)]
     public async Task<ActionResult<ApiResponse<BookingResponse>>> Create(CancellationToken cancellationToken)
@@ -136,6 +139,7 @@ public sealed class BookingCreateController(BookingCreateService bookings, PetSp
         "FORBIDDEN" or "PROOF_SCOPE_INVALID" or "BOOKING_NOT_ALLOWED" => StatusCodes.Status403Forbidden,
         "NOT_FOUND" => StatusCodes.Status404NotFound,
         "CAPACITY_EXCEEDED" or "IDEMPOTENCY_CONFLICT" => StatusCodes.Status409Conflict,
+        "TOO_MANY_PENDING" => StatusCodes.Status429TooManyRequests,
         "FILE_TOO_LARGE" => StatusCodes.Status413PayloadTooLarge,
         "UNSUPPORTED_FILE" => StatusCodes.Status415UnsupportedMediaType,
         "TEMPORARY_FAILURE" or "STORAGE_UNAVAILABLE" => StatusCodes.Status503ServiceUnavailable,

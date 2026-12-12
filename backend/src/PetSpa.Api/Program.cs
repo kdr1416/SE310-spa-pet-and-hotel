@@ -87,6 +87,7 @@ builder.Services.AddRateLimiter(options =>
             "Vui lòng thử đăng nhập lại sau.", "RATE_LIMITED", traceId: context.TraceIdentifier), cancellationToken);
     };
 });
+PetSpa.Api.Extensions.RateLimitingExtensions.AddPublicBookingRateLimiting(builder.Services);
 
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IAvailabilityService, AvailabilityService>();

@@ -35,6 +35,7 @@ public sealed class BookingCreateService(
     ILogger<BookingCreateService> logger)
 {
     private const int MaximumPhotoBytes = 5 * 1024 * 1024;
+    private const int MaxPendingPerPhone = 3;
     private const string TrackingIndex = "ix_don_dat_lich_tracking_code";
     private const string RequestIndex = "ix_don_dat_lich_request_id";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -79,6 +80,9 @@ public sealed class BookingCreateService(
                     cancellationToken);
                 if (blockedByPhone)
                     return Failure("BOOKING_NOT_ALLOWED", "Vui lòng liên hệ quầy để đặt lịch.");
+
+                if (await CountPendingByPhoneAsync(request.LienHe.SoDienThoai, cancellationToken) >= MaxPendingPerPhone)
+                    return Failure("TOO_MANY_PENDING", "Số điện thoại này đã có tối đa 3 đơn đặt lịch đang chờ xác nhận.");
             }
 
             if (await proofs.ResolveAsync(request, lockChallenges: false, cancellationToken, isInternal) is null)
@@ -127,6 +131,15 @@ public sealed class BookingCreateService(
                 var proof = await proofs.ResolveAsync(request, lockChallenges: db.Database.IsRelational(), cancellationToken, isInternal);
                 if (proof is null)
                     return InvalidProof();
+
+                if (!isInternal)
+                {
+                    if (db.Database.IsRelational())
+                        await LockPhonePendingKeyAsync(request.LienHe.SoDienThoai, cancellationToken);
+
+                    if (await CountPendingByPhoneAsync(request.LienHe.SoDienThoai, cancellationToken) >= MaxPendingPerPhone)
+                        return Failure("TOO_MANY_PENDING", "Số điện thoại này đã có tối đa 3 đơn đặt lịch đang chờ xác nhận.");
+                }
 
                 if (proof.CustomerId is { } proofCustomerId)
                 {
@@ -397,6 +410,19 @@ public sealed class BookingCreateService(
             System.Text.Encoding.UTF8.GetBytes($"booking-create:{requestId:N}")));
         return db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({key})", cancellationToken);
     }
+
+    private Task LockPhonePendingKeyAsync(string phone, CancellationToken cancellationToken)
+    {
+        var key = BinaryPrimitives.ReadInt64BigEndian(SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"booking-phone-pending:{phone}")));
+        return db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({key})", cancellationToken);
+    }
+
+    private Task<int> CountPendingByPhoneAsync(string phone, CancellationToken cancellationToken) =>
+        db.DonDatLichSet.AsNoTracking().CountAsync(
+            booking => booking.TrangThai == BookingState.PENDING
+                && (booking.SoDienThoaiSnapshot == phone || booking.KhachHang.SoDienThoai == phone),
+            cancellationToken);
 
     private Task LockSlotsAndStaffAsync(int[] slotIds, CancellationToken cancellationToken) =>
         db.Database.ExecuteSqlInterpolatedAsync(
