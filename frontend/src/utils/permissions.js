@@ -60,6 +60,8 @@ export function canAccess(user, capability) {
     const required = liveUiPermissions.get(capability);
     if (capability === "REPORT_READ" || required?.includes("REPORT_READ"))
       return permissions.includes("REPORT_READ");
+    if (capability === "CUSTOMER_RISK_MANAGE")
+      return user.vaiTro === "ADMIN" && permissions.includes("CUSTOMER_RISK_MANAGE");
     if (!required) {
       return (
         (user.vaiTro === "ADMIN" && knownBackendPermissions.has(capability)) ||

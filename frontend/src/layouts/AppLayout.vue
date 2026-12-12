@@ -175,6 +175,9 @@ const menuGroups = computed(() => {
           ...(auth.can("REPORT_VIEW")
             ? [{ to: "/admin/staff-kpi", label: "KPI nhân viên", icon: BarChart3 }]
             : []),
+          ...(auth.can("CUSTOMER_RISK_MANAGE")
+            ? [{ to: "/admin/customer-risk", label: "Khách cần lưu ý", icon: Users }]
+            : []),
         ],
       },
       {
