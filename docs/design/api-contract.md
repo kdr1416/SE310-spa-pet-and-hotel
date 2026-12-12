@@ -26,7 +26,7 @@ Success: {success:true,data:<response DTO>,message:string}. Error: {success:fals
 
 Mỗi operation áp các lỗi chung thích hợp: 400 cho query/body/path sai; 401/403 nội bộ; 404 khi target không tồn tại; 409 cho command không đạt guard; 413/415 multipart; 429 Public/login/OTP/tracking; 503 hạ tầng chưa commit. Các lỗi nghiệp vụ cụ thể ở mục 5. Không để SQL/stack trace ra response.
 
-**Báo cáo E69–E72 (planned, D25/R7.0):** dùng `REPORT_READ`; `tuNgay`, `denNgay` bắt buộc, đúng `yyyy-MM-dd`, tính cả hai đầu. Kiểm tra theo thứ tự, dừng ở lỗi đầu tiên: (1) JWT thiếu/không hợp lệ ⇒ 401 `UNAUTHENTICATED`; (2) thiếu quyền ⇒ 403 `FORBIDDEN`, kể cả query sai; (3) thiếu/sai format hoặc `nhom` không thuộc `ngay/tuan/thang` ⇒ 400 `VALIDATION_FAILED`; (4) `tuNgay > denNgay` hoặc `tuNgay < 2000-01-01` ⇒ 400 `INVALID_DATE_RANGE`; (5) khoảng quá dài ⇒ 400 `INVALID_DATE_RANGE`. Giữ error envelope trên, `errors[].field` thuộc `tuNgay/denNgay/nhom`.
+**Báo cáo E69–E72 (E69 có code; E70–E72 planned, D25/R7.0):** dùng `REPORT_READ`; `tuNgay`, `denNgay` bắt buộc, đúng `yyyy-MM-dd`, tính cả hai đầu. Kiểm tra theo thứ tự, dừng ở lỗi đầu tiên: (1) JWT thiếu/không hợp lệ ⇒ 401 `UNAUTHENTICATED`; (2) thiếu quyền ⇒ 403 `FORBIDDEN`, kể cả query sai; (3) thiếu/sai format hoặc `nhom` không thuộc `ngay/tuan/thang` ⇒ 400 `VALIDATION_FAILED`; (4) `tuNgay > denNgay` hoặc `tuNgay < 2000-01-01` ⇒ 400 `INVALID_DATE_RANGE`; (5) khoảng quá dài ⇒ 400 `INVALID_DATE_RANGE`. Giữ error envelope trên, `errors[].field` thuộc `tuNgay/denNgay/nhom`.
 
 `nhom` mặc định `ngay`: tối đa **92 ngày**, là ngoại lệ có chủ đích so với tiền lệ 90 ngày E27/E10a để hỗ trợ quý dài 92 ngày. `tuan/thang`: tối đa 366 ngày. E72 bỏ qua hoàn toàn `nhom`, kể cả giá trị lạ, áp giới hạn 92 ngày cho khoảng tổng. Cho phép ngày tương lai. `soNgay = denNgay - tuNgay + 1` theo ngày lịch Việt Nam. Chi tiết: spec Sprint 3 M7.
 
@@ -112,9 +112,9 @@ E03 đổi GET draft thành POST cùng /api/availability để truyền nhu cầ
 | E63 | PUT | /api/admin/fur-conditions | SYSTEM_CONFIG | UC64 | FurConditionsWrite | FurConditionItem[] | 200 |
 | E64 | GET | /api/booking-options | Public | UC14/23B | BookingOptionsQuery | BookingOptions | 200 |
 
-### Sprint 3 — khung operation planned (S3-00)
+### Sprint 3 — operation registry (S3-00 và bàn giao task)
 
-Registry dự kiến, chưa xác nhận endpoint đã triển khai. Tên DTO là tên dành chỗ cho task sở hữu hoàn thiện. **Riêng E65/E66: method/path/quyền/DTO là đề xuất chưa chốt, Wave 3 (S3-O1); không dùng làm yêu cầu đã duyệt.** E67–E69 Wave 1, E70–E71 Wave 2, E72 Wave 3.
+Các dòng planned chưa xác nhận implementation. E69 đã có code A2; trạng thái code không thay nghiệm thu/gate test. DTO planned do task sở hữu hoàn thiện theo shape đã chốt bên dưới. **Riêng E65/E66: method/path/quyền/DTO là đề xuất chưa chốt, Wave 3 (S3-O1); không dùng làm yêu cầu đã duyệt.** E67–E69 Wave 1, E70–E71 Wave 2, E72 Wave 3.
 
 | ID | Method | Path | Permission/actor | Request | Response data | HTTP dự kiến | Trạng thái |
 |---|---|---|---|---|---|---|---|
@@ -247,8 +247,22 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | OtpProof | proof:secret; mucDich:BOOKING/EXISTING_PETS; hetHanAt:instant |
 | Review | maDanhGia:id; maDon:id; soSao:int; binhLuan:text hoặc null; anhUrl:url[]; maChiTietDon:id hoặc null; maDichVuTrongDon:id hoặc null; taoAt:instant |
 | Overview | ngay:date; soDonCho:int; soPetTrongTiem:int; soPetSanSang:int; doanhThu:money hoặc null |
+### 3.3 Risk contract đã chốt — R1 còn planned
+
+| DTO | Trường và kiểu |
+|---|---|
+| CustomerRiskQuery | loai?:FLAGGED/SUGGESTED (default FLAGGED); page?:int>=1 (default 1); size?:int[1..100] (default 20). Sai field ⇒400 VALIDATION_FAILED, errors.field đúng tên query. |
+| PageCustomerRiskItem | items:CustomerRiskItem[]; trang:int; kichThuocTrang:int; tongSo:int. Filter/phân quyền trước count/page, sort maKhachHang tăng. |
+| CustomerRiskItem | maKhachHang:id; hoTen:text; soDienThoai:text đã mask server; muc:NONE/WARNING/BLOCKED; lyDo:text hoặc null; canhBaoAt:instant hoặc null; soNoShow90:int>=0; soHuyMuon90:int>=0. |
+| CustomerRiskFlagUpdate | requestId:uuid; muc:NONE/WARNING/BLOCKED; lyDo:text(1..500), bắt buộc cả khi gỡ NONE; E68 trả CustomerRiskItem. |
+
+`lyDo`/`canhBaoAt` là metadata lần SET/CLEAR gần nhất, null nếu chưa từng đặt/gỡ; NONE vẫn giữ lý do/thời điểm lần gỡ trong CustomerRiskItem. Replay giữ nguyên metadata/audit. FLAGGED là muc khác NONE; SUGGESTED theo R2.3 (threshold mặc định 2 nếu thiếu config).
+
 ## 4. Multipart, ownership và projection
 
+**Risk projection đã chốt (R1 planned):** E05/E10b `data.canhBao`, E06 `data[i].canhBao`, E10a/E38 `data.items[i].canhBao` là `{ muc, lyDo }` hoặc null. Với NONE, property nội bộ vẫn hiện diện và bằng null, dù item quản trị còn metadata lần gỡ. E04/E08/E09 Public không có property `canhBao` ở bất kỳ tầng nào, kể cả null, và không có lý do risk riêng tư. Kiểm JSON serialize thực tế: E04 WARNING 201, E04 BLOCKED 403 BOOKING_NOT_ALLOWED message chung “Vui lòng liên hệ quầy để đặt lịch”, E08 pair hợp lệ 200, E09 đủ điều kiện hủy 200. Assert HTTP/envelope/nghiệp vụ trước privacy; không dùng omit-null toàn cục thay projection.
+
+**SĐT risk (E67/E68):** server giữ 3 chữ số đầu + `****` + 3 chữ số cuối khi đủ 9 chữ số sau chuẩn hóa; `0901234567` ⇒ `090****567`; thiếu/không đủ ⇒ `****`. Chỉ áp field SĐT trong risk item; không tự mở rộng PhoneMask của báo cáo sang Care/lookup. Lý do risk chỉ nội bộ có quyền.
 **PhoneMask — báo cáo (planned, R7.0):** server bỏ mọi ký tự không phải chữ số; nếu có 11 chữ số bắt đầu bằng `84`, đổi thành `0` + 9 số cuối. Đủ 9 chữ số trở lên ⇒ 3 số đầu + `****` + 3 số cuối; ít hơn 9 ⇒ `****`; null ⇒ null. `0901234567` và `+84901234567` đều thành `090****567`. E72 không trả email; quy ước này chỉ áp cho báo cáo, màn Care giữ R5.2. Helper và unit test thuộc task báo cáo.
 
 **Amendment D21 đang planned:** contract đích của `Booking.emailDelivery` là `QUEUED|SENT|FAILED` (null vẫn theo projection khi không có email). S3-N2 cập nhật các dòng DTO/projection và thay M2-14 cùng lúc chuyển event sang outbox; S3-00 chưa đổi hành vi gửi email. Nguồn: [spec Sprint 3 M1](../superpowers/specs/2026-12-03-sprint3-enterprise-readiness-design.md).
@@ -268,7 +282,7 @@ Booking và Tracking dùng projection Public-safe: không password/JWT, object p
 | E03–05 | Ngày nghỉ nhận/trả, nhân sự APPROVED đủ quyền care, hai trần pet/phút, phòng từng đêm; không đủ 409 CAPACITY_EXCEEDED. Proof thiếu khi yêu cầu 403; giá/state/tracking client gửi 400. Booking và mọi con commit nguyên tử; retry requestId đã commit đọc kết quả trước kiểm tra proof đã dùng/hết hạn; SMTP lỗi success kèm emailDelivery FAILED. |
 | E08/09/35 | Xác minh lại pair từng request, không dùng bookingId bỏ xác minh; sai 404 TRACKING_NOT_FOUND, bị khóa 429. E09 chỉ >=2h trước ca, trước mọi check-in. E35 COMPLETED trong 30 ngày, một lần, source đúng đơn; trùng 409 REVIEW_EXISTS. |
 | E11/12/13 | Cọc đủ nếu yêu cầu mới duyệt; từ chối chỉ PENDING; no-show sau cuối ca+30 phút, chưa nhận, không liên hệ. Hủy muộn <2h Admin-only dù có BOOKING_APPROVE. Dời chỉ PENDING/CONFIRMED trước mọi check-in; hợp nhất khóa tài nguyên, lỗi giữ lịch cũ. |
-| E15/16 | Pet NOT_ARRIVED trong đơn CONFIRMED hoặc IN_PROGRESS do pet khác; chưa invoice hiệu lực. Assignment có ca APPROVED hiện tại; 409 ASSIGNMENT_UNAVAILABLE. Cân/size theo bảng cam kết, THU_GON cần nội dung; không đồng thuận chưa check-in. Giấy hợp lệ khi policy snapshot yêu cầu, actor server. |
+| E15/16 | Pet NOT_ARRIVED trong đơn CONFIRMED hoặc IN_PROGRESS do pet khác; chưa invoice hiệu lực. Assignment có ca APPROVED hiện tại; 409 ASSIGNMENT_UNAVAILABLE. Size thực tế theo biên hiện hành, giá theo bảng snapshot đã cam kết; SIZE_THUC_TE cần xác nhận, THU_GON cần nội dung; không đồng thuận chưa check-in. Giấy hợp lệ khi policy snapshot yêu cầu, actor server. |
 | E17/18/61 | Assignment hiện tại + ca phù hợp; Admin override actor. PAUSED chỉ RESUME; READY cần phần việc xong và ảnh/ngoại lệ. Thành phần hoàn tất tạo dấu thời điểm, không giả hoàn tất cả combo. 403 khi actor sai, 409 khi state sai. |
 | E19/48/49 | Bình thường invoice PAID rồi mới DONE; E48 Admin thực hiện duyệt+bàn giao READY trong cùng transaction và còn pet thật sau thao tác. Chặn hai request nhận hết. E49 chỉ pet CANCELLED, ghi traLaiAt sau kiểm tra quyết toán/ngoại lệ hợp lệ; không đổi DONE. |
 | E20/21/22 | Chưa invoice hiệu lực, pet chưa DONE; Spa thêm ở WAITING/IN_PROGRESS/PAUSED, dùng size chốt; giữ cả phút và suất ca thực hiện. CANCEL cần PET_CANCEL_LINE/Admin theo nhánh và phần việc chưa hoàn tất; không hủy phần đã làm để nhả lại phút. COMPLETE cần care. Phí gỡ rối phải có tình trạng lông đánh dấu cho phép phụ phí gỡ rối (mặc định ROI_NANG) hoặc ảnh chứng minh. |
@@ -287,6 +301,11 @@ Booking và Tracking dùng projection Public-safe: không password/JWT, object p
 | E52/53/60 | Admin-only; ngoại lệ ảnh gắn pet/lý do trong audit. Đổi quyền/role giữ >=1 Admin hoạt động, không tự mở CRUD tài khoản/reset password. Thay quyền có hiệu lực request tiếp theo. |
 | E58/59 | Đổi vaccine đơn cũ có lý do và xác nhận thông báo; không sửa snapshot lịch sử invoice/giá. Miễn phí đón trễ sau PAID ghi audit, không tạo invoice phụ hoặc thu thêm. |
 
+**Catalog/E32 — correction đã duyệt 12/12/2026:** Combo active có ít nhất một thành phần, tất cả tồn tại/active và giá đủ 4 size. E31a/E31b tạo/đổi/bật active vi phạm ⇒400 VALIDATION_FAILED (`maDichVu`), kể cả PATCH chỉ bật lại. Draft inactive được chứa service inactive. E30b tắt service thuộc combo active ⇒409 INVALID_TRANSITION; Admin sửa/tắt combo trước, không cascade/drop thành phần/đổi giá. Ghi cấu hình liên quan serialize trước đọc target: hai E31b hợp lệ với requestId độc lập đều 200, tập cuối đúng một tập yêu cầu, mỗi request một audit và replay snapshot riêng. Cuộc đua tắt service với tạo/bật/thay thành phần giữ invariant theo thứ tự commit. Audit read-only phát hiện combo sai cũ; xử lý qua E31b hoặc giữ luồng bán liên quan chưa mở, không sửa booking/snapshot cũ.
+
+E32 áp biên mới cho pet chưa check-in kể cả booking cũ; không tự sửa size cam kết, bảng giá snapshot, pet đã check-in hoặc invoice cũ/PAID. Chênh giá/dịch vụ lúc check-in cần quyết định/xác nhận hiện hành; SIZE_THUC_TE lấy giá size trong snapshot, THU_GON giữ giá cam kết. Không thêm lịch sử biên cân; fallback legacy thiếu/hỏng snapshot chưa được đổi chính sách. Chi tiết: [amendment đã duyệt](../superpowers/specs/2026-12-12-sprint3-integration-corrections-design.md).
+
+E14 `phutTrongCa`, E69 `phutDichVu` loại HUY; mẫu số `tyLeDungHan` dùng phút sau lọc, null khi không còn pet có phút Spa hợp lệ. Không đổi chỉ số pet/ca/công thức điểm.
 **Clarification Scheduling Task 11 (GitHub #48) — được người dùng duyệt 2026-11-24:** Phân biệt thời hạn nhân viên đăng ký (E28) với thao tác Admin chốt/điều chuyển lịch (E29/E55); không yêu cầu một đợt đang mở để tạo E54. Không đổi route, DTO, schema hoặc thêm bước publish. Thiết kế chi tiết: [Issue #24](../superpowers/specs/2026-11-23-issue-24-shift-scheduling-design.md).
 
 ## 6. Ví dụ và quy tắc ánh xạ
@@ -301,13 +320,13 @@ QR chỉ invoice UNPAID hiệu lực và conPhaiTra>0; nội dung mã đơn/mã 
 
 ## 7. Cửa khóa
 
-**Theo dõi amendment Sprint 3:** E65–E72 trên là planned. S3-N2 sở hữu thay M2-14 (SMTP đồng bộ → outbox) và các dòng `emailDelivery` thành `QUEUED|SENT|FAILED` theo D21. Tổng operation do TV1 cập nhật bằng commit riêng trên nhánh tích hợp sau mỗi đợt merge theo Quy ước của Plan: 71 → 74 trong Wave 1, +2 khi có E70/E71, +1 khi có E72, +2 khi có E65/E66. S3-00 không cộng route planned vào số operation đã bàn giao.
+**Theo dõi amendment Sprint 3:** E69 có implementation A2; E65/E66/E67/E68/E70/E71/E72 còn planned. S3-N2 sở hữu thay M2-14 (SMTP đồng bộ → outbox) và các dòng `emailDelivery` thành `QUEUED|SENT|FAILED` theo D21. Tổng operation do TV1 cập nhật bằng commit riêng trên nhánh tích hợp sau mỗi đợt merge theo Quy ước của Plan: 71 → 74 trong Wave 1, +2 khi có E70/E71, +1 khi có E72, +2 khi có E65/E66. S3-00 không cộng route planned vào số operation đã bàn giao.
 
 **Amendment được người dùng duyệt 2026-11-23 — Phase 2 Spa UI:** E64 Public đọc ca/slot, không ghi DB; active ca left join slot đúng ngày, nghỉ/đóng/missing slot không nhận khách. Không trả counters/employee/private data; E03/E04 vẫn quyết định sức chứa. Ngày ngoài khoảng hoặc sai format: 400 VALIDATION_FAILED; hạ tầng: 503 TEMPORARY_FAILURE. Sort gioBatDau rồi maCa.
 
-E62 đưa lên Sprint 2, chỉ trả FUR_CONDITIONS active theo schema FurConditionItem; không seed khi GET; thiếu/hỏng config: 503 TEMPORARY_FAILURE. E38 đưa lên Sprint 2, CARE_UPDATE; STAFF chỉ current assignment, ADMIN theo scope. Chỉ booking IN_PROGRESS và pet WAITING/IN_PROGRESS/PAUSED/READY. E38 dùng BookingQuery nhưng trangThai là PetState trong bốn mã này; date filters là ngày nhận booking, absent không lọc ngày; from<=to và khoảng tối đa 90 ngày. Count sau authorization, page default20/max100; sort batDauDuKien rồi maChiTietDon. Media private ký sau filter/page. Không nhận maNhanVien để STAFF tự mở scope; permission/state errors theo mục1.
+E62 đưa lên Sprint 2, chỉ trả FUR_CONDITIONS active theo schema FurConditionItem; không seed khi GET; thiếu/hỏng config: 503 TEMPORARY_FAILURE. E38 đưa lên Sprint 2, CARE_UPDATE; STAFF chỉ current assignment, ADMIN theo scope. Chỉ booking IN_PROGRESS và pet WAITING/IN_PROGRESS/PAUSED/READY. E38 dùng BookingQuery nhưng trangThai là PetState trong bốn mã này; date filters là ngày nhận booking, absent không lọc ngày; from<=to và khoảng tối đa 90 ngày. Count sau authorization, page default 20/max100; sort batDauDuKien rồi maChiTietDon. Media private ký sau filter/page. Không nhận maNhanVien để STAFF tự mở scope; permission/state errors theo mục1.
 
-Registry hiện hành có **71 operation riêng biệt** sau E64: Sprint1=15, Sprint2=32, Sprint3=24. Con số68 bên dưới là baseline lịch sử M2-15; E62/E63 đã có trong registry nhưng bị bỏ sót ở tổng cũ (registry trước E64 có70). Amendment này chuẩn hóa số đếm và không đổi schema33bảng. Spec: `docs/superpowers/specs/2026-11-23-issue-26-phase2-spa-ui-design.md` đã duyệt.
+Registry baseline có **71 operation riêng biệt** sau E64: Sprint1=15, Sprint2=32, Sprint3=24. Con số68 bên dưới là baseline lịch sử M2-15; E62/E63 đã có trong registry nhưng bị bỏ sót ở tổng cũ (registry trước E64 có70). Amendment này chuẩn hóa số đếm và không đổi schema33bảng. Spec: `docs/superpowers/specs/2026-11-23-issue-26-phase2-spa-ui-design.md` đã duyệt.
 
 68 operations thuộc baseline được nhóm trưởng duyệt, không chứng minh endpoints đã tồn tại. Route bổ sung E39–61, E03 POST và ngữ nghĩa E32 đã được chấp nhận trong M2-15. Các tên DTO mới là quyết định thiết kế đã duyệt, không phải tên được suy diễn là có sẵn trong SRS.
 
