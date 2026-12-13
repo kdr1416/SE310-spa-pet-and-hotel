@@ -39,8 +39,11 @@ export const bookingService = service(
     "customerRequest",
     "reviewRequest",
     "resendTracking",
+    "createTrackingReview",
+    "listAdminReviews",
+    "approvePhotoException",
   ],
-  ["lookupBooking", "cancelTrackingBooking", "customerRequest", "resendTracking"],
+  ["lookupBooking", "cancelTrackingBooking", "customerRequest", "resendTracking", "createTrackingReview"],
 );
 export const createCustomerBooking = (payload) =>
   callOperation("createBooking", payload, true);
