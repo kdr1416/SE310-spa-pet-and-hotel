@@ -565,6 +565,59 @@ function transferShiftRegistration(payload) {
   });
 }
 
+// =========================================================================
+// Cụm 6: Đánh giá khách hàng (E35, E36) & Ngoại lệ ảnh thành phẩm (E52)
+// =========================================================================
+function createTrackingReview(payload) {
+  const soDienThoai = normalizePhone(payload.soDienThoai ?? payload.phone);
+  const trackingCode = typeof payload.trackingCode === "string"
+    ? payload.trackingCode.trim().toUpperCase()
+    : "";
+  if (!trackingCode) {
+    throw validationError("trackingCode", "Cần mã tra cứu hợp lệ.");
+  }
+  const soSao = Number(payload.soSao ?? payload.rating);
+  if (!Number.isInteger(soSao) || soSao < 1 || soSao > 5) {
+    throw validationError("soSao", "Số sao đánh giá phải từ 1 đến 5.");
+  }
+  const binhLuan = payload.binhLuan ?? payload.note;
+  return httpClient.post("/tracking/reviews", {
+    requestId: ensureRequestId(payload),
+    soDienThoai,
+    trackingCode,
+    soSao,
+    binhLuan: hasText(binhLuan) ? binhLuan.trim() : undefined,
+    maChiTietDon: Number.isInteger(payload.maChiTietDon) && payload.maChiTietDon > 0 ? payload.maChiTietDon : undefined,
+    maDichVuTrongDon: Number.isInteger(payload.maDichVuTrongDon) && payload.maDichVuTrongDon > 0 ? payload.maDichVuTrongDon : undefined,
+  });
+}
+
+function listAdminReviews(payload = {}) {
+  const { trang = 1, kichThuocTrang = 20, soSao } = payload;
+  return httpClient.get("/admin/reviews", {
+    params: {
+      trang,
+      kichThuocTrang,
+      soSao: Number.isInteger(soSao) && soSao >= 1 && soSao <= 5 ? soSao : undefined,
+    },
+  });
+}
+
+function approvePhotoException(payload) {
+  const petDetailId = requirePositiveInt(
+    payload.maChiTietDon ?? payload.id,
+    "maChiTietDon",
+    "Cần mã chi tiết thú cưng hợp lệ.",
+  );
+  if (!hasText(payload.lyDo)) {
+    throw validationError("lyDo", "Cần lý do duyệt ngoại lệ ảnh thành phẩm.");
+  }
+  return httpClient.post(`/admin/booking-pets/${petDetailId}/photo-exception`, {
+    requestId: ensureRequestId(payload),
+    lyDo: payload.lyDo.trim(),
+  });
+}
+
 const operations = new Map([
   ["createInternalBooking", { mutation: true, call: createInternalBooking }],
   ["getBookingDetail", { mutation: false, call: getBookingDetail }],
@@ -597,6 +650,9 @@ const operations = new Map([
   ["decideShiftRegistration", { mutation: true, call: decideShiftRegistration }],
   ["getWorkSchedule", { mutation: false, call: getWorkSchedule }],
   ["transferShiftRegistration", { mutation: true, call: transferShiftRegistration }],
+  ["createTrackingReview", { mutation: true, call: createTrackingReview }],
+  ["listAdminReviews", { mutation: false, call: listAdminReviews }],
+  ["approvePhotoException", { mutation: true, call: approvePhotoException }],
 ]);
 
 export function supportsSprint2Action(action) {

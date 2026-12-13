@@ -146,24 +146,25 @@
         </section>
         <section
           v-if="canAddon || booking.trangThai === 'COMPLETED'"
+          data-testid="tracking-feedback-section"
           class="panel space-y-4"
         >
           <h2>
             {{
               booking.trangThai === "COMPLETED"
-                ? "Phản hồi sau dịch vụ"
+                ? "Phản hồi & đánh giá sau dịch vụ"
                 : "Yêu cầu dịch vụ thêm"
             }}
           </h2>
           <form class="grid gap-4" @submit.prevent="sendRequest">
             <label class="label"
-              >Loại yêu cầu<select v-model="request.type" class="field">
+              >Loại yêu cầu<select v-model="request.type" data-testid="request-type" class="field">
                 <option v-if="canAddon" value="ADDON">Thêm dịch vụ</option>
                 <template v-if="booking.trangThai === 'COMPLETED'"
                   ><option
                     value="REVIEW"
                     :disabled="
-                      booking.requests?.some((r) => r.type === 'REVIEW')
+                      submittedReview || booking.requests?.some((r) => r.type === 'REVIEW')
                     "
                   >
                     Đánh giá (mỗi đơn một lần)
@@ -200,19 +201,20 @@
                 </select></label
               ></template
             ><label v-if="request.type === 'REVIEW'" class="label"
-              >Số sao<select v-model.number="request.rating" class="field">
+              >Số sao<select v-model.number="request.rating" data-testid="review-rating" class="field">
                 <option v-for="n in 5" :key="n" :value="n">{{ n }} sao</option>
               </select></label
             ><label class="label"
               >Nội dung<textarea
                 v-model="request.note"
+                data-testid="request-note"
                 class="field"
                 rows="3"
-                required
+                :required="request.type !== 'REVIEW'"
                 maxlength="2000"
               /></label
-            ><button class="btn-primary justify-self-start" :disabled="busy">
-              Gửi yêu cầu
+            ><button class="btn-primary justify-self-start" data-testid="submit-request-btn" :disabled="busy || (request.type === 'REVIEW' && submittedReview)">
+              {{ request.type === 'REVIEW' ? 'Gửi đánh giá' : 'Gửi yêu cầu' }}
             </button>
           </form>
         </section>
@@ -302,6 +304,7 @@ const route = useRoute(),
   code = ref(String(route.query.code || "")),
   phone = ref(""),
   verified = ref(null),
+  submittedReview = ref(false),
   catalog = ref({ services: [] }),
   { busy, error, message, perform } = useAction();
 const resendPhone = ref(''), resendEmail = ref(''), resendDate = ref(''), resendMessage = ref(''), resending = ref(false), cooldown = ref(0);
@@ -387,11 +390,12 @@ const request = reactive({
   };
 async function search() {
   verified.value = null;
+  submittedReview.value = false;
   const result = await store.fetchByTracking(code.value, phone.value);
   if (result.success) {
     verified.value = { trackingCode: code.value, phone: phone.value };
     request.type =
-      result.data.trangThai === "COMPLETED" ? "COMPLAINT" : "ADDON";
+      result.data.trangThai === "COMPLETED" ? "REVIEW" : "ADDON";
     request.detailId = result.data.chiTietDonList[0]?.id || "";
     await perform(async () => {
       catalog.value = (await catalogService.catalog()).data;
@@ -408,10 +412,21 @@ async function refresh({ silent = false } = {}) {
 }
 async function sendRequest() {
   await perform(async () => {
+    if (request.type === "REVIEW") {
+      await bookingService.createTrackingReview({
+        soDienThoai: verified.value.phone,
+        trackingCode: verified.value.trackingCode,
+        soSao: request.rating,
+        binhLuan: request.note,
+      });
+      submittedReview.value = true;
+      request.note = "";
+      return;
+    }
     await bookingService.customerRequest({ ...verified.value, ...request });
     request.note = "";
     await refresh();
-  }, "Đã gửi yêu cầu.");
+  }, request.type === "REVIEW" ? "Cảm ơn bạn đã gửi đánh giá!" : "Đã gửi yêu cầu.");
 }
 const timer = setInterval(() => {
   if (!document.hidden && verified.value && !busy.value) refresh({ silent: true });
