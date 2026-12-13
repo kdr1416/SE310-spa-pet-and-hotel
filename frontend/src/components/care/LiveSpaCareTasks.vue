@@ -203,9 +203,21 @@
             Ghi chú / lý do tạm dừng
             <textarea v-model="note" class="field" maxlength="2000" :required="action === 'PAUSE'" />
           </label>
-          <label v-if="action === 'READY'" class="label sm:col-span-2">
-            Ảnh thành phẩm *
+          <label v-if="action === 'READY'" class="label">
+            Ảnh thành phẩm (bắt buộc nếu chưa có ngoại lệ ảnh)
             <input type="file" accept="image/jpeg,image/png,image/webp" @change="setPhoto($event, false)" />
+          </label>
+          <label v-if="action === 'READY'" class="label">
+            Mã ngoại lệ ảnh Admin duyệt (nếu không có ảnh)
+            <input
+              v-model.number="photoExceptionId"
+              data-testid="photo-exception-id"
+              type="number"
+              min="1"
+              step="1"
+              class="field"
+              placeholder="VD: 123"
+            />
           </label>
         </fieldset>
         <p
@@ -280,7 +292,6 @@ import ErrorState from "@/components/shared/ErrorState.vue";
 import LoadingState from "@/components/shared/LoadingState.vue";
 import StatusBadge from "@/components/shared/StatusBadge.vue";
 import StoredPhoto from "@/components/shared/StoredPhoto.vue";
-
 const store = useWorkspaceStore();
 const auth = useAuthStore();
 
@@ -295,6 +306,7 @@ const copied = ref(false);
 const action = ref("");
 const note = ref("");
 const photo = ref(null);
+const photoExceptionId = ref(null);
 const logNote = ref("");
 const logPhoto = ref(null);
 
@@ -343,7 +355,6 @@ const canMarkReady = computed(() => {
   }
   return true;
 });
-
 function actionLabel(code) {
   return (
     {
@@ -379,11 +390,11 @@ function select(pet) {
   action.value = ({ WAITING: "START", PAUSED: "RESUME", IN_PROGRESS: "PAUSE" })[pet.trangThai] ?? "";
   note.value = "";
   photo.value = null;
+  photoExceptionId.value = null;
   logNote.value = "";
   logPhoto.value = null;
   error.value = "";
 }
-
 async function load(query = {}) {
   loading.value = true;
   try {
@@ -449,8 +460,10 @@ async function perform() {
     if (!actionUncertain.value && action.value === "READY" && !canMarkReady.value) {
       throw new Error("Hoàn tất tất cả thành phần Combo và dịch vụ phát sinh trước khi chuyển sẵn sàng bàn giao.");
     }
-    if (!actionUncertain.value && action.value === "READY" && (!(photo.value instanceof File) || photo.value.size === 0)) {
-      throw new Error("Chọn ảnh thành phẩm hợp lệ.");
+    const hasPhoto = photo.value instanceof File && photo.value.size > 0;
+    const hasException = Number.isInteger(photoExceptionId.value) && photoExceptionId.value > 0;
+    if (!actionUncertain.value && action.value === "READY" && !hasPhoto && !hasException) {
+      throw new Error("Chọn ảnh thành phẩm hợp lệ hoặc nhập mã ngoại lệ ảnh đã duyệt.");
     }
     await actionCommand.run(
       {
@@ -458,6 +471,7 @@ async function perform() {
         hanhDong: action.value,
         ghiChu: note.value || undefined,
         anhThanhPham: photo.value ?? undefined,
+        maNgoaiLeAnh: !hasPhoto && hasException ? photoExceptionId.value : undefined,
       },
       bookingService.performCareAction,
     );
