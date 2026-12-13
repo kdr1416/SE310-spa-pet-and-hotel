@@ -37,6 +37,13 @@ public interface ICareService
         ServiceActionRequest request,
         string traceId,
         CancellationToken cancellationToken = default);
+
+    Task<PhotoExceptionApproveResult> ApprovePhotoExceptionAsync(
+        int chiTietDonId,
+        int actorId,
+        ReasonCommand request,
+        string traceId,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed record CarePhotoInput(
@@ -68,6 +75,16 @@ public sealed record CareLogCreateResult(
 public sealed record OrderServiceActionResult(
     int StatusCode,
     OrderService? Data = null,
+    string Message = "",
+    string? ErrorCode = null,
+    List<ApiErrorItem>? Errors = null)
+{
+    public bool IsSuccess => StatusCode >= 200 && StatusCode < 300;
+}
+
+public sealed record PhotoExceptionApproveResult(
+    int StatusCode,
+    PhotoExceptionResultDto? Data = null,
     string Message = "",
     string? ErrorCode = null,
     List<ApiErrorItem>? Errors = null)
