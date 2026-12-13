@@ -61,7 +61,8 @@
             </select>
           </label>
           <label class="label">Ghi chú / lý do tạm dừng<textarea v-model="note" class="field" maxlength="2000" :required="action === 'PAUSE'" /></label>
-          <label v-if="action === 'READY'" class="label">Ảnh thành phẩm *<input type="file" accept="image/jpeg,image/png,image/webp" @change="setPhoto($event, false)" /></label>
+          <label v-if="action === 'READY'" class="label">Ảnh thành phẩm (bắt buộc nếu chưa có ngoại lệ ảnh)<input type="file" accept="image/jpeg,image/png,image/webp" @change="setPhoto($event, false)" /></label>
+          <label v-if="action === 'READY'" class="label">Mã ngoại lệ ảnh Admin duyệt (nếu không có ảnh)<input v-model.number="photoExceptionId" data-testid="photo-exception-id" type="number" min="1" step="1" class="field" placeholder="VD: 123" /></label>
         </fieldset>
         <p v-if="!canMarkReady && selected.trangThai === 'IN_PROGRESS'" class="muted text-sm" data-testid="ready-blocked-hint">
           Hoàn tất tất cả thành phần Combo và dịch vụ phát sinh trước khi chuyển READY.
@@ -89,7 +90,7 @@ import { validateImage } from "@/utils/bookingRules";
 import StoredPhoto from "@/components/shared/StoredPhoto.vue";
 const store = useWorkspaceStore(), auth = useAuthStore();
 const selected = ref(null), loading = ref(false), error = ref(""), errors = ref([]), errorSummary = ref(null), message = ref("");
-const action = ref(""), note = ref(""), photo = ref(null), logNote = ref(""), logPhoto = ref(null);
+const action = ref(""), note = ref(""), photo = ref(null), photoExceptionId = ref(null), logNote = ref(""), logPhoto = ref(null);
 const actionCommand = useSpaCommand(), logCommand = useSpaCommand(), itemCommand = useSpaCommand();
 const { busy: actionBusy, uncertain: actionUncertain } = actionCommand;
 const { busy: logBusy, uncertain: logUncertain } = logCommand;
@@ -109,7 +110,7 @@ const canMarkReady = computed(() => {
   return true;
 });
 async function showError(e) { error.value = e.message || "Không thể xử lý yêu cầu."; errors.value = e.errors ?? []; await nextTick(); errorSummary.value?.focus(); }
-function select(pet) { selected.value = { ...pet }; action.value = ({ WAITING: "START", PAUSED: "RESUME", IN_PROGRESS: "PAUSE" })[pet.trangThai] ?? ""; note.value = ""; photo.value = null; logNote.value = ""; logPhoto.value = null; error.value = ""; }
+function select(pet) { selected.value = { ...pet }; action.value = ({ WAITING: "START", PAUSED: "RESUME", IN_PROGRESS: "PAUSE" })[pet.trangThai] ?? ""; note.value = ""; photo.value = null; photoExceptionId.value = null; logNote.value = ""; logPhoto.value = null; error.value = ""; }
 async function load(query = {}) {
   loading.value = true;
   try {
@@ -147,8 +148,20 @@ async function perform() {
   try {
     if (!actionUncertain.value && action.value === "PAUSE" && !note.value.trim()) throw new Error("Nhập lý do tạm dừng.");
     if (!actionUncertain.value && action.value === "READY" && !canMarkReady.value) throw new Error("Hoàn tất tất cả thành phần Combo và dịch vụ phát sinh trước khi chuyển READY.");
-    if (!actionUncertain.value && action.value === "READY" && (!(photo.value instanceof File) || photo.value.size === 0)) throw new Error("Chọn ảnh thành phẩm hợp lệ.");
-    await actionCommand.run({ maChiTietDon: selected.value.maChiTietDon, hanhDong: action.value, ghiChu: note.value || undefined, anhThanhPham: photo.value ?? undefined }, bookingService.performCareAction);
+    const hasPhoto = photo.value instanceof File && photo.value.size > 0;
+    const hasException = Number.isInteger(photoExceptionId.value) && photoExceptionId.value > 0;
+    if (!actionUncertain.value && action.value === "READY" && !hasPhoto && !hasException)
+      throw new Error("Chọn ảnh thành phẩm hợp lệ hoặc nhập mã ngoại lệ ảnh đã duyệt.");
+    await actionCommand.run(
+      {
+        maChiTietDon: selected.value.maChiTietDon,
+        hanhDong: action.value,
+        ghiChu: note.value || undefined,
+        anhThanhPham: photo.value ?? undefined,
+        maNgoaiLeAnh: !hasPhoto && hasException ? photoExceptionId.value : undefined,
+      },
+      bookingService.performCareAction,
+    );
     message.value = "Đã cập nhật trạng thái."; error.value = ""; await load();
   } catch (e) { await handleFailure(e); }
 }
