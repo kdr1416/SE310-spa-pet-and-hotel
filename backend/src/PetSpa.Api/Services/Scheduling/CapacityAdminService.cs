@@ -171,7 +171,19 @@ public sealed class CapacityAdminService(PetSpaDbContext db, TimeProvider clock)
                 var deactivating = !request.DangHoatDong && shift.IsActive;
                 if (timeChanged || deactivating)
                 {
-                    if (activeSlots.Any(k => k.SlotDaDat > 0 || k.PhutDaGiu > 0))
+                    var hasActiveBookings = await db.DonDatLichSet.AsNoTracking()
+                        .AnyAsync(b => b.KhungGio.CaLamViecId == id
+                            && b.KhungGio.Ngay >= today
+                            && (b.TrangThai == BookingState.PENDING
+                                || b.TrangThai == BookingState.CONFIRMED
+                                || b.TrangThai == BookingState.IN_PROGRESS)
+                            && !(b.TrangThai == BookingState.PENDING
+                                && b.TienCocDonDatLich != null
+                                && b.TienCocDonDatLich.TrangThaiYeuCau == DepositRequestState.CHO_THU
+                                && b.TienCocDonDatLich.HetHanAt <= now),
+                            cancellationToken);
+
+                    if (activeSlots.Any(k => k.SlotDaDat > 0 || k.PhutDaGiu > 0) || hasActiveBookings)
                     {
                         return (new CapacityMutationResult<ShiftDto>(
                             409,
@@ -264,14 +276,31 @@ public sealed class CapacityAdminService(PetSpaDbContext db, TimeProvider clock)
             async now =>
             {
                 if (db.Database.IsRelational())
+                {
+                    var slotKey = BinaryPrimitives.ReadInt64BigEndian(SHA256.HashData(
+                        Encoding.UTF8.GetBytes($"capacity-admin:slot:{date:yyyy-MM-dd}:{shiftId}")));
+                    await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({slotKey})", cancellationToken);
                     await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM ca_lam_viec WHERE id = {shiftId} FOR UPDATE", cancellationToken);
+                }
 
                 var shiftExists = await db.CaLamViecSet.AsNoTracking().AnyAsync(s => s.Id == shiftId, cancellationToken);
                 if (!shiftExists)
                     return (NotFound<SlotDto>("Không tìm thấy ca làm việc."), 0, null);
 
-                var slot = await db.KhungGioDatLichSet
-                    .SingleOrDefaultAsync(k => k.Ngay == date && k.CaLamViecId == shiftId, cancellationToken);
+                if (request.MoNhanKhach && await db.NgayNghiSet.AsNoTracking().AnyAsync(h => h.Ngay == date, cancellationToken))
+                {
+                    return (new CapacityMutationResult<SlotDto>(
+                        409,
+                        Message: "Không thể mở nhận khách vào ngày đã được đánh dấu ngày nghỉ.",
+                        ErrorCode: "CAPACITY_EXCEEDED"), 0, null);
+                }
+
+                var slot = db.Database.IsRelational()
+                    ? await db.KhungGioDatLichSet.FromSqlInterpolated(
+                            $"SELECT * FROM khung_gio_dat_lich WHERE ngay = {date} AND ca_lam_viec_id = {shiftId} FOR UPDATE")
+                        .SingleOrDefaultAsync(cancellationToken)
+                    : await db.KhungGioDatLichSet
+                        .SingleOrDefaultAsync(k => k.Ngay == date && k.CaLamViecId == shiftId, cancellationToken);
 
                 var before = slot is null ? null : MapSlot(slot);
 
@@ -328,6 +357,15 @@ public sealed class CapacityAdminService(PetSpaDbContext db, TimeProvider clock)
             actorId, request.RequestId, "HOLIDAY_WRITE", "NgayNghi", fingerprintPayload, traceId,
             async now =>
             {
+                if (db.Database.IsRelational())
+                {
+                    var holidayKey = BinaryPrimitives.ReadInt64BigEndian(SHA256.HashData(
+                        Encoding.UTF8.GetBytes($"capacity-admin:holiday:{date:yyyy-MM-dd}")));
+                    await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({holidayKey})", cancellationToken);
+                    await db.Database.ExecuteSqlInterpolatedAsync(
+                        $"SELECT id FROM khung_gio_dat_lich WHERE ngay = {date} ORDER BY id FOR UPDATE", cancellationToken);
+                }
+
                 var existing = await db.NgayNghiSet.SingleOrDefaultAsync(h => h.Ngay == date, cancellationToken);
                 var before = existing is null ? new HolidayDto(date, false, string.Empty) : new HolidayDto(existing.Ngay, true, existing.LyDo);
 
@@ -519,10 +557,17 @@ public sealed class CapacityAdminService(PetSpaDbContext db, TimeProvider clock)
 
     private async Task<bool> HasActiveIntakeOrCheckoutOnDateAsync(DateOnly date, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        var utcWindowStart = new DateTimeOffset(date.AddDays(-1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var utcWindowEnd = new DateTimeOffset(date.AddDays(2).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+
         var activeBookings = await db.DonDatLichSet.AsNoTracking()
             .Where(b => (b.TrangThai == BookingState.PENDING
                     || b.TrangThai == BookingState.CONFIRMED
                     || b.TrangThai == BookingState.IN_PROGRESS)
+                && (b.KhungGio.Ngay == date
+                    || (b.ChiTietDonDonDatLichItems.Any(p => p.LoaiPhongId.HasValue)
+                        && b.KetThucDuKien >= utcWindowStart
+                        && b.KetThucDuKien < utcWindowEnd))
                 && !(b.TrangThai == BookingState.PENDING
                     && b.TienCocDonDatLich != null
                     && b.TienCocDonDatLich.TrangThaiYeuCau == DepositRequestState.CHO_THU

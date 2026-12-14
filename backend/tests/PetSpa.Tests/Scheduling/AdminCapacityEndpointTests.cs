@@ -329,5 +329,53 @@ public sealed class AdminCapacityEndpointTests
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
         (await db.NgayNghiSet.AnyAsync(h => h.Ngay == stayThroughDay)).Should().BeFalse();
+
+        // E34c: cannot set MoNhanKhach = true on a marked holiday
+        var markedHolidayDay = today.AddDays(12);
+        (await admin.PutAsJsonAsync($"/api/admin/holidays/{markedHolidayDay:yyyy-MM-dd}", new HolidayWriteRequest
+        {
+            RequestId = Guid.NewGuid(), NghiNhanKhach = true, LyDo = "Nghỉ lễ"
+        }, JsonOptions)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var openSlotOnHoliday = await admin.PutAsJsonAsync($"/api/admin/slots/{markedHolidayDay:yyyy-MM-dd}/2", new SlotWriteRequest
+        {
+            RequestId = Guid.NewGuid(), MoNhanKhach = true, TongSlot = 4, TranPhut = 240
+        }, JsonOptions);
+        openSlotOnHoliday.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task E34b_BlocksDeactivateOrTimeChangeWhenHotelOnlyBookingUsesShift()
+    {
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            SeedData(db);
+            var today = HcmToday();
+            var slot = new KhungGioDatLich
+            {
+                Id = 99, CaLamViecId = 2, Ngay = today.AddDays(6), MoNhanKhach = true,
+                TongSlot = 5, SlotDaDat = 0, TranPhut = 240, PhutDaGiu = 0
+            };
+            db.KhungGioDatLichSet.Add(slot);
+            db.DonDatLichSet.Add(new DonDatLich
+            {
+                Id = 99, RequestId = Guid.NewGuid(), Fingerprint = "fp-99", TrackingCode = "TRK-9999",
+                KhachHangId = 1, KhungGioId = 99, TrangThai = BookingState.CONFIRMED,
+                BatDauDuKien = DateTimeOffset.UtcNow.AddDays(6),
+                KetThucDuKien = DateTimeOffset.UtcNow.AddDays(7),
+                MocCuoiCa = DateTimeOffset.UtcNow.AddDays(6).AddHours(4),
+                TenNguoiDat = "Khách Hotel", SoDienThoaiSnapshot = "0900000099", EmailSnapshot = "h@test.vn",
+                TongTamTinh = 500_000m, ChinhSachSnapshot = "{}"
+            });
+            db.SaveChanges();
+        });
+
+        using var admin = CreateClient(factory, 1, Role.ADMIN);
+        var deactivate = await admin.PutAsJsonAsync("/api/admin/shifts/2", new ShiftWriteRequest
+        {
+            RequestId = Guid.NewGuid(), TenCa = "Ca Chiều", GioBatDau = new TimeOnly(13, 0), GioKetThuc = new TimeOnly(17, 0),
+            SucChuaPet = 6, TranPhut = 360, DangHoatDong = false
+        }, JsonOptions);
+        deactivate.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 }
