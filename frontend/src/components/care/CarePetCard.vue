@@ -115,10 +115,9 @@ const props = defineProps({
 defineEmits(["select"]);
 
 const customerDisplay = computed(() => {
-  const name = props.pet.tenKhachHang || props.pet.lienHe?.hoTen || "";
-  const rawPhone = props.pet.soDienThoai || props.pet.lienHe?.soDienThoai || "";
-  const digits = String(rawPhone).replace(/\D/g, "");
-  const tail = digits.length >= 4 ? `••${digits.slice(-4)}` : "";
+  const name = props.pet.tenKhachHang || "";
+  const digits = String(props.pet.soDienThoaiCuoi4 || "").replace(/\D/g, "");
+  const tail = digits.length === 4 ? `••${digits}` : "";
   if (name && tail) return `${name} (${tail})`;
   return name || tail || "";
 });

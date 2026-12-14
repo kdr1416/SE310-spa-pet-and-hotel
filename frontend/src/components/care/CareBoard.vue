@@ -144,7 +144,7 @@ const props = defineProps({
   selectedPetId: { type: Number, default: null },
   locked: { type: Boolean, default: false },
   isAdmin: { type: Boolean, default: false },
-  currentUserName: { type: String, default: "" },
+  currentUserId: { type: Number, default: null },
 });
 
 defineEmits(["select"]);
@@ -184,8 +184,12 @@ const availableShifts = computed(() => {
 const filteredPets = computed(() => {
   return props.pets.filter((pet) => {
     if (shiftFilter.value && pet.tenCa !== shiftFilter.value) return false;
-    if (props.isAdmin && scopeFilter.value === "mine" && props.currentUserName) {
-      return pet.tenNhanVienPhuTrach === props.currentUserName;
+    if (props.isAdmin && scopeFilter.value === "mine") {
+      return (
+        pet.maNhanVienPhuTrach != null &&
+        props.currentUserId != null &&
+        pet.maNhanVienPhuTrach === props.currentUserId
+      );
     }
     return true;
   });

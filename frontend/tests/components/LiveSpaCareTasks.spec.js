@@ -55,3 +55,58 @@ it("clears a previous photo after an invalid replacement and clears selection on
   useAuthStore().user = { maNhanVien: 73, vaiTro: "STAFF", isActive: true, quyen: ["CARE_UPDATE"] }; await flushPromises();
   expect(wrapper.find('[data-testid="action-form"]').exists()).toBe(false);
 });
+
+it("sends maNgoaiLeAnh when READY has photo-exception-id and no photo (P2-60-03, COR-W1-15)", async () => {
+  api.listCareTasks.mockResolvedValue({ success: true, data: { items: [pet("IN_PROGRESS")], trang: 1, kichThuocTrang: 20, tongSo: 1 } });
+  api.performCareAction.mockResolvedValue({ success: true, data: pet("READY") });
+  const wrapper = await open();
+  await wrapper.get('[data-testid="action"]').setValue("READY");
+  await wrapper.get('[data-testid="photo-exception-id"]').setValue("45");
+  await wrapper.get('[data-testid="action-form"]').trigger("submit");
+  await flushPromises();
+  expect(api.performCareAction).toHaveBeenCalledTimes(1);
+  expect(api.performCareAction).toHaveBeenCalledWith(
+    expect.objectContaining({ maChiTietDon: 301, hanhDong: "READY", maNgoaiLeAnh: 45 }),
+  );
+  expect(api.performCareAction.mock.calls[0][0].anhThanhPham).toBeUndefined();
+});
+
+it("prioritizes uploaded photo over photo-exception-id when both are present on READY (P2-60-03)", async () => {
+  api.listCareTasks.mockResolvedValue({ success: true, data: { items: [pet("IN_PROGRESS")], trang: 1, kichThuocTrang: 20, tongSo: 1 } });
+  api.performCareAction.mockResolvedValue({ success: true, data: pet("READY") });
+  const wrapper = await open();
+  await wrapper.get('[data-testid="action"]').setValue("READY");
+  await wrapper.get('[data-testid="photo-exception-id"]').setValue("45");
+  const file = new File(["valid"], "ready.jpg", { type: "image/jpeg" });
+  const input = wrapper.get('input[type="file"]');
+  Object.defineProperty(input.element, "files", { value: [file], configurable: true });
+  await input.trigger("change");
+  await wrapper.get('[data-testid="action-form"]').trigger("submit");
+  await flushPromises();
+  expect(api.performCareAction).toHaveBeenCalledTimes(1);
+  expect(api.performCareAction.mock.calls[0][0].anhThanhPham).toBe(file);
+  expect(api.performCareAction.mock.calls[0][0].maNgoaiLeAnh).toBeUndefined();
+});
+
+it("blocks READY submission when photo-exception-id is 0 and no photo is uploaded (P2-60-03)", async () => {
+  api.listCareTasks.mockResolvedValue({ success: true, data: { items: [pet("IN_PROGRESS")], trang: 1, kichThuocTrang: 20, tongSo: 1 } });
+  const wrapper = await open();
+  await wrapper.get('[data-testid="action"]').setValue("READY");
+  await wrapper.get('[data-testid="photo-exception-id"]').setValue("0");
+  await wrapper.get('[data-testid="action-form"]').trigger("submit");
+  await flushPromises();
+  expect(api.performCareAction).not.toHaveBeenCalled();
+});
+
+it("resets photo-exception-id when selecting a different pet (P2-60-03)", async () => {
+  const pet2 = { ...pet("IN_PROGRESS"), maChiTietDon: 302, tenThuCung: "Bông" };
+  api.listCareTasks.mockResolvedValue({ success: true, data: { items: [pet("IN_PROGRESS"), pet2], trang: 1, kichThuocTrang: 20, tongSo: 2 } });
+  const wrapper = await open();
+  await wrapper.get('[data-testid="action"]').setValue("READY");
+  await wrapper.get('[data-testid="photo-exception-id"]').setValue("45");
+  expect(wrapper.get('[data-testid="photo-exception-id"]').element.value).toBe("45");
+
+  await wrapper.get('[data-testid="open-302"]').trigger("click");
+  await wrapper.get('[data-testid="action"]').setValue("READY");
+  expect(wrapper.get('[data-testid="photo-exception-id"]').element.value).toBe("");
+});

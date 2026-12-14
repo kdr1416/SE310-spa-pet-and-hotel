@@ -24,10 +24,13 @@ const samplePets = [
     canNangChot: 8.5,
     tenKhachHang: "Nguyễn Văn A",
     soDienThoai: "0901234567",
+    lienHe: { hoTen: "Nguyễn Văn A", soDienThoai: "0901234567" },
+    soDienThoaiCuoi4: "4567",
     tenCa: "Ca Sáng",
     gioBatDauCa: "08:00:00",
     gioKetThucCa: "12:00:00",
     mocCuoiCa: new Date(Date.now() + 45 * 60000).toISOString(),
+    maNhanVienPhuTrach: 710,
     tenNhanVienPhuTrach: "KTV Lan",
     canhBao: { muc: "WARNING", lyDo: "Bé nhát người lạ" },
     dichVu: [{ tenDichVu: "Tắm sấy", trangThai: "CHO_THUC_HIEN" }],
@@ -42,10 +45,12 @@ const samplePets = [
     canNangChot: 4.2,
     tenKhachHang: "Trần Thị B",
     soDienThoai: "0988777666",
+    soDienThoaiCuoi4: "7666",
     tenLoaiPhong: "Phòng VIP",
     tenCa: "Ca Chiều",
     gioBatDauCa: "13:00:00",
     gioKetThucCa: "17:00:00",
+    maNhanVienPhuTrach: 712,
     tenNhanVienPhuTrach: "KTV Minh",
     dichVu: [
       {
@@ -64,6 +69,7 @@ const samplePets = [
     sizeChot: "L",
     trangThai: "PAUSED",
     tenCa: "Ca Sáng",
+    maNhanVienPhuTrach: 710,
     tenNhanVienPhuTrach: "KTV Lan",
     dichVu: [{ tenDichVu: "Cắt tỉa", trangThai: "CHO_THUC_HIEN" }],
     nhatKy: [],
@@ -75,8 +81,33 @@ const samplePets = [
     sizeChot: "XL",
     trangThai: "READY",
     tenCa: "Ca Chiều",
+    maNhanVienPhuTrach: 712,
     tenNhanVienPhuTrach: "KTV Minh",
     dichVu: [{ tenDichVu: "Tắm thảo dược", trangThai: "HOAN_TAT" }],
+    nhatKy: [],
+  },
+  {
+    maChiTietDon: 105,
+    tenThuCung: "Cún Trùng Tên",
+    loaiPet: "CHO",
+    sizeChot: "S",
+    trangThai: "WAITING",
+    tenCa: "Ca Sáng",
+    maNhanVienPhuTrach: 711,
+    tenNhanVienPhuTrach: "KTV Lan",
+    dichVu: [{ tenDichVu: "Tắm nhanh", trangThai: "CHO_THUC_HIEN" }],
+    nhatKy: [],
+  },
+  {
+    maChiTietDon: 106,
+    tenThuCung: "Mèo Chưa Gán",
+    loaiPet: "MEO",
+    sizeChot: "S",
+    trangThai: "WAITING",
+    tenCa: "Ca Sáng",
+    maNhanVienPhuTrach: null,
+    tenNhanVienPhuTrach: "KTV Lan",
+    dichVu: [{ tenDichVu: "Cắt móng", trangThai: "CHO_THUC_HIEN" }],
     nhatKy: [],
   },
 ];
@@ -87,12 +118,12 @@ describe("S3-U1 CareBoard & CarePetCard (AC5.1, AC5.2, AC5.4)", () => {
     setActivePinia(createPinia());
   });
 
-  it("places each pet into its status column, supports scope/shift filters, and exposes no raw technical IDs (AC5.1, AC5.2)", async () => {
+  it("places each pet into its status column, filters mine strictly by maNhanVienPhuTrach, uses masked phone tail, and exposes no raw technical IDs (AC5.1, AC5.2, COR-W1-16)", async () => {
     const wrapper = mount(CareBoard, {
       props: {
         pets: samplePets,
         isAdmin: true,
-        currentUserName: "KTV Lan",
+        currentUserId: 710,
       },
     });
 
@@ -102,7 +133,7 @@ describe("S3-U1 CareBoard & CarePetCard (AC5.1, AC5.2, AC5.4)", () => {
     expect(wrapper.get('[data-testid="board-col-PAUSED"]').text()).toContain("Bông");
     expect(wrapper.get('[data-testid="board-col-READY"]').text()).toContain("Lu");
 
-    // Hiển thị đủ nhãn dịch vụ, phòng, cảnh báo, ca và 4 số cuối SĐT; không chứa #<số> hay ma...
+    // Hiển thị đủ nhãn dịch vụ, phòng, cảnh báo, ca và 4 số cuối SĐT; không chứa #<số>, ma..., ID nhân viên hay SĐT đầy đủ
     const boardText = wrapper.text();
     expect(boardText).toContain("Spa:");
     expect(boardText).toContain("Combo:");
@@ -110,19 +141,65 @@ describe("S3-U1 CareBoard & CarePetCard (AC5.1, AC5.2, AC5.4)", () => {
     expect(boardText).toContain("Khách cần lưu ý");
     expect(boardText).toContain("••4567");
     expect(boardText).not.toMatch(/#\d+/);
-    expect(boardText).not.toMatch(/\bma(ChiTietDon|LoaiPhong|Ca|DichVu)\b/);
+    expect(boardText).not.toMatch(/\bma[A-Z]\w*/);
+    expect(boardText).not.toMatch(/0\d{8,10}/);
+    expect(boardText).not.toContain("0901234567");
+    expect(boardText).not.toContain("0988777666");
+    for (const card of wrapper.findAll('[data-testid^="care-card-"]')) {
+      const cardText = card.text();
+      expect(cardText).not.toMatch(/\b(710|711|712)\b/);
+      expect(cardText).not.toMatch(/\bma[A-Z]\w*/);
+      expect(cardText).not.toContain("0901234567");
+      expect(cardText).not.toContain("0988777666");
+    }
 
-    // Lọc "Của tôi" chỉ còn pet của KTV Lan (Milo, Bông)
+    // Lọc "Của tôi" chỉ giữ pet có maNhanVienPhuTrach === 710 (Milo, Bông), loại cả trùng tên ID 711 và ID null
     await wrapper.get('[data-testid="scope-mine"]').trigger("click");
     expect(wrapper.text()).toContain("Milo");
     expect(wrapper.text()).toContain("Bông");
     expect(wrapper.text()).not.toContain("Miu");
     expect(wrapper.text()).not.toContain("Lu");
+    expect(wrapper.text()).not.toContain("Cún Trùng Tên");
+    expect(wrapper.text()).not.toContain("Mèo Chưa Gán");
 
     // Lọc thêm theo Ca Sáng
     await wrapper.get('[data-testid="filter-shift"]').setValue("Ca Sáng");
     expect(wrapper.text()).toContain("Milo");
     expect(wrapper.text()).toContain("Bông");
+    wrapper.unmount();
+  });
+
+  it("wires ADMIN currentUserId from auth store in LiveSpaCareTasks when filtering mine (COR-W1-16)", async () => {
+    useAuthStore().user = {
+      maNhanVien: 710,
+      tenNhanVien: "KTV Lan",
+      vaiTro: "ADMIN",
+      isActive: true,
+      quyen: ["CARE_UPDATE", "PHOTO_UPLOAD"],
+    };
+
+    api.listCareTasks.mockResolvedValue({
+      success: true,
+      data: { items: samplePets, trang: 1, kichThuocTrang: 20, tongSo: samplePets.length },
+    });
+
+    const wrapper = mount(LiveSpaCareTasks);
+    await flushPromises();
+
+    // Mặc định Admin thấy tất cả
+    expect(wrapper.text()).toContain("Milo");
+    expect(wrapper.text()).toContain("Cún Trùng Tên");
+    expect(wrapper.text()).toContain("Mèo Chưa Gán");
+
+    // Bấm "Của tôi" -> wiring :current-user-id lọc đúng maNhanVienPhuTrach === 710
+    await wrapper.get('[data-testid="scope-mine"]').trigger("click");
+    expect(wrapper.text()).toContain("Milo");
+    expect(wrapper.text()).toContain("Bông");
+    expect(wrapper.text()).not.toContain("Miu");
+    expect(wrapper.text()).not.toContain("Lu");
+    expect(wrapper.text()).not.toContain("Cún Trùng Tên");
+    expect(wrapper.text()).not.toContain("Mèo Chưa Gán");
+    wrapper.unmount();
   });
 
   it("moves pet card to the new status column after executing a care action without page reload (AC5.4)", async () => {

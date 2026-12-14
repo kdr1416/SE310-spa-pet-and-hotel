@@ -78,7 +78,7 @@
       :selected-pet-id="selected?.maChiTietDon ?? null"
       :locked="locked"
       :is-admin="auth.isAdmin"
-      :current-user-name="auth.userName"
+      :current-user-id="auth.currentUser?.maNhanVien ?? auth.currentUser?.id ?? null"
       @select="select"
     />
 
