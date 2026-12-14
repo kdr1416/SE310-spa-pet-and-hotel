@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PetSpa.Api.Data;
+using PetSpa.Api.Services.Booking;
 using PetSpa.Api.Services.Storage;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
@@ -40,9 +41,11 @@ public sealed class CareTasksService(PetSpaDbContext db, CareOperation care, IFi
             if (offset >= total)
                 return ApiResponse<PageBookingPet>.Ok(new([], query.Trang, query.KichThuocTrang, total));
             var pets = await CareProjection.IncludeDetails(matches)
+                .Include(pet => pet.DonDatLich)
+                    .ThenInclude(booking => booking.KhachHang)
                 .OrderBy(pet => pet.DonDatLich.BatDauDuKien).ThenBy(pet => pet.Id)
                 .Skip((int)offset).Take(query.KichThuocTrang).ToListAsync(cancellationToken);
-            var items = pets.Select(pet => CareProjection.Pet(pet, actor)).ToArray();
+            var items = pets.Select(pet => CareProjection.TaskPet(pet, actor, CustomerRiskService.ToBadge(pet.DonDatLich.KhachHang))).ToArray();
             var paths = pets.SelectMany(pet => pet.NhatKyChamSocChiTietDonItems)
                 .Where(log => !string.IsNullOrWhiteSpace(log.ObjectPath)).ToDictionary(log => log.Id, log => log.ObjectPath!);
             var signed = new Dictionary<string, string?>();

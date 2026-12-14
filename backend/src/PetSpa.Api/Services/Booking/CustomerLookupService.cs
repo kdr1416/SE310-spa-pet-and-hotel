@@ -64,7 +64,8 @@ public sealed class CustomerLookupService(
                         p.NgaySinh,
                         p.LoaiLong,
                         p.GhiChuDiUng))
-                    .ToList()
+                    .ToList(),
+                CustomerRiskService.ToBadge(k)
             )).ToList();
 
             return ApiResponse<IReadOnlyList<CustomerDto>>.Ok(result);
