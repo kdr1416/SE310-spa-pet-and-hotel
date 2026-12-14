@@ -6,6 +6,15 @@ export function localDate(date = new Date()) {
     day: "2-digit",
   }).format(date);
 }
+export function localTime(date = new Date()) {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
+}
 export function dateNumber(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return NaN;
   const n = Date.parse(value + "T00:00:00Z");
