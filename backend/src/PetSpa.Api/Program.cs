@@ -103,6 +103,7 @@ builder.Services.AddScoped<AdminOperationsService>();
 builder.Services.AddScoped<CustomerLookupService>();
 builder.Services.AddScoped<CustomerRiskService>();
 builder.Services.AddScoped<PetSpa.Api.Services.Scheduling.WorkScheduleService>();
+builder.Services.AddScoped<PetSpa.Api.Services.Scheduling.CapacityAdminService>();
 builder.Services.AddScoped<BookingOptionsService>();
 builder.Services.AddScoped<FurConditionsService>();
 builder.Services.AddScoped<CareTasksService>();
