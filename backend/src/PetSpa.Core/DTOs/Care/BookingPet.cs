@@ -24,6 +24,16 @@ public class BookingPet
 public sealed class CareTaskBookingPet : BookingPet
 {
     public CustomerRiskBadgeDto? CanhBao { get; set; }
+    public string? TenLoaiPhong { get; set; }
+    public string? TenCa { get; set; }
+    public TimeOnly? GioBatDauCa { get; set; }
+    public TimeOnly? GioKetThucCa { get; set; }
+    public DateTimeOffset? MocCuoiCa { get; set; }
+    public string? LoaiPet { get; set; }
+    public string? TenKhachHang { get; set; }
+    public string? SoDienThoaiCuoi4 { get; set; }
+    public string? TrackingCode { get; set; }
+    public int? MaNhanVienPhuTrach { get; set; }
 }
 
 public class OrderService
