@@ -22,7 +22,8 @@ public sealed class OtpService(
     PetSpaDbContext db,
     IEmailSender emailSender,
     IConfiguration configuration,
-    TimeProvider clock)
+    TimeProvider clock,
+    ILogger<OtpService> logger)
 {
     private static readonly TimeSpan OtpTtl = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ResendCooldown = TimeSpan.FromSeconds(60);
@@ -47,134 +48,143 @@ public sealed class OtpService(
             if (existingReplay is not null)
                 return existingReplay;
 
-            await using var transaction = db.Database.IsRelational()
+            OtpChallenge challenge;
+            string otpCode;
+            string? recipientToSend;
+            bool isDummyChallenge;
+
+            await using (var transaction = db.Database.IsRelational()
                 ? await db.Database.BeginTransactionAsync(ct)
-                : null;
-
-            await AcquireAdvisoryLockAsync($"otp:send:{scope}:{phone}:{normalizedEmail}", ct);
-
-            existingReplay = await CheckReplayAsync(request.RequestId, scope, normalizedEmail, phone, now, ct);
-            if (existingReplay is not null)
-                return existingReplay;
-
-            // Resend cooldown >= 60s for the same target contact and scope
-            var latestSame = await db.OtpChallengeSet.AsNoTracking()
-                .Where(c => c.MucDich == scope && c.SoDienThoai == phone && c.Email.ToLower() == normalizedEmail)
-                .OrderByDescending(c => c.CreatedAt)
-                .ThenByDescending(c => c.Id)
-                .FirstOrDefaultAsync(ct);
-
-            if (latestSame is not null && latestSame.GuiLaiSau > now)
+                : null)
             {
-                var retryAfter = Math.Max(1, (int)Math.Ceiling((latestSame.GuiLaiSau - now).TotalSeconds));
-                return new OtpResult<OtpChallengeDto>(StatusCodes.Status429TooManyRequests,
-                    ErrorCode: "RATE_LIMITED",
-                    Message: "Vui lòng đợi trước khi yêu cầu gửi lại mã OTP.",
-                    RetryAfterSeconds: retryAfter);
-            }
+                // Fixed lock order: phone first, then email -> serializes same-phone multi-email bursts without deadlock.
+                await AcquireAdvisoryLockAsync($"otp:phone:{phone}", ct);
+                await AcquireAdvisoryLockAsync($"otp:email:{normalizedEmail}", ct);
 
-            // Per-contact burst guard over sliding 15-minute window
-            var windowStart = now - BurstWindow;
-            var recentChallenges = await db.OtpChallengeSet.AsNoTracking()
-                .Where(c => (c.SoDienThoai == phone || c.Email.ToLower() == normalizedEmail) && c.CreatedAt >= windowStart)
-                .OrderBy(c => c.CreatedAt)
-                .Select(c => c.CreatedAt)
-                .ToListAsync(ct);
+                existingReplay = await CheckReplayAsync(request.RequestId, scope, normalizedEmail, phone, now, ct);
+                if (existingReplay is not null)
+                    return existingReplay;
 
-            if (recentChallenges.Count >= BurstLimit)
-            {
-                var retryAfter = Math.Max(1, (int)Math.Ceiling((recentChallenges[0] + BurstWindow - now).TotalSeconds));
-                return new OtpResult<OtpChallengeDto>(StatusCodes.Status429TooManyRequests,
-                    ErrorCode: "RATE_LIMITED",
-                    Message: "Bạn đã yêu cầu OTP quá nhiều lần. Vui lòng thử lại sau.",
-                    RetryAfterSeconds: retryAfter);
-            }
+                // Resend cooldown >= 60s for the same target contact and scope
+                var latestSame = await db.OtpChallengeSet.AsNoTracking()
+                    .Where(c => c.MucDich == scope && c.SoDienThoai == phone && c.Email.ToLower() == normalizedEmail)
+                    .OrderByDescending(c => c.CreatedAt)
+                    .ThenByDescending(c => c.Id)
+                    .FirstOrDefaultAsync(ct);
 
-            int? matchedCustomerId = null;
-            string? recipientToSend = null;
-            var isDummyChallenge = false;
+                if (latestSame is not null && latestSame.GuiLaiSau > now)
+                {
+                    var retryAfter = Math.Max(1, (int)Math.Ceiling((latestSame.GuiLaiSau - now).TotalSeconds));
+                    return new OtpResult<OtpChallengeDto>(StatusCodes.Status429TooManyRequests,
+                        ErrorCode: "RATE_LIMITED",
+                        Message: "Vui lòng đợi trước khi yêu cầu gửi lại mã OTP.",
+                        RetryAfterSeconds: retryAfter);
+                }
 
-            if (scope == OtpScope.EXISTING_PETS)
-            {
-                var matches = await db.KhachHangSet.AsNoTracking()
-                    .Where(k => k.DeletedAt == null && k.SoDienThoai == phone && k.Email.ToLower() == normalizedEmail)
-                    .Select(k => new { k.Id, k.Email })
-                    .Take(2)
+                // Per-contact burst guard over sliding 15-minute window
+                var windowStart = now - BurstWindow;
+                var recentChallenges = await db.OtpChallengeSet.AsNoTracking()
+                    .Where(c => (c.SoDienThoai == phone || c.Email.ToLower() == normalizedEmail) && c.CreatedAt >= windowStart)
+                    .OrderBy(c => c.CreatedAt)
+                    .Select(c => c.CreatedAt)
                     .ToListAsync(ct);
 
-                if (matches.Count == 1)
+                if (recentChallenges.Count >= BurstLimit)
                 {
-                    matchedCustomerId = matches[0].Id;
-                    recipientToSend = matches[0].Email;
+                    var retryAfter = Math.Max(1, (int)Math.Ceiling((recentChallenges[0] + BurstWindow - now).TotalSeconds));
+                    return new OtpResult<OtpChallengeDto>(StatusCodes.Status429TooManyRequests,
+                        ErrorCode: "RATE_LIMITED",
+                        Message: "Bạn đã yêu cầu OTP quá nhiều lần. Vui lòng thử lại sau.",
+                        RetryAfterSeconds: retryAfter);
+                }
+
+                int? matchedCustomerId = null;
+                recipientToSend = null;
+                isDummyChallenge = false;
+
+                if (scope == OtpScope.EXISTING_PETS)
+                {
+                    var matches = await db.KhachHangSet.AsNoTracking()
+                        .Where(k => k.DeletedAt == null && k.SoDienThoai == phone && k.Email.ToLower() == normalizedEmail)
+                        .Select(k => new { k.Id, k.Email })
+                        .Take(2)
+                        .ToListAsync(ct);
+
+                    if (matches.Count == 1)
+                    {
+                        matchedCustomerId = matches[0].Id;
+                        recipientToSend = matches[0].Email;
+                    }
+                    else
+                    {
+                        // Missing or ambiguous profile: persist an unverifiable dummy challenge and emit no email.
+                        isDummyChallenge = true;
+                    }
                 }
                 else
                 {
-                    // Missing or ambiguous profile: persist an unverifiable dummy challenge and emit no email.
-                    isDummyChallenge = true;
+                    recipientToSend = normalizedEmail;
                 }
+
+                var secretKey = GetSecretKeyBytes();
+                otpCode = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+                var otpDigest = isDummyChallenge
+                    ? Convert.ToHexString(RandomNumberGenerator.GetBytes(32))
+                    : HashOtp(secretKey, request.RequestId, otpCode);
+
+                var expiresAt = now + OtpTtl;
+                var resendAfterAt = now + ResendCooldown;
+
+                challenge = new OtpChallenge
+                {
+                    RequestId = request.RequestId,
+                    MucDich = scope,
+                    Email = (recipientToSend ?? normalizedEmail).ToLowerInvariant(),
+                    SoDienThoai = phone,
+                    OtpDigest = otpDigest,
+                    HetHanAt = expiresAt,
+                    GuiLaiSau = resendAfterAt,
+                    SoLanSai = 0,
+                    KhachHangId = matchedCustomerId,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+
+                db.OtpChallengeSet.Add(challenge);
+                await db.SaveChangesAsync(ct);
+                if (transaction is not null)
+                    await transaction.CommitAsync(CancellationToken.None);
             }
-            else
-            {
-                recipientToSend = normalizedEmail;
-            }
 
-            var secretKey = GetSecretKeyBytes();
-            var otpCode = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
-            var otpDigest = isDummyChallenge
-                ? Convert.ToHexString(RandomNumberGenerator.GetBytes(32))
-                : HashOtp(secretKey, request.RequestId, otpCode);
-
-            var expiresAt = now + OtpTtl;
-            var resendAfterAt = now + ResendCooldown;
-
-            var challenge = new OtpChallenge
-            {
-                RequestId = request.RequestId,
-                MucDich = scope,
-                Email = (recipientToSend ?? normalizedEmail).ToLowerInvariant(),
-                SoDienThoai = phone,
-                OtpDigest = otpDigest,
-                HetHanAt = expiresAt,
-                GuiLaiSau = resendAfterAt,
-                SoLanSai = 0,
-                KhachHangId = matchedCustomerId,
-                CreatedAt = now,
-                UpdatedAt = now
-            };
-
-            db.OtpChallengeSet.Add(challenge);
-            await db.SaveChangesAsync(ct);
-
+            // Deliver OTP via MailKit outside the DB transaction / advisory locks.
             if (!isDummyChallenge && recipientToSend is not null)
             {
+                using var smtpTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                smtpTimeout.CancelAfter(TimeSpan.FromSeconds(8));
                 try
                 {
-                    await emailSender.SendOtpAsync(recipientToSend, otpCode, scope, expiresAt, ct);
+                    await emailSender.SendOtpAsync(recipientToSend, otpCode, scope, challenge.HetHanAt, smtpTimeout.Token);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
                     throw;
                 }
-                catch
+                catch (Exception failure)
                 {
-                    if (transaction is not null)
-                    {
-                        await transaction.RollbackAsync(CancellationToken.None);
-                    }
-                    else
+                    logger.LogWarning("OtpEmailDeliveryFailed ChallengeId: {ChallengeId} Scope: {Scope} FailureType: {FailureType}",
+                        challenge.RequestId, scope, failure.GetType().Name);
+
+                    // EXISTING_PETS must NEVER expose 503 oracle distinguishing existing vs non-existing customer profiles.
+                    if (scope == OtpScope.BOOKING)
                     {
                         db.OtpChallengeSet.Remove(challenge);
                         await db.SaveChangesAsync(CancellationToken.None);
+                        return new OtpResult<OtpChallengeDto>(StatusCodes.Status503ServiceUnavailable,
+                            ErrorCode: "TEMPORARY_FAILURE",
+                            Message: "Chưa thể gửi mã OTP qua email. Vui lòng thử lại sau.");
                     }
-
-                    return new OtpResult<OtpChallengeDto>(StatusCodes.Status503ServiceUnavailable,
-                        ErrorCode: "TEMPORARY_FAILURE",
-                        Message: "Chưa thể gửi mã OTP qua email. Vui lòng thử lại sau.");
                 }
             }
-
-            if (transaction is not null)
-                await transaction.CommitAsync(CancellationToken.None);
 
             var dto = new OtpChallengeDto(challenge.RequestId, challenge.HetHanAt, (int)ResendCooldown.TotalSeconds);
             var genericMessage = scope == OtpScope.EXISTING_PETS

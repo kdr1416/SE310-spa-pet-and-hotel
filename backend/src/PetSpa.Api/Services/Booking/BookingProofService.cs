@@ -11,7 +11,7 @@ namespace PetSpa.Api.Services.Booking;
 
 public sealed record BookingProofScope(int? CustomerId, Dictionary<int, ThuCung> Pets, int[] ChallengeIds);
 
-public sealed class BookingProofService(PetSpaDbContext db)
+public sealed class BookingProofService(PetSpaDbContext db, TimeProvider? clock = null)
 {
     public async Task<BookingProofScope?> ResolveAsync(
         BookingCreate request, bool lockChallenges, CancellationToken cancellationToken, bool isInternal = false)
@@ -76,7 +76,7 @@ public sealed class BookingProofService(PetSpaDbContext db)
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"SELECT 1 FROM otp_challenge WHERE proof_digest = ANY({digests.ToArray()}) ORDER BY id FOR UPDATE", cancellationToken);
 
-        var now = DateTimeOffset.UtcNow;
+        var now = (clock ?? TimeProvider.System).GetUtcNow();
         var email = request.LienHe.Email.ToLowerInvariant();
         var challenges = await db.OtpChallengeSet.AsNoTracking()
             .Where(challenge => challenge.ProofDigest != null && digests.Contains(challenge.ProofDigest)

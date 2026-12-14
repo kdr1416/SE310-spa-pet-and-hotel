@@ -511,6 +511,23 @@ public sealed class OtpAndUnlockEndpointTests
             email = "master@petspa.vn"
         })).StatusCode.Should().Be(HttpStatusCode.Accepted);
 
+        // SMTP failure on EXISTING_PETS MUST still return generic 202 Accepted (no error oracle!)
+        using (var custScope = factory.Services.CreateScope())
+        {
+            var custDb = custScope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            custDb.KhachHangSet.Add(new KhachHang { Id = 10, HoTen = "Oracle Test", SoDienThoai = "0907778889", Email = "oracle@petspa.vn" });
+            await custDb.SaveChangesAsync();
+        }
+        emailSender.FailNextOtp = true;
+        var existingPetsSmtpFail = await client.PostAsJsonAsync("/api/otp/challenges", new
+        {
+            requestId = Guid.NewGuid(),
+            mucDich = "EXISTING_PETS",
+            soDienThoai = "0907778889",
+            email = "oracle@petspa.vn"
+        });
+        existingPetsSmtpFail.StatusCode.Should().Be(HttpStatusCode.Accepted);
+
         var bookingVerify = await client.PostAsJsonAsync("/api/otp/verify", new { challengeId = bookingOtpId, maOtp = emailSender.SentOtps[0].OtpCode });
         var petVerify = await client.PostAsJsonAsync("/api/otp/verify", new { challengeId = petOtpId, maOtp = emailSender.SentOtps[1].OtpCode });
         var bookingProof = (await bookingVerify.Content.ReadFromJsonAsync<ApiResponse<OtpProofDto>>(JsonOptions))!.Data!.Proof;
