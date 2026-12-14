@@ -27,22 +27,22 @@ public sealed class BookingManagementService(
     private const string NoShowAttestation = "Khách không liên hệ";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    public async Task<ApiResponse<PageBooking>> ListAsync(
+    public async Task<ApiResponse<InternalPageBooking>> ListAsync(
         BookingQuery query, int actorId, CancellationToken cancellationToken)
     {
         var state = BookingState.PENDING;
         if (query.TrangThai is not null &&
             (!Enum.TryParse(query.TrangThai, out state) || state.ToString() != query.TrangThai))
-            return ApiResponse<PageBooking>.Fail("Trạng thái lịch hẹn không hợp lệ.", "VALIDATION_FAILED");
+            return ApiResponse<InternalPageBooking>.Fail("Trạng thái lịch hẹn không hợp lệ.", "VALIDATION_FAILED");
 
         if (query.TuNgay is DateOnly from && query.DenNgay is DateOnly to &&
             (from > to || to.DayNumber - from.DayNumber >= 90))
-            return ApiResponse<PageBooking>.Fail("Khoảng ngày phải hợp lệ và không vượt quá 90 ngày.", "INVALID_DATE_RANGE");
+            return ApiResponse<InternalPageBooking>.Fail("Khoảng ngày phải hợp lệ và không vượt quá 90 ngày.", "INVALID_DATE_RANGE");
 
         try
         {
             if (await GetRoleAsync(actorId, cancellationToken) is null)
-                return Forbidden<PageBooking>();
+                return Forbidden<InternalPageBooking>();
 
             var matches = db.DonDatLichSet.AsNoTracking().Where(booking => booking.TrangThai == state);
             if (query.TuNgay is DateOnly first)
@@ -53,42 +53,42 @@ public sealed class BookingManagementService(
             var total = await matches.CountAsync(cancellationToken);
             var offset = (query.Trang - 1L) * query.KichThuocTrang;
             if (offset >= total)
-                return ApiResponse<PageBooking>.Ok(new PageBooking([], query.Trang, query.KichThuocTrang, total));
+                return ApiResponse<InternalPageBooking>.Ok(new InternalPageBooking([], query.Trang, query.KichThuocTrang, total));
 
             var page = await BookingProjection.IncludeDetails(matches)
                 .OrderByDescending(booking => booking.CreatedAt).ThenByDescending(booking => booking.Id)
                 .Skip((int)offset).Take(query.KichThuocTrang).ToListAsync(cancellationToken);
-            var items = page.Select(booking => BookingProjection.ProjectCurrent(booking, configuration, includeInternalDetails: true)).ToList();
-            return ApiResponse<PageBooking>.Ok(new PageBooking(items, query.Trang, query.KichThuocTrang, total));
+            var items = page.Select(booking => BookingProjection.ProjectInternalCurrent(booking, configuration)).ToList();
+            return ApiResponse<InternalPageBooking>.Ok(new InternalPageBooking(items, query.Trang, query.KichThuocTrang, total));
         }
         catch (NpgsqlException exception) when (exception.IsTransient)
         {
-            return TemporaryFailure<PageBooking>();
+            return TemporaryFailure<InternalPageBooking>();
         }
     }
 
-    public async Task<ApiResponse<BookingResponse>> GetByIdAsync(
+    public async Task<ApiResponse<InternalBookingResponse>> GetByIdAsync(
         int id, int actorId, CancellationToken cancellationToken)
     {
         if (id <= 0)
-            return ApiResponse<BookingResponse>.Fail("Mã lịch hẹn không hợp lệ.", "VALIDATION_FAILED");
+            return ApiResponse<InternalBookingResponse>.Fail("Mã lịch hẹn không hợp lệ.", "VALIDATION_FAILED");
 
         try
         {
             if (await GetRoleAsync(actorId, cancellationToken) is null)
-                return Forbidden<BookingResponse>();
+                return Forbidden<InternalBookingResponse>();
 
             var booking = await BookingProjection.IncludeDetails(db.DonDatLichSet.AsNoTracking())
                 .SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
             if (booking is null)
-                return ApiResponse<BookingResponse>.Fail("Không tìm thấy lịch hẹn.", "NOT_FOUND");
+                return ApiResponse<InternalBookingResponse>.Fail("Không tìm thấy lịch hẹn.", "NOT_FOUND");
 
-            var result = BookingProjection.ProjectCurrent(booking, configuration, includeInternalDetails: true);
-            return ApiResponse<BookingResponse>.Ok(result);
+            var result = BookingProjection.ProjectInternalCurrent(booking, configuration);
+            return ApiResponse<InternalBookingResponse>.Ok(result);
         }
         catch (NpgsqlException exception) when (exception.IsTransient)
         {
-            return TemporaryFailure<BookingResponse>();
+            return TemporaryFailure<InternalBookingResponse>();
         }
     }
 

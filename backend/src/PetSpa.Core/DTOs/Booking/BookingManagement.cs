@@ -36,6 +36,8 @@ public sealed record Acknowledged(bool DaTiepNhan = true, string ThongBao = "Th√
 
 public sealed record PageBooking(IReadOnlyList<BookingResponse> Items, int Trang, int KichThuocTrang, int TongSo);
 
+public sealed record InternalPageBooking(IReadOnlyList<InternalBookingResponse> Items, int Trang, int KichThuocTrang, int TongSo);
+
 public sealed record TrackingResponse(
     int MaDon,
     string TrackingCode,

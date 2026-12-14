@@ -46,7 +46,7 @@ public sealed class BookingCreateController(BookingCreateService bookings, PetSp
     [Authorize]
     [RequestSizeLimit(MaximumRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaximumRequestBytes, ValueCountLimit = 32)]
-    public async Task<ActionResult<ApiResponse<BookingResponse>>> CreateInternal(CancellationToken cancellationToken)
+    public async Task<ActionResult<ApiResponse<InternalBookingResponse>>> CreateInternal(CancellationToken cancellationToken)
     {
         if (!TryActorId(out var actorId))
             return Failure("UNAUTHENTICATED", "Phiên đăng nhập không hợp lệ.");
@@ -65,7 +65,8 @@ public sealed class BookingCreateController(BookingCreateService bookings, PetSp
         if (result.ErrorCode is not null)
             return Failure(result.ErrorCode, result.Message!);
 
-        var response = ApiResponse<BookingResponse>.Ok(result.Data!, "Đã tiếp nhận đơn đặt lịch.");
+        var response = ApiResponse<InternalBookingResponse>.Ok(
+            InternalBookingResponse.FromBooking(result.Data!, result.RiskBadge), "Đã tiếp nhận đơn đặt lịch.");
         return result.Replayed ? Ok(response) : StatusCode(StatusCodes.Status201Created, response);
     }
 
@@ -132,7 +133,7 @@ public sealed class BookingCreateController(BookingCreateService bookings, PetSp
     private ObjectResult Failure(string code, string message) => StatusCode(code switch
     {
         "UNAUTHENTICATED" => StatusCodes.Status401Unauthorized,
-        "FORBIDDEN" or "PROOF_SCOPE_INVALID" => StatusCodes.Status403Forbidden,
+        "FORBIDDEN" or "PROOF_SCOPE_INVALID" or "BOOKING_NOT_ALLOWED" => StatusCodes.Status403Forbidden,
         "NOT_FOUND" => StatusCodes.Status404NotFound,
         "CAPACITY_EXCEEDED" or "IDEMPOTENCY_CONFLICT" => StatusCodes.Status409Conflict,
         "FILE_TOO_LARGE" => StatusCodes.Status413PayloadTooLarge,

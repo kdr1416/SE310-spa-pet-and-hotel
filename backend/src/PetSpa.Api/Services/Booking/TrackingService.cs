@@ -233,7 +233,7 @@ public sealed class TrackingService(
             var result = BookingProjection.ProjectCurrent(booking, configuration);
             db.AuditLogSet.Add(new AuditLog
             {
-                ActorId = 0,
+                ActorId = null,
                 ActorLoai = "CUSTOMER",
                 HanhDong = "TRACKING_CANCEL",
                 LoaiDoiTuong = "DonDatLich",

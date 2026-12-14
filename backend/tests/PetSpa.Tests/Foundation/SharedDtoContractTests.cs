@@ -103,7 +103,7 @@ public sealed class SharedDtoContractTests
     [InlineData("Billing.PageDeposit", "items,trang,kichThuocTrang,tongSo")]
     [InlineData("Billing.PageRefund", "items,trang,kichThuocTrang,tongSo")]
     [InlineData("Billing.FeeDto", "maPhuPhi,maDon,maChiTietDon,tenPhuPhi,soTien,lyDo,huyAt")]
-    [InlineData("Booking.CustomerDto", "maKhachHang,hoTen,soDienThoai,email,thuCung")]
+    [InlineData("Booking.CustomerDto", "maKhachHang,hoTen,soDienThoai,email,thuCung,canhBao")]
     [InlineData("Booking.PetDto", "maThuCung,tenThuCung,loaiPet,giong,canNang,ngaySinh,loaiLong,ghiChuDiUng")]
     [InlineData("Booking.AcknowledgedResponse", "daTiepNhan,thongBao")]
     [InlineData("Scheduling.ShiftRegistrationDto", "maDangKy,maNhanVien,ngay,maCa,trangThai,lyDoDieuChuyen")]

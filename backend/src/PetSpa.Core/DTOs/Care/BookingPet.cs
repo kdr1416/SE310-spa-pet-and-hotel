@@ -1,3 +1,5 @@
+using PetSpa.Core.DTOs.Booking;
+
 namespace PetSpa.Core.DTOs.Care;
 
 public class BookingPet
@@ -17,6 +19,11 @@ public class BookingPet
     public bool NhanSom { get; set; }
     public DateTimeOffset? BanGiaoAt { get; set; }
     public DateTimeOffset? TraLaiAt { get; set; }
+}
+
+public sealed class CareTaskBookingPet : BookingPet
+{
+    public CustomerRiskBadgeDto? CanhBao { get; set; }
 }
 
 public class OrderService

@@ -4,7 +4,8 @@ using System.Text.Json.Serialization;
 
 namespace PetSpa.Core.DTOs.Booking;
 
-public sealed record CustomerDto(int MaKhachHang, string HoTen, string SoDienThoai, string Email, IReadOnlyList<PetDto> ThuCung);
+public sealed record CustomerDto(int MaKhachHang, string HoTen, string SoDienThoai, string Email,
+    IReadOnlyList<PetDto> ThuCung, CustomerRiskBadgeDto? CanhBao = null);
 public sealed record PetDto(int MaThuCung, string TenThuCung, string LoaiPet, string? Giong, decimal CanNang,
     DateOnly? NgaySinh, string? LoaiLong, string? GhiChuDiUng);
 public sealed record AcknowledgedResponse(bool DaTiepNhan, string ThongBao);
