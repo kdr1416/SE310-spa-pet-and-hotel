@@ -41,8 +41,13 @@ public sealed class CareTasksService(PetSpaDbContext db, CareOperation care, IFi
             if (offset >= total)
                 return ApiResponse<PageBookingPet>.Ok(new([], query.Trang, query.KichThuocTrang, total));
             var pets = await CareProjection.IncludeDetails(matches)
+                .Include(pet => pet.LoaiPhong)
+                .Include(pet => pet.ThuCung)
                 .Include(pet => pet.DonDatLich)
                     .ThenInclude(booking => booking.KhachHang)
+                .Include(pet => pet.DonDatLich)
+                    .ThenInclude(booking => booking.KhungGio)
+                        .ThenInclude(slot => slot.CaLamViec)
                 .OrderBy(pet => pet.DonDatLich.BatDauDuKien).ThenBy(pet => pet.Id)
                 .Skip((int)offset).Take(query.KichThuocTrang).ToListAsync(cancellationToken);
             var items = pets.Select(pet => CareProjection.TaskPet(pet, actor, CustomerRiskService.ToBadge(pet.DonDatLich.KhachHang))).ToArray();

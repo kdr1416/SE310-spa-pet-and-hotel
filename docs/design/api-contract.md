@@ -220,6 +220,7 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | RoomAvailability | maLoaiPhong:id; ngay:date; suatConLai:int |
 | Booking | maDon:id; trackingCode:text; trangThai:BookingState; batDauDuKien:instant; ketThucDuKien:instant; lienHe:Contact; tongTamTinh:money; thuCung:BookingPet[]; tienCoc:Deposit hoặc null; hoaDon:Invoice hoặc null; emailDelivery:SENT/FAILED; phuPhi:Fee[] |
 | BookingPet | maChiTietDon:id; maThuCung:id; tenThuCung:text; trangThai:PetState; canNangChot:weight hoặc null; sizeThucTe:Size hoặc null; sizeChot:Size hoặc null; tinhTrangLong:code[] hoặc null; maLoaiPhong:id hoặc null; tenNhanVienPhuTrach:text hoặc null; dichVu:OrderService[]; nhatKy:CareLog[]; nhanSom:bool; banGiaoAt:instant hoặc null; traLaiAt:instant hoặc null |
+| CareTaskBookingPet | Kế thừa BookingPet (chỉ dùng cho E38 nội bộ); canhBao:CustomerRiskBadge hoặc null; tenLoaiPhong:text hoặc null; tenCa:text hoặc null; gioBatDauCa:time hoặc null; gioKetThucCa:time hoặc null; mocCuoiCa:instant hoặc null; loaiPet:CHO/MEO hoặc null; tenKhachHang:text hoặc null; soDienThoaiCuoi4:text(4 chữ số cuối) hoặc null; trackingCode:text hoặc null; maNhanVienPhuTrach:id hoặc null |
 | OrderService | maDichVuTrongDon:id; maDichVu:id hoặc null; maCombo:id hoặc null; maKhungGio:id; tenDichVu:text; trangThai:CHO_THUC_HIEN/HOAN_TAT/HUY; sizeChot:Size hoặc null; giaChot:money hoặc null; thanhPhan:Component[] |
 | Component | maThanhPhan:id; maDichVu:id; tenDichVu:text; trangThai:CHO_THUC_HIEN/HOAN_TAT/HUY; hoanTatAt:instant hoặc null |
 | CareLog | maNhatKy:id; loaiNhatKy:text; ghiChu:text hoặc null; anhUrl:url hoặc null; canNangTheoDoi:weight hoặc null; tenTacGia:text; ghiNhanAt:instant |
@@ -234,7 +235,7 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | Slot | maKhungGio:id; ngay:date; maCa:id; moNhanKhach:bool; tongSlot:int; slotDaDat:int; phutDaGiu:int; tranPhut:int |
 | BookingOptions | ngay:date; ca:BookingShiftOption[] |
 | BookingShiftOption | maCa:id; tenCa:text; gioBatDau:time; gioKetThuc:time; maKhungGio:id hoặc null; moNhanKhach:bool |
-| PageBookingPet | items:BookingPet[]; trang:int; kichThuocTrang:int; tongSo:int |
+| PageBookingPet | items:CareTaskBookingPet[]; trang:int; kichThuocTrang:int; tongSo:int |
 | ShiftRegistration | maDangKy:id; maNhanVien:id; ngay:date; maCa:id; trangThai:PENDING/APPROVED/REJECTED; lyDoDieuChuyen:text hoặc null; soPetDuocGan:int (chỉ E27, đếm pet khác CANCELLED gán cho nhân viên trong ngày và ca của đăng ký) |
 | StaffKpiReport | items:StaffKpiItem[] (nhân viên đang hoạt động, theo maNhanVien tăng dần) |
 | StaffKpiItem | maNhanVien:id; tenNhanVien:text; soCaApproved:int; soPetHoanTat:int; phutDichVu:int; petTrenCa:number hoặc null (2 chữ số thập phân, null khi 0 ca); tyLeDungHan:number[0,1] hoặc null (ReadyAt ≤ MocCuoiCa trên pet có phút dịch vụ > 0, null khi mẫu số 0). Pet hoàn tất tính theo ReadyAt ngày Việt Nam và người phụ trách hiện tại. |
