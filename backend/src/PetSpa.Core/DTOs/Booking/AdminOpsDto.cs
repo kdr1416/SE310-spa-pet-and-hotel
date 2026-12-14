@@ -22,8 +22,6 @@ public sealed class ExtensionWriteRequest : ContractCommand
     }
 }
 
-public sealed record ExtensionSettingsDto(bool OtpEmail, bool CocHotel, bool GiuCho, int PhienBan);
-
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed class VaccinationOverrideRequest : ContractCommand
 {

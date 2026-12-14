@@ -15,6 +15,7 @@ using PetSpa.Api.Services.Storage;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Care;
+using PetSpa.Core.DTOs.Scheduling;
 using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Care;
@@ -337,6 +338,16 @@ public sealed class AdminOpsEndpointTests
         });
         dupCode.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
+        var allInactive = await admin.PutAsJsonAsync("/api/admin/fur-conditions", new
+        {
+            requestId = Guid.NewGuid(),
+            items = new[]
+            {
+                new { ma = "BINH_THUONG", ten = "Bình thường", dangHoatDong = false, choPhepPhuPhiGoRoi = false }
+            }
+        });
+        allInactive.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
         var reqId = Guid.NewGuid();
         var validPayload = new
         {
@@ -587,6 +598,104 @@ public sealed class AdminOpsEndpointTests
             var ok = await staff.PostAsync("/api/internal/booking-pets/1/check-in", formAfter);
             ok.StatusCode.Should().Be(HttpStatusCode.OK);
         }
+    }
+
+    [Fact]
+    public async Task E58_DoesNotReadLiveCatalogForUnselectedService_AndE59BlocksWhenAllPetsDone()
+    {
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            SeedData(db);
+
+            // Booking 4: 2 services on pet 1, snapshot yeuCauTiemChung = false, while live DichVu #1 has YeuCauTiemChung = true.
+            var now = DateTimeOffset.UtcNow;
+            var b4 = new DonDatLich
+            {
+                Id = 4, RequestId = Guid.NewGuid(), Fingerprint = "fp-4", TrackingCode = "TRK-0004",
+                KhachHangId = 1, KhungGioId = 1, TrangThai = BookingState.CONFIRMED,
+                BatDauDuKien = now.AddMinutes(-15), KetThucDuKien = now.AddHours(3), MocCuoiCa = now.AddHours(4),
+                TenNguoiDat = "Nguyễn A", SoDienThoaiSnapshot = "0901234567", EmailSnapshot = "a@petspa.vn",
+                EmailDelivery = "SENT", TongTamTinh = 300_000m,
+                ChinhSachSnapshot = JsonSerializer.Serialize(new
+                {
+                    ghiChu = "Old snapshot",
+                    thuCung = new[] { new { maChiTietDon = 4, yeuCauTiemChung = false, sizeCamKet = "S" } }
+                }, JsonOptions)
+            };
+            var pd4 = new ChiTietDon
+            {
+                Id = 4, DonDatLichId = 4, ThuCungId = 1, TenPetSnapshot = "Bông",
+                CanNangKhaiBao = 4m, TrangThaiChamSoc = PetCareState.NOT_ARRIVED
+            };
+            var os4a = new DichVuTrongDon
+            {
+                Id = 4, ChiTietDonId = 4, DichVuId = 1, KhungGioId = 1, TenSnapshot = "Tắm chuẩn",
+                BangGiaSizeSnapshot = "{\"S\":200000,\"M\":250000,\"L\":300000,\"XL\":350000}",
+                ThoiLuongSnapshot = 60, TrangThai = OrderServiceState.CHO_THUC_HIEN
+            };
+            var os4b = new DichVuTrongDon
+            {
+                Id = 5, ChiTietDonId = 4, DichVuId = 2, KhungGioId = 1, TenSnapshot = "Cắt tỉa",
+                BangGiaSizeSnapshot = "{\"S\":100000,\"M\":150000,\"L\":200000,\"XL\":250000}",
+                ThoiLuongSnapshot = 45, TrangThai = OrderServiceState.CHO_THUC_HIEN
+            };
+            db.DonDatLichSet.Add(b4);
+            db.ChiTietDonSet.Add(pd4);
+            db.DichVuTrongDonSet.AddRange(os4a, os4b);
+
+            // Booking 5: IN_PROGRESS + PAID invoice, but only pet is DONE -> E59 must reject 409.
+            var b5 = new DonDatLich
+            {
+                Id = 5, RequestId = Guid.NewGuid(), Fingerprint = "fp-5", TrackingCode = "TRK-0005",
+                KhachHangId = 1, KhungGioId = 1, TrangThai = BookingState.IN_PROGRESS,
+                BatDauDuKien = now.AddHours(-2), KetThucDuKien = now.AddHours(-1), MocCuoiCa = now.AddHours(1),
+                TenNguoiDat = "Nguyễn A", SoDienThoaiSnapshot = "0901234567", EmailSnapshot = "a@petspa.vn",
+                EmailDelivery = "SENT", TongTamTinh = 300_000m, ChinhSachSnapshot = "{}"
+            };
+            db.DonDatLichSet.Add(b5);
+            db.ChiTietDonSet.Add(new ChiTietDon
+            {
+                Id = 5, DonDatLichId = 5, ThuCungId = 2, TenPetSnapshot = "Mít",
+                CanNangKhaiBao = 3m, TrangThaiChamSoc = PetCareState.DONE
+            });
+            db.HoaDonSet.Add(new HoaDon
+            {
+                Id = 2, DonDatLichId = 5, MaHoaDon = "HD-0005", TrangThai = InvoiceState.PAID,
+                CreatedAt = now.AddMinutes(-20), PaidAt = now.AddMinutes(-15), TaoBoiId = 2, ThuBoiId = 2,
+                TongTien = 300_000m, CocKhauTru = 0m, ConPhaiTra = 0m, KhachSnapshot = "{}"
+            });
+            db.SaveChanges();
+        });
+
+        using var admin = CreateClient(factory, 1, Role.ADMIN);
+        using var cashier = CreateClient(factory, 2, Role.STAFF);
+
+        var res = await admin.PostAsJsonAsync("/api/admin/bookings/4/vaccination-policy", new
+        {
+            requestId = Guid.NewGuid(),
+            maDichVuTrongDon = new[] { 5 },
+            yeuCau = false,
+            lyDo = "Chỉ đổi dịch vụ 5",
+            xacNhanDaThongBao = true
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            var saved = await db.DonDatLichSet.SingleAsync(b => b.Id == 4);
+            using var doc = JsonDocument.Parse(saved.ChinhSachSnapshot);
+            doc.RootElement.GetProperty("thuCung").EnumerateArray().Single()
+                .GetProperty("yeuCauTiemChung").GetBoolean().Should().BeFalse();
+        }
+
+        var waiverDone = await cashier.PostAsJsonAsync("/api/internal/bookings/5/late-fee-waiver", new
+        {
+            requestId = Guid.NewGuid(),
+            soTienDuKien = 50_000m,
+            lyDo = "Pet đã DONE hết"
+        });
+        waiverDone.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
     private sealed class StubFileStorageService : IFileStorageService

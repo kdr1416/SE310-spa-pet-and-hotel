@@ -9,6 +9,7 @@ using PetSpa.Api.Data;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Care;
+using PetSpa.Core.DTOs.Scheduling;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Entities.Scheduling;
@@ -186,6 +187,10 @@ public sealed class AdminOperationsService(
 
             await AcquireAdvisoryLockAsync($"admin-ops:vaccine:{actorId}:{request.RequestId:N}", ct);
 
+            actor = await FindActorAsync(actorId, SystemConfigPermission, ct);
+            if (actor is null)
+                return Forbidden<BookingResponse>("Bạn không có quyền cấu hình chính sách tiêm chủng.");
+
             var replay = await FindReplayAsync<BookingResponse>(actorId, VaccinationOverrideAction, request.RequestId, fingerprint, ct);
             if (replay is not null)
                 return replay;
@@ -195,13 +200,6 @@ public sealed class AdminOperationsService(
                 return NotFound<BookingResponse>("Không tìm thấy đơn đặt lịch.");
 
             var booking = await BookingProjection.IncludeDetails(db.DonDatLichSet)
-                .Include(b => b.ChiTietDonDonDatLichItems)
-                    .ThenInclude(p => p.DichVuTrongDonChiTietDonItems)
-                        .ThenInclude(s => s.DichVu)
-                .Include(b => b.ChiTietDonDonDatLichItems)
-                    .ThenInclude(p => p.DichVuTrongDonChiTietDonItems)
-                        .ThenInclude(s => s.ThanhPhanDichVuTrongDonDichVuTrongDonItems)
-                            .ThenInclude(c => c.DichVu)
                 .SingleOrDefaultAsync(b => b.Id == bookingId, ct);
 
             if (booking is null)
@@ -243,7 +241,7 @@ public sealed class AdminOperationsService(
             var now = clock.GetUtcNow();
             booking.UpdatedAt = now;
 
-            var dto = BookingProjection.ProjectCurrent(booking, configuration, includeInternalDetails: false);
+            var dto = WithoutQr(BookingProjection.ProjectCurrent(booking, configuration, includeInternalDetails: false));
             db.AuditLogSet.Add(new AuditLog
             {
                 ActorId = actorId,
@@ -307,6 +305,10 @@ public sealed class AdminOperationsService(
 
             await AcquireAdvisoryLockAsync($"admin-ops:waiver:{actorId}:{request.RequestId:N}", ct);
 
+            actor = await FindActorAsync(actorId, InvoiceCollectPermission, ct);
+            if (actor is null)
+                return Forbidden<Acknowledged>("Bạn không có quyền ghi nhận miễn phụ phí đón trễ.");
+
             var replay = await FindReplayAsync<Acknowledged>(actorId, LateFeeWaiverAction, request.RequestId, fingerprint, ct);
             if (replay is not null)
                 return replay;
@@ -317,13 +319,14 @@ public sealed class AdminOperationsService(
 
             var booking = await db.DonDatLichSet
                 .Include(b => b.HoaDonDonDatLichItems)
+                .Include(b => b.ChiTietDonDonDatLichItems)
                 .SingleOrDefaultAsync(b => b.Id == bookingId, ct);
 
             if (booking is null)
                 return NotFound<Acknowledged>("Không tìm thấy đơn đặt lịch.");
 
-            if (booking.TrangThai is not (BookingState.CONFIRMED or BookingState.IN_PROGRESS))
-                return Conflict<Acknowledged>("INVALID_TRANSITION", "Đơn phải ở trạng thái CONFIRMED hoặc IN_PROGRESS để miễn phụ phí đón trễ.");
+            if (booking.TrangThai != BookingState.IN_PROGRESS)
+                return Conflict<Acknowledged>("INVALID_TRANSITION", "Chỉ được miễn phụ phí đón trễ khi đơn đang ở trạng thái IN_PROGRESS.");
 
             var paidInvoice = booking.HoaDonDonDatLichItems
                 .OrderByDescending(h => h.Id)
@@ -331,6 +334,12 @@ public sealed class AdminOperationsService(
 
             if (paidInvoice is null)
                 return Conflict<Acknowledged>("INVALID_TRANSITION", "Chỉ được miễn phụ phí đón trễ khi đơn đã có hóa đơn PAID.");
+
+            var hasPendingHandoverPet = booking.ChiTietDonDonDatLichItems
+                .Any(p => p.TrangThaiChamSoc is not (PetCareState.DONE or PetCareState.CANCELLED));
+
+            if (!hasPendingHandoverPet)
+                return Conflict<Acknowledged>("INVALID_TRANSITION", "Không còn thú cưng chưa hoàn tất bàn giao để miễn phụ phí đón trễ.");
 
             var now = clock.GetUtcNow();
             var ack = new Acknowledged(true, "Đã ghi nhận miễn phụ phí đón trễ sau thanh toán.");
@@ -399,6 +408,10 @@ public sealed class AdminOperationsService(
 
             await AcquireAdvisoryLockAsync(lockKey, ct);
 
+            actor = await FindActorAsync(actorId, SystemConfigPermission, ct);
+            if (actor is null)
+                return Forbidden<T>("Bạn không có quyền cấu hình hệ thống.");
+
             var replay = await FindReplayAsync<T>(actorId, action, requestId, fingerprint, ct);
             if (replay is not null)
                 return replay;
@@ -458,23 +471,45 @@ public sealed class AdminOperationsService(
             overridesMap[lineId.ToString()] = yeuCau;
         root["dichVuTiemChung"] = overridesMap;
 
+        var rootLegacyRequired = root["yeuCauTiemChung"] is JsonValue legacyVal &&
+            legacyVal.TryGetValue<bool>(out var legacyBool) && legacyBool;
+
         var petsArray = root["thuCung"] as JsonArray ?? new JsonArray();
         root["thuCung"] = petsArray;
 
         foreach (var pet in targetPets)
         {
-            var effectiveRequired = pet.DichVuTrongDonChiTietDonItems
-                .Where(line => line.TrangThai != OrderServiceState.HUY)
-                .Any(line =>
-                {
-                    if (overridesMap[line.Id.ToString()] is JsonValue val && val.TryGetValue<bool>(out var overridden))
-                        return overridden;
-                    return line.DichVu?.YeuCauTiemChung == true ||
-                           line.ThanhPhanDichVuTrongDonDichVuTrongDonItems.Any(part => part.DichVu?.YeuCauTiemChung == true);
-                });
-
             var entry = petsArray.OfType<JsonObject>()
                 .FirstOrDefault(obj => obj["maChiTietDon"] is JsonValue v && v.TryGetValue<int>(out var id) && id == pet.Id);
+
+            var existingPetRequired = entry?["yeuCauTiemChung"] is JsonValue petVal && petVal.TryGetValue<bool>(out var petBool)
+                ? petBool
+                : rootLegacyRequired;
+
+            var activeLines = pet.DichVuTrongDonChiTietDonItems
+                .Where(line => line.TrangThai != OrderServiceState.HUY)
+                .ToArray();
+
+            var anyExplicitTrue = false;
+            var allExplicitFalse = activeLines.Length > 0;
+            foreach (var line in activeLines)
+            {
+                if (overridesMap[line.Id.ToString()] is JsonValue val && val.TryGetValue<bool>(out var overridden))
+                {
+                    if (overridden)
+                    {
+                        anyExplicitTrue = true;
+                        allExplicitFalse = false;
+                        break;
+                    }
+                }
+                else
+                {
+                    allExplicitFalse = false;
+                }
+            }
+
+            var effectiveRequired = anyExplicitTrue || (!allExplicitFalse && existingPetRequired);
 
             if (entry is null)
             {
@@ -493,6 +528,9 @@ public sealed class AdminOperationsService(
 
         return root.ToJsonString(JsonOptions);
     }
+
+    private static BookingResponse WithoutQr(BookingResponse response) =>
+        response.HoaDon is null ? response : response with { HoaDon = response.HoaDon with { Qr = null } };
 
     private static JsonObject ParseObjectOrEmpty(string? raw)
     {

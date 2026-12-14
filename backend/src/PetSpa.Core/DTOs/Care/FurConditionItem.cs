@@ -60,5 +60,8 @@ public sealed class FurConditionsWriteRequest : ContractCommand
             if (ma.Length > 0 && !codes.Add(ma))
                 yield return new ValidationResult("Mã tình trạng lông không được trùng lặp.", [$"Items[{i}].Ma"]);
         }
+
+        if (!Items.Any(item => item is not null && item.DangHoatDong))
+            yield return new ValidationResult("Phải có ít nhất một tình trạng lông đang hoạt động.", [nameof(Items)]);
     }
 }
