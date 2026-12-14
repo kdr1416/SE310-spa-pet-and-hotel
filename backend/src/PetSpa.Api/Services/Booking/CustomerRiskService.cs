@@ -33,11 +33,13 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
         if (string.IsNullOrWhiteSpace(phone))
             return "****";
 
-        var trimmed = phone.Trim();
-        if (trimmed.Length < 9)
+        var digits = new string(phone.Where(c => c is >= '0' and <= '9').ToArray());
+        if (digits.Length == 11 && digits.StartsWith("84", StringComparison.Ordinal))
+            digits = "0" + digits[2..];
+        if (digits.Length < 9)
             return "****";
 
-        return string.Concat(trimmed.AsSpan(0, 3), "****", trimmed.AsSpan(trimmed.Length - 3));
+        return string.Concat(digits.AsSpan(0, 3), "****", digits.AsSpan(digits.Length - 3));
     }
 
     public async Task<ApiResponse<PageCustomerRiskItem>> ListAsync(
@@ -49,10 +51,10 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
                 return ApiResponse<PageCustomerRiskItem>.Fail(
                     "Nhân viên không có quyền quản lý cảnh báo khách hàng.", "FORBIDDEN", traceId: traceId);
 
-            var filter = string.IsNullOrWhiteSpace(loai) ? "ALL" : loai.Trim().ToUpperInvariant();
+            var filter = string.IsNullOrWhiteSpace(loai) ? "FLAGGED" : loai.Trim().ToUpperInvariant();
             var errors = new List<ApiErrorItem>();
-            if (filter is not ("ALL" or "FLAGGED" or "SUGGESTED"))
-                errors.Add(new ApiErrorItem { Field = "loai", Message = "Loại lọc phải là ALL, FLAGGED hoặc SUGGESTED." });
+            if (filter is not ("FLAGGED" or "SUGGESTED"))
+                errors.Add(new ApiErrorItem { Field = "loai", Message = "Loại lọc phải là FLAGGED hoặc SUGGESTED." });
             if (page < 1)
                 errors.Add(new ApiErrorItem { Field = "page", Message = "Số trang phải lớn hơn hoặc bằng 1." });
             if (size is < 1 or > 100)
@@ -76,9 +78,7 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
                 "SUGGESTED" => suggestedIds.Count == 0
                     ? candidates.Where(_ => false)
                     : candidates.Where(k => k.MucCanhBao == CustomerRiskLevel.NONE && suggestedIds.Contains(k.Id)),
-                _ => suggestedIds.Count == 0
-                    ? candidates.Where(k => k.MucCanhBao != CustomerRiskLevel.NONE)
-                    : candidates.Where(k => k.MucCanhBao != CustomerRiskLevel.NONE || suggestedIds.Contains(k.Id))
+                _ => throw new InvalidOperationException("Unexpected validated risk filter.")
             };
 
             var total = await candidates.CountAsync(cancellationToken);
@@ -87,8 +87,7 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
                 return ApiResponse<PageCustomerRiskItem>.Ok(new PageCustomerRiskItem([], page, size, total));
 
             var matched = await candidates
-                .OrderBy(k => k.MucCanhBao == CustomerRiskLevel.NONE ? 1 : 0)
-                .ThenBy(k => k.Id)
+                .OrderBy(k => k.Id)
                 .Skip((int)offset)
                 .Take(size)
                 .ToListAsync(cancellationToken);
@@ -152,6 +151,13 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
                     ? ApiResponse<CustomerRiskItemDto>.Ok(JsonSerializer.Deserialize<CustomerRiskItemDto>(replay.KetQua!, JsonOptions)!)
                     : ApiResponse<CustomerRiskItemDto>.Fail(
                         "RequestId đã được sử dụng với dữ liệu khác.", "IDEMPOTENCY_CONFLICT", traceId: traceId);
+            }
+
+            if (db.Database.IsRelational())
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT id FROM khach_hang WHERE id = {customerId} AND deleted_at IS NULL FOR UPDATE",
+                    cancellationToken);
             }
 
             var customer = await db.KhachHangSet.SingleOrDefaultAsync(
@@ -229,14 +235,15 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
     private async Task<Dictionary<int, (int NoShow90, int LateCancel90)>> Load90DayViolationsAsync(
         int? customerId, CancellationToken cancellationToken)
     {
-        var todayHcm = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), BusinessTimeZone).DateTime);
-        var cutoffDay = todayHcm.AddDays(-90);
+        var now = clock.GetUtcNow();
+        var todayHcm = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, BusinessTimeZone).DateTime);
+        var cutoffDay = todayHcm.AddDays(-89);
 
         var query = db.DonDatLichSet.AsNoTracking()
             .Where(b => b.TrangThai == BookingState.CANCELLED
                 && b.KhungGio.Ngay >= cutoffDay
-                && (b.LoaiHuy == CancellationType.NO_SHOW
-                    || (b.LoaiHuy == CancellationType.CUSTOMER_CANCELLED && b.HuyAt != null)));
+                && ((b.LoaiHuy == CancellationType.NO_SHOW && b.KhungGio.Ngay <= todayHcm)
+                    || (b.LoaiHuy == CancellationType.CUSTOMER_CANCELLED && b.HuyAt != null && b.HuyAt <= now)));
 
         if (customerId.HasValue)
             query = query.Where(b => b.KhachHangId == customerId.Value);
