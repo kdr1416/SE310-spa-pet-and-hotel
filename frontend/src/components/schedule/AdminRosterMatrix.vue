@@ -97,6 +97,20 @@
               >
                 Thiếu người ({{ dayMissingShifts(day).length }})
               </div>
+              <div
+                v-else-if="daySlotState(day) === 'closed'"
+                :data-testid="`roster-day-closed-${day}`"
+                class="mt-1 inline-flex items-center gap-1 rounded bg-stone-200 px-1.5 py-0.5 text-[10px] font-semibold text-stone-700"
+              >
+                Đóng nhận khách
+              </div>
+              <div
+                v-else-if="daySlotState(day) === 'unknown'"
+                :data-testid="`roster-day-unknown-${day}`"
+                class="mt-1 inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600"
+              >
+                Chưa có dữ liệu mở ca
+              </div>
             </th>
           </tr>
         </thead>
@@ -221,14 +235,18 @@ const employees = computed(() => {
   return Array.from(map.values()).sort((a, b) => a.maNhanVien - b.maNhanVien);
 });
 
-// Kiểm tra ca thiếu người: slot mở nhận khách (hoặc mặc định ca hoạt động nếu chưa truyền openSlots) nhưng 0 nhân viên APPROVED (R4.2)
+function slotStatus(day, maCa) {
+  const slotInfo = props.openSlots.find((s) => s.ngay === day && s.maCa === maCa);
+  if (!slotInfo) return "unknown";
+  return slotInfo.moNhanKhach === false ? "closed" : "open";
+}
+
+// Kiểm tra ca thiếu người: chỉ đánh cảnh báo cho slot đã biết mở nhận khách ('open') và 0 nhân viên APPROVED (R4.2, Q3)
 const understaffedSlots = computed(() => {
   const gaps = [];
   for (const day of props.days) {
     for (const shift of activeShifts.value) {
-      const slotInfo = props.openSlots.find((s) => s.ngay === day && s.maCa === shift.maCa);
-      const isOpen = slotInfo ? slotInfo.moNhanKhach !== false : true;
-      if (!isOpen) continue;
+      if (slotStatus(day, shift.maCa) !== "open") continue;
       const hasApproved = props.registrations.some(
         (r) => r.ngay === day && r.maCa === shift.maCa && r.trangThai === "APPROVED",
       );
@@ -242,6 +260,14 @@ const understaffedSlots = computed(() => {
 
 function dayMissingShifts(day) {
   return understaffedSlots.value.filter((g) => g.ngay === day);
+}
+
+function daySlotState(day) {
+  if (!activeShifts.value.length) return "unknown";
+  const statuses = activeShifts.value.map((s) => slotStatus(day, s.maCa));
+  if (statuses.every((st) => st === "closed")) return "closed";
+  if (statuses.some((st) => st === "unknown")) return "unknown";
+  return "open";
 }
 
 function employeeDayItems(maNhanVien, day) {

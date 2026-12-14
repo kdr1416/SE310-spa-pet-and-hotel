@@ -68,7 +68,6 @@
       v-if="!admin"
       :registrations="items"
       :shifts="shiftRows"
-      :today-iso="today"
     />
 
     <!-- Admin: Open Shift Window (E54) -->
@@ -654,9 +653,11 @@ async function loadShiftMetadata() {
     const res = await catalogService.getBookingOptions({ ngay: today });
     if (res?.success && Array.isArray(res.data?.ca) && res.data.ca.length) {
       shiftRows.value = res.data.ca;
-      openSlots.value = res.data.ca
-        .filter((c) => c.maKhungGio)
-        .map((c) => ({ ngay: res.data.ngay ?? today, maCa: c.maCa, moNhanKhach: c.moNhanKhach }));
+      openSlots.value = res.data.ca.map((c) => ({
+        ngay: res.data.ngay ?? today,
+        maCa: c.maCa,
+        moNhanKhach: Boolean(c.moNhanKhach),
+      }));
     }
   } catch {
     // Keep default shift labels if booking-options is unavailable.

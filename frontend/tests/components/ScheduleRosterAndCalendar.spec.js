@@ -2,7 +2,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import PrimeVue from "primevue/config";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const scheduleApi = vi.hoisted(() => ({
   getWorkSchedule: vi.fn(),
@@ -21,6 +21,7 @@ const catalogApi = vi.hoisted(() => ({
 vi.mock("../../src/services/api/scheduleService", () => ({ scheduleService: scheduleApi }));
 vi.mock("../../src/services/api/catalogService", () => ({ catalogService: catalogApi }));
 
+import AdminRosterMatrix from "../../src/components/schedule/AdminRosterMatrix.vue";
 import LiveScheduleWorkspace from "../../src/components/schedule/LiveScheduleWorkspace.vue";
 import UpcomingShiftsCard from "../../src/components/schedule/UpcomingShiftsCard.vue";
 import { useAuthStore } from "../../src/stores/auth";
@@ -41,6 +42,10 @@ describe("S3-U2 UpcomingShiftsCard & Staff Calendar (AC4.1, AC4.3)", () => {
     vi.resetAllMocks();
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("renders up to 3 upcoming APPROVED shifts from today and ignores past or PENDING shifts (AC4.3)", () => {
     const today = "2026-12-15";
     const shifts = [
@@ -57,7 +62,7 @@ describe("S3-U2 UpcomingShiftsCard & Staff Calendar (AC4.1, AC4.3)", () => {
     ];
 
     const wrapper = mount(UpcomingShiftsCard, {
-      props: { registrations, shifts, todayIso: today },
+      props: { registrations, shifts, todayIso: today, nowTime: "08:00:00" },
     });
 
     expect(wrapper.find('[data-testid="upcoming-shift-1"]').exists()).toBe(false);
@@ -67,6 +72,46 @@ describe("S3-U2 UpcomingShiftsCard & Staff Calendar (AC4.1, AC4.3)", () => {
     expect(wrapper.find('[data-testid="upcoming-shift-5"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="upcoming-shift-6"]').exists()).toBe(false);
     expect(wrapper.text()).toContain("2 bé");
+    wrapper.unmount();
+  });
+
+  it("drops ended shifts reactively across shift end and VN midnight, sorts by shift time, and cleans up interval on unmount (COR-W1-17)", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-15T11:59:00+07:00"));
+    const clearSpy = vi.spyOn(globalThis, "clearInterval");
+
+    const shifts = [
+      { maCa: 1, tenCa: "Ca Sáng", gioBatDau: "08:00:00", gioKetThuc: "12:00:00" },
+      { maCa: 2, tenCa: "Ca Chiều", gioBatDau: "13:00:00", gioKetThuc: "17:00:00" },
+      { maCa: 5, tenCa: "Ca Sớm", gioBatDau: "06:00:00", gioKetThuc: "08:00:00" },
+    ];
+    const registrations = [
+      { maDangKy: 101, maCa: 1, ngay: "2026-12-15", trangThai: "APPROVED", soPetDuocGan: 1 },
+      { maDangKy: 102, maCa: 2, ngay: "2026-12-15", trangThai: "APPROVED", soPetDuocGan: 2 },
+      { maDangKy: 103, maCa: 1, ngay: "2026-12-16", trangThai: "APPROVED", soPetDuocGan: 3 },
+      { maDangKy: 104, maCa: 5, ngay: "2026-12-16", trangThai: "APPROVED", soPetDuocGan: 4 },
+    ];
+
+    const wrapper = mount(UpcomingShiftsCard, {
+      props: { registrations, shifts },
+    });
+
+    const renderedIds = () =>
+      wrapper.findAll('li[data-testid^="upcoming-shift-"]').map((el) => el.attributes("data-testid"));
+
+    // 11:59+07:00 -> [today Ca 1 (101), today Ca 2 (102), tomorrow Ca 5 06:00 (104)]
+    expect(renderedIds()).toEqual(["upcoming-shift-101", "upcoming-shift-102", "upcoming-shift-104"]);
+
+    // Advance 2 minutes -> 12:01+07:00: Ca 1 today ended -> [today Ca 2 (102), tomorrow Ca 5 (104), tomorrow Ca 1 (103)]
+    await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
+    expect(renderedIds()).toEqual(["upcoming-shift-102", "upcoming-shift-104", "upcoming-shift-103"]);
+
+    // Advance 12 hours -> 2026-12-16T00:01+07:00: all 2026-12-15 shifts gone -> [tomorrow Ca 5 (104), tomorrow Ca 1 (103)]
+    await vi.advanceTimersByTimeAsync(12 * 60 * 60 * 1000);
+    expect(renderedIds()).toEqual(["upcoming-shift-104", "upcoming-shift-103"]);
+
+    wrapper.unmount();
+    expect(clearSpy).toHaveBeenCalled();
   });
 
   it("queries E27 only for self as STAFF and toggles between week and month views (AC4.1, AC4.3)", async () => {
@@ -188,5 +233,126 @@ describe("S3-U2 Admin Roster & Quick Approval (AC4.4, AC4.5)", () => {
       expect.objectContaining({ maDangKy: 21, quyetDinh: "APPROVE" }),
     );
     expect(wrapper.find('[data-testid="roster-approve-21"]').exists()).toBe(false);
+  });
+
+  it("AdminRosterMatrix distinguishes open, closed, and unknown slots across a multi-day fixture (COR-W1-13)", () => {
+    const days = ["2026-12-15", "2026-12-16", "2026-12-17"];
+    const shifts = [
+      { maCa: 1, tenCa: "Ca Sáng", gioBatDau: "08:00:00", gioKetThuc: "12:00:00" },
+      { maCa: 2, tenCa: "Ca Chiều", gioBatDau: "13:00:00", gioKetThuc: "17:00:00" },
+    ];
+    const openSlots = [
+      { ngay: "2026-12-15", maCa: 1, moNhanKhach: true },
+      { ngay: "2026-12-15", maCa: 2, moNhanKhach: false },
+      { ngay: "2026-12-16", maCa: 1, moNhanKhach: false },
+      { ngay: "2026-12-16", maCa: 2, moNhanKhach: false },
+    ];
+
+    const wrapper = mount(AdminRosterMatrix, {
+      props: {
+        days,
+        shifts,
+        registrations: [],
+        openSlots,
+        spanDays: 7,
+        todayIso: "2026-12-15",
+      },
+    });
+
+    // Only 2026-12-15 Ca Sáng (open, 0 APPROVED) is understaffed
+    const banner = wrapper.find('[data-testid="understaffed-banner"]');
+    expect(banner.exists()).toBe(true);
+    expect(banner.text()).toContain("Thiếu người");
+    expect(banner.text()).toContain("1");
+    expect(banner.text()).toContain("Ca Sáng");
+    expect(banner.text()).not.toContain("Ca Chiều");
+
+    // 2026-12-16: both shifts closed -> closed badge, NOT unknown
+    expect(wrapper.find('[data-testid="roster-day-closed-2026-12-16"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="roster-day-unknown-2026-12-16"]').exists()).toBe(false);
+
+    // 2026-12-17: no openSlots entries -> unknown badge, NOT closed and NOT understaffed
+    expect(wrapper.find('[data-testid="roster-day-unknown-2026-12-17"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="roster-day-closed-2026-12-17"]').exists()).toBe(false);
+    expect(banner.text()).not.toContain("17/12");
+  });
+
+  it("LiveScheduleWorkspace preserves closed/holiday slots when maKhungGio is null and keeps 1 E27 + 1 booking-options call", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    useAuthStore().user = {
+      maNhanVien: 1,
+      tenNhanVien: "Admin Tuấn",
+      vaiTro: "ADMIN",
+      isActive: true,
+      quyen: ["SCHEDULE_APPROVE"],
+    };
+
+    const today = localDate();
+    const wk = weekDays();
+    catalogApi.getBookingOptions.mockResolvedValue({
+      success: true,
+      data: {
+        ngay: today,
+        ca: [
+          {
+            maCa: 1,
+            tenCa: "Ca Sáng",
+            gioBatDau: "08:00:00",
+            gioKetThuc: "12:00:00",
+            maKhungGio: null,
+            moNhanKhach: false,
+          },
+        ],
+      },
+    });
+    scheduleApi.listShiftWindows.mockResolvedValue({ success: true, data: [] });
+    scheduleApi.getWorkSchedule.mockResolvedValue({ success: true, data: [] });
+
+    const wrapper = mount(LiveScheduleWorkspace, {
+      props: { admin: true },
+      global: globalMountOptions(pinia),
+    });
+    await flushPromises();
+
+    const roster = wrapper.findComponent(AdminRosterMatrix);
+    expect(roster.exists()).toBe(true);
+    expect(roster.props("openSlots")).toContainEqual({
+      ngay: today,
+      maCa: 1,
+      moNhanKhach: false,
+    });
+    expect(wrapper.find('[data-testid="understaffed-banner"]').exists()).toBe(false);
+    expect(wrapper.find(`[data-testid="roster-day-closed-${today}"]`).exists()).toBe(true);
+    expect(wrapper.find(`[data-testid="roster-day-unknown-${today}"]`).exists()).toBe(false);
+
+    // Switch to 14 days: 1 E27 call, total getBookingOptions stays 1 (no N+1)
+    scheduleApi.getWorkSchedule.mockClear();
+    await wrapper.get('[data-testid="roster-span-14"]').trigger("click");
+    await flushPromises();
+    expect(scheduleApi.getWorkSchedule).toHaveBeenCalledTimes(1);
+    expect(catalogApi.getBookingOptions).toHaveBeenCalledTimes(1);
+
+    // Navigate next and prev period (keyboard-accessible native buttons, not disabled)
+    scheduleApi.getWorkSchedule.mockClear();
+    const nextBtn = wrapper.get('[data-testid="nav-next-period"]');
+    expect(nextBtn.element.tagName).toBe("BUTTON");
+    expect(nextBtn.attributes("type")).toBe("button");
+    expect(nextBtn.attributes("disabled")).toBeUndefined();
+    await nextBtn.trigger("click");
+    await flushPromises();
+    expect(scheduleApi.getWorkSchedule).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tuNgay: addDays(wk[0], 7) }),
+    );
+    const prevBtn = wrapper.get('[data-testid="nav-prev-period"]');
+    expect(prevBtn.element.tagName).toBe("BUTTON");
+    expect(prevBtn.attributes("type")).toBe("button");
+    expect(prevBtn.attributes("disabled")).toBeUndefined();
+    await prevBtn.trigger("click");
+    await flushPromises();
+    expect(scheduleApi.getWorkSchedule).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tuNgay: wk[0] }),
+    );
+    expect(catalogApi.getBookingOptions).toHaveBeenCalledTimes(1);
   });
 });

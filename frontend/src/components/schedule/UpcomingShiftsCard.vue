@@ -47,22 +47,65 @@
 </template>
 
 <script setup>
-import { computed } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import EmptyState from "@/components/shared/EmptyState.vue";
 import StatusBadge from "@/components/shared/StatusBadge.vue";
-import { localDate } from "@/utils/dates";
+import { localDate, localTime } from "@/utils/dates";
 import { formatTime } from "@/utils/formatters";
 
 const props = defineProps({
   registrations: { type: Array, default: () => [] },
   shifts: { type: Array, default: () => [] },
-  todayIso: { type: String, default: () => localDate() },
+  todayIso: { type: String, default: "" },
+  nowTime: { type: String, default: "" },
 });
 
+const nowMs = ref(Date.now());
+let timerId = null;
+
+onMounted(() => {
+  timerId = setInterval(() => {
+    nowMs.value = Date.now();
+  }, 30_000);
+});
+
+onBeforeUnmount(() => {
+  if (timerId != null) {
+    clearInterval(timerId);
+    timerId = null;
+  }
+});
+
+const effectiveTodayIso = computed(() => props.todayIso || localDate(new Date(nowMs.value)));
+const effectiveNowTime = computed(() => props.nowTime || localTime(new Date(nowMs.value)));
+
+function findShift(maCa) {
+  return props.shifts.find((s) => s.maCa === maCa) ?? null;
+}
+
 const upcomingShifts = computed(() => {
+  const today = effectiveTodayIso.value;
+  const nowTime = effectiveNowTime.value;
   return [...props.registrations]
-    .filter((r) => r.trangThai === "APPROVED" && r.ngay >= props.todayIso)
-    .sort((a, b) => a.ngay.localeCompare(b.ngay) || a.maCa - b.maCa || a.maDangKy - b.maDangKy)
+    .filter((r) => {
+      if (r.trangThai !== "APPROVED") return false;
+      if (r.ngay > today) return true;
+      if (r.ngay < today) return false;
+      const shift = findShift(r.maCa);
+      if (!shift?.gioKetThuc) return true;
+      return shift.gioKetThuc > nowTime;
+    })
+    .sort((a, b) => {
+      const dateCmp = a.ngay.localeCompare(b.ngay);
+      if (dateCmp !== 0) return dateCmp;
+      const sa = findShift(a.maCa);
+      const sb = findShift(b.maCa);
+      const startCmp = (sa?.gioBatDau ?? "").localeCompare(sb?.gioBatDau ?? "");
+      if (startCmp !== 0) return startCmp;
+      const endCmp = (sa?.gioKetThuc ?? "").localeCompare(sb?.gioKetThuc ?? "");
+      if (endCmp !== 0) return endCmp;
+      return a.maCa - b.maCa || a.maDangKy - b.maDangKy;
+    })
     .slice(0, 3);
 });
 
