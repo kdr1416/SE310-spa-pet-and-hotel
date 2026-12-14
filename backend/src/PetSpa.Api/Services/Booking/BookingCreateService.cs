@@ -314,7 +314,6 @@ public sealed class BookingCreateService(
                 if (!string.IsNullOrWhiteSpace(booking.EmailSnapshot))
                 {
                     booking.EmailDelivery = "QUEUED";
-                    booking.EmailAttemptAt = now;
                 }
 
                 response = BookingProjection.Project(booking);

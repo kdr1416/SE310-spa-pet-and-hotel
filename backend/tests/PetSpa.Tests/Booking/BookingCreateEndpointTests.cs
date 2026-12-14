@@ -298,7 +298,7 @@ public sealed class BookingCreateEndpointTests
         await using var db = fixture.Database.CreateContext();
         var booking = await db.DonDatLichSet.SingleAsync();
         Assert.Equal("QUEUED", booking.EmailDelivery);
-        Assert.NotNull(booking.EmailAttemptAt);
+        Assert.Null(booking.EmailAttemptAt);
         Assert.Single(await db.EmailOutboxSet.Where(x => x.DonDatLichId == booking.Id && x.Loai == "BOOKING_CREATED").ToListAsync());
         Assert.Equal(0, fixture.Email.Attempts);
     }
