@@ -78,7 +78,8 @@ public sealed class BookingCreateService(
                     k => k.DeletedAt == null && k.SoDienThoai == request.LienHe.SoDienThoai && k.MucCanhBao == CustomerRiskLevel.BLOCKED,
                     cancellationToken);
                 if (blockedByPhone)
-                    return Failure("BOOKING_NOT_ALLOWED", "Vui lòng liên hệ quầy để đặt lịch.");
+                    return await FindReplayWithKeyLockAsync(request.RequestId, fingerprint, isInternal, cancellationToken)
+                        ?? Failure("BOOKING_NOT_ALLOWED", "Vui lòng liên hệ quầy để đặt lịch.");
             }
 
             if (await proofs.ResolveAsync(request, lockChallenges: false, cancellationToken, isInternal) is null)
@@ -127,6 +128,11 @@ public sealed class BookingCreateService(
                 var proof = await proofs.ResolveAsync(request, lockChallenges: db.Database.IsRelational(), cancellationToken, isInternal);
                 if (proof is null)
                     return InvalidProof();
+
+                if (!isInternal && await db.KhachHangSet.AsNoTracking().AnyAsync(
+                    k => k.DeletedAt == null && k.SoDienThoai == request.LienHe.SoDienThoai
+                        && k.MucCanhBao == CustomerRiskLevel.BLOCKED, cancellationToken))
+                    return Failure("BOOKING_NOT_ALLOWED", "Vui lòng liên hệ quầy để đặt lịch.");
 
                 if (proof.CustomerId is { } proofCustomerId)
                 {
