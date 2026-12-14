@@ -21,58 +21,85 @@ public sealed class ReminderScheduler(
         var windowStart = now.AddHours(23);
         var windowEnd = now.AddHours(25);
 
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
-        var outbox = scope.ServiceProvider.GetRequiredService<IEmailOutbox>();
+        List<int> candidateIds;
+        await using (var queryScope = scopes.CreateAsyncScope())
+        {
+            var queryDb = queryScope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            candidateIds = await queryDb.DonDatLichSet.AsNoTracking()
+                .Where(b => b.TrangThai == BookingState.CONFIRMED
+                    && b.BatDauDuKien > windowStart
+                    && b.BatDauDuKien <= windowEnd
+                    && !string.IsNullOrWhiteSpace(b.EmailSnapshot))
+                .OrderBy(b => b.Id)
+                .Select(b => b.Id)
+                .ToListAsync(cancellationToken);
+        }
 
-        var candidates = await db.DonDatLichSet.AsNoTracking()
-            .Where(b => b.TrangThai == BookingState.CONFIRMED
-                && b.BatDauDuKien > windowStart
-                && b.BatDauDuKien <= windowEnd
-                && !string.IsNullOrWhiteSpace(b.EmailSnapshot))
-            .Select(b => new { b.Id, b.KhungGio.Ngay, b.KhungGio.CaLamViecId })
-            .OrderBy(b => b.Id)
-            .ToListAsync(cancellationToken);
-
-        if (candidates.Count == 0)
+        if (candidateIds.Count == 0)
             return 0;
 
-        await using var tx = db.Database.IsRelational()
-            ? await db.Database.BeginTransactionAsync(cancellationToken)
-            : null;
-
         var enqueuedCount = 0;
-        foreach (var item in candidates)
+        foreach (var bookingId in candidateIds)
         {
-            var enqueued = await outbox.EnqueueAsync(new EnqueueEmailRequest("REMINDER_24H", item.Id)
+            await using var itemScope = scopes.CreateAsyncScope();
+            var db = itemScope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            var outbox = itemScope.ServiceProvider.GetRequiredService<IEmailOutbox>();
+
+            await using var tx = db.Database.IsRelational()
+                ? await db.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+
+            // Lock booking row BEFORE enqueueing outbox to keep lock order don_dat_lich -> email_outbox.
+            if (db.Database.IsRelational())
             {
-                NgayNhac = item.Ngay,
-                CaId = item.CaLamViecId
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT id FROM don_dat_lich WHERE id = {bookingId} FOR UPDATE", cancellationToken);
+            }
+
+            var booking = await db.DonDatLichSet
+                .Include(b => b.KhungGio)
+                .SingleOrDefaultAsync(b => b.Id == bookingId, cancellationToken);
+
+            if (booking is null ||
+                booking.TrangThai != BookingState.CONFIRMED ||
+                booking.BatDauDuKien <= windowStart ||
+                booking.BatDauDuKien > windowEnd ||
+                string.IsNullOrWhiteSpace(booking.EmailSnapshot))
+            {
+                if (tx is not null)
+                    await tx.RollbackAsync(cancellationToken);
+                continue;
+            }
+
+            var enqueued = await outbox.EnqueueAsync(new EnqueueEmailRequest("REMINDER_24H", booking.Id)
+            {
+                NgayNhac = booking.KhungGio.Ngay,
+                CaId = booking.KhungGio.CaLamViecId
             }, cancellationToken);
 
             if (!enqueued)
+            {
+                if (tx is not null)
+                    await tx.RollbackAsync(cancellationToken);
                 continue;
+            }
 
             enqueuedCount++;
             if (db.Database.IsRelational())
             {
                 await db.DonDatLichSet
-                    .Where(b => b.Id == item.Id)
+                    .Where(b => b.Id == booking.Id)
                     .ExecuteUpdateAsync(u => u.SetProperty(b => b.EmailDelivery, "QUEUED"), cancellationToken);
             }
             else
             {
-                var booking = await db.DonDatLichSet.SingleOrDefaultAsync(b => b.Id == item.Id, cancellationToken);
-                if (booking is not null)
-                {
-                    booking.EmailDelivery = "QUEUED";
-                    await db.SaveChangesAsync(cancellationToken);
-                }
+                booking.EmailDelivery = "QUEUED";
+                await db.SaveChangesAsync(cancellationToken);
             }
-        }
 
-        if (tx is not null)
-            await tx.CommitAsync(cancellationToken);
+            if (tx is not null)
+                await tx.CommitAsync(cancellationToken);
+        }
 
         return enqueuedCount;
     }

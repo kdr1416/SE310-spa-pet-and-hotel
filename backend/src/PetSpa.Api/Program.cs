@@ -109,7 +109,6 @@ builder.Services.AddScoped<TrackingService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
 PetSpa.Api.Extensions.NotificationExtensions.AddNotificationOutbox(builder.Services);
-builder.Services.AddHostedService<PetSpa.Api.Services.Notification.ReminderScheduler>();
 builder.Services.AddScoped<CareOperation>();
 builder.Services.AddReporting();
 builder.Services.AddScoped<ICheckinService, CheckinService>();
