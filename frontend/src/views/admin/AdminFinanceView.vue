@@ -6,7 +6,7 @@
         :key="t.id"
         class="btn"
         :aria-pressed="tab === t.id"
-        @click="tab = t.id"
+        @click="selectTab(t.id)"
       >
         {{ t.label }}</button
       ><button class="btn ml-auto" :disabled="busy" @click="load">
@@ -139,22 +139,57 @@
       </p>
       </template>
     </section>
-    <section v-if="tab === 'reviews'" class="panel">
-      <h2>Đánh giá khách hàng (chỉ Admin)</h2>
-      <article
-        v-for="r in data.requests.filter((r) => r.type === 'REVIEW')"
-        :key="r.id"
-        class="mt-4 border-b border-primary-100 pb-4"
-      >
-        <p class="font-bold">{{ r.trackingCode }} · {{ r.rating }} / 5 sao</p>
-        <p class="muted">{{ r.note }}</p>
-      </article>
-      <p
-        v-if="!data.requests.some((r) => r.type === 'REVIEW')"
-        class="muted mt-5"
-      >
-        Chưa có đánh giá.
-      </p>
+    <section v-if="tab === 'reviews'" data-testid="admin-reviews-section" class="panel space-y-4">
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2>Đánh giá khách hàng (chỉ Admin)</h2>
+          <p v-if="!IS_MOCK_ENABLED" class="muted mt-1">Tổng cộng {{ liveReviews.tongSo }} đánh giá</p>
+        </div>
+        <label v-if="!IS_MOCK_ENABLED" class="label">
+          Lọc theo số sao
+          <select v-model="reviewStarFilter" data-testid="review-star-filter" class="field" @change="loadReviews(1)">
+            <option value="">Tất cả</option>
+            <option v-for="n in [5, 4, 3, 2, 1]" :key="n" :value="String(n)">{{ n }} sao</option>
+          </select>
+        </label>
+      </div>
+      <template v-if="!IS_MOCK_ENABLED">
+        <article
+          v-for="r in liveReviews.items"
+          :key="r.maDanhGia"
+          class="border-b border-primary-100 pb-4"
+        >
+          <p class="font-bold">
+            {{ r.trackingCode }} · {{ r.tenKhachHang }}<span v-if="r.tenThuCung"> ({{ r.tenThuCung }})</span> · {{ r.soSao }} / 5 sao
+          </p>
+          <p class="mt-1 text-sm">{{ r.binhLuan || "Khách không để lại bình luận." }}</p>
+          <p class="muted mt-1 text-xs">{{ formatDateTime(r.createdAt) }}</p>
+        </article>
+        <p v-if="!liveReviews.items.length" class="muted mt-5">
+          Chưa có đánh giá.
+        </p>
+        <div v-if="liveReviews.tongSo > liveReviews.kichThuocTrang" class="flex items-center gap-3 pt-2">
+          <button type="button" class="btn" :disabled="busy || liveReviews.trang <= 1" @click="loadReviews(liveReviews.trang - 1)">Trang trước</button>
+          <span class="muted text-sm">Trang {{ liveReviews.trang }}</span>
+          <button type="button" class="btn" :disabled="busy || liveReviews.trang * liveReviews.kichThuocTrang >= liveReviews.tongSo" @click="loadReviews(liveReviews.trang + 1)">Trang sau</button>
+        </div>
+      </template>
+      <template v-else>
+        <article
+          v-for="r in data.requests.filter((r) => r.type === 'REVIEW')"
+          :key="r.id"
+          class="mt-4 border-b border-primary-100 pb-4"
+        >
+          <p class="font-bold">{{ r.trackingCode }} · {{ r.rating }} / 5 sao</p>
+          <p class="muted">{{ r.note }}</p>
+        </article>
+        <p
+          v-if="!data.requests.some((r) => r.type === 'REVIEW')"
+          class="muted mt-5"
+        >
+          Chưa có đánh giá.
+        </p>
+      </template>
     </section>
     <section v-if="tab === 'surcharges'" class="panel">
       <h2>Cài đặt phụ phí cố định</h2>
@@ -217,6 +252,8 @@ const data = ref({
     requests: [],
     surchargeRules: [],
   }),
+  liveReviews = ref({ items: [], trang: 1, kichThuocTrang: 20, tongSo: 0 }),
+  reviewStarFilter = ref(""),
   tab = ref(IS_MOCK_ENABLED ? "prices" : "requests"),
   prices = reactive({}),
   refunds = reactive({}),
@@ -235,8 +272,26 @@ const tabs = [
     { kind: "combos", label: "Combo" },
     { kind: "rooms", label: "Hotel / đêm" },
   ];
+async function loadReviews(page = 1) {
+  if (IS_MOCK_ENABLED) return;
+  const res = await bookingService.listAdminReviews({
+    trang: page,
+    kichThuocTrang: 20,
+    soSao: reviewStarFilter.value ? Number(reviewStarFilter.value) : undefined,
+  });
+  if (res?.success) liveReviews.value = res.data;
+}
+async function selectTab(nextTab) {
+  tab.value = nextTab;
+  if (nextTab === "reviews" && !IS_MOCK_ENABLED) {
+    await perform(() => loadReviews(1));
+  }
+}
 async function get() {
-  if (!IS_MOCK_ENABLED) return;
+  if (!IS_MOCK_ENABLED) {
+    if (tab.value === "reviews") await loadReviews(liveReviews.value.trang || 1);
+    return;
+  }
   data.value = (await financeService.getFinance()).data;
   for (const g of priceGroups)
     for (const e of data.value.catalog[g.kind])

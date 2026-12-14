@@ -10,9 +10,11 @@ using PetSpa.Api.Data;
 using PetSpa.Api.Services.Storage;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
+using PetSpa.Core.DTOs.Care;
 using PetSpa.Core.DTOs.Notification;
 using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
+using PetSpa.Core.Entities.Care;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Entities.Scheduling;
 using PetSpa.Core.Enums;
@@ -235,7 +237,7 @@ public sealed class TrackingService(
             var result = BookingProjection.ProjectCurrent(booking, configuration);
             db.AuditLogSet.Add(new AuditLog
             {
-                ActorId = 0,
+                ActorId = null,
                 ActorLoai = "CUSTOMER",
                 HanhDong = "TRACKING_CANCEL",
                 LoaiDoiTuong = "DonDatLich",
@@ -305,6 +307,195 @@ public sealed class TrackingService(
 
         return ApiResponse<Acknowledged>.Ok(
             new Acknowledged(true, "Nếu email tồn tại trong hệ thống, mã theo dõi sẽ được gửi lại."));
+    }
+
+    public async Task<(ApiResponse<ReviewDto> Response, int? RetryAfterSeconds)> SubmitReviewAsync(
+        CreateTrackingReviewRequest request, IPAddress? address, string traceId, CancellationToken cancellationToken)
+    {
+        if (request.RequestId == Guid.Empty || request.SoSao is < 1 or > 5 ||
+            (request.BinhLuan is not null && request.BinhLuan.Trim().Length > 2000))
+        {
+            return (ApiResponse<ReviewDto>.Fail("Dữ liệu đánh giá không hợp lệ.", "VALIDATION_FAILED"), null);
+        }
+
+        try
+        {
+            var (bookingId, retryAfter) = await VerifyPairAsync(
+                new TrackingPair(request.SoDienThoai, request.TrackingCode), address, cancellationToken);
+            if (retryAfter is not null)
+                return (ApiResponse<ReviewDto>.Fail("Tạm khóa tra cứu. Vui lòng thử lại sau.", "RATE_LIMITED"), retryAfter);
+            if (bookingId is null)
+                return (ApiResponse<ReviewDto>.Fail("Không tìm thấy lịch hẹn với thông tin đã nhập.", "TRACKING_NOT_FOUND"), null);
+
+            await using var transaction = db.Database.IsRelational()
+                ? await db.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+            await BookingRowLock.AcquireAsync(db, bookingId.Value, cancellationToken);
+
+            var cleanComment = string.IsNullOrWhiteSpace(request.BinhLuan) ? null : request.BinhLuan.Trim();
+            var fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                bookingId = bookingId.Value,
+                request.TrackingCode,
+                request.SoDienThoai,
+                request.SoSao,
+                binhLuan = cleanComment,
+                request.MaChiTietDon,
+                request.MaDichVuTrongDon
+            }, JsonOptions)));
+
+            var replay = await db.AuditLogSet.AsNoTracking().SingleOrDefaultAsync(
+                audit => audit.HanhDong == "TRACKING_REVIEW_CREATE" && audit.RequestId == request.RequestId,
+                cancellationToken);
+            if (replay is not null)
+            {
+                var replayResponse = replay.Fingerprint == fingerprint && replay.KetQua is not null
+                    ? ApiResponse<ReviewDto>.Ok(JsonSerializer.Deserialize<ReviewDto>(replay.KetQua, JsonOptions)!, "Cảm ơn bạn đã gửi đánh giá.")
+                    : ApiResponse<ReviewDto>.Fail("RequestId đã được sử dụng với dữ liệu khác.", "IDEMPOTENCY_CONFLICT");
+                return (replayResponse, null);
+            }
+
+            var booking = await db.DonDatLichSet
+                .Include(b => b.KhachHang)
+                .Include(b => b.ChiTietDonDonDatLichItems)
+                    .ThenInclude(p => p.DichVuTrongDonChiTietDonItems)
+                .SingleOrDefaultAsync(b => b.Id == bookingId.Value, cancellationToken);
+            if (booking is null)
+                return (ApiResponse<ReviewDto>.Fail("Không tìm thấy lịch hẹn với thông tin đã nhập.", "TRACKING_NOT_FOUND"), null);
+
+            if (booking.TrangThai != BookingState.COMPLETED)
+            {
+                return (ApiResponse<ReviewDto>.Fail(
+                    "Chỉ có thể gửi đánh giá sau khi lịch hẹn đã hoàn tất.",
+                    "INVALID_TRANSITION"), null);
+            }
+
+            var alreadyReviewed = await db.DanhGiaSet.AsNoTracking().AnyAsync(
+                r => r.DonDatLichId == booking.Id && r.ChiTietDonId == request.MaChiTietDon,
+                cancellationToken);
+            if (alreadyReviewed)
+            {
+                return (ApiResponse<ReviewDto>.Fail(
+                    "Đơn đặt lịch này đã được gửi đánh giá trước đó.",
+                    "REVIEW_ALREADY_EXISTS"), null);
+            }
+
+            ChiTietDon? targetPet = null;
+            if (request.MaChiTietDon.HasValue)
+            {
+                targetPet = booking.ChiTietDonDonDatLichItems.SingleOrDefault(p => p.Id == request.MaChiTietDon.Value);
+                if (targetPet is null)
+                    return (ApiResponse<ReviewDto>.Fail("Thú cưng không thuộc đơn đặt lịch này.", "VALIDATION_FAILED"), null);
+            }
+
+            if (request.MaDichVuTrongDon.HasValue)
+            {
+                var hasService = booking.ChiTietDonDonDatLichItems
+                    .SelectMany(p => p.DichVuTrongDonChiTietDonItems)
+                    .Any(s => s.Id == request.MaDichVuTrongDon.Value &&
+                              (!request.MaChiTietDon.HasValue || s.ChiTietDonId == request.MaChiTietDon.Value));
+                if (!hasService)
+                    return (ApiResponse<ReviewDto>.Fail("Dịch vụ không thuộc đơn đặt lịch này.", "VALIDATION_FAILED"), null);
+            }
+
+            var now = clock.GetUtcNow();
+            var review = new DanhGia
+            {
+                SoSao = request.SoSao,
+                BinhLuan = cleanComment,
+                DonDatLichId = booking.Id,
+                KhachHangId = booking.KhachHangId,
+                ChiTietDonId = request.MaChiTietDon,
+                DichVuTrongDonId = request.MaDichVuTrongDon,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+            db.DanhGiaSet.Add(review);
+            await db.SaveChangesAsync(cancellationToken);
+
+            var dto = new ReviewDto(
+                review.Id,
+                booking.Id,
+                booking.TrackingCode,
+                booking.TenNguoiDat,
+                targetPet?.TenPetSnapshot,
+                review.SoSao,
+                review.BinhLuan,
+                review.CreatedAt);
+
+            db.AuditLogSet.Add(new AuditLog
+            {
+                ActorId = 0,
+                ActorLoai = "CUSTOMER",
+                HanhDong = "TRACKING_REVIEW_CREATE",
+                LoaiDoiTuong = "DanhGia",
+                DoiTuongId = review.Id,
+                RequestId = request.RequestId,
+                Fingerprint = fingerprint,
+                TraceId = traceId[..Math.Min(40, traceId.Length)],
+                Sau = JsonSerializer.Serialize(new { review.Id, review.DonDatLichId, review.SoSao }, JsonOptions),
+                KetQua = JsonSerializer.Serialize(dto, JsonOptions),
+                CreatedAt = now
+            });
+
+            await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+                await transaction.CommitAsync(cancellationToken);
+
+            return (ApiResponse<ReviewDto>.Ok(dto, "Cảm ơn bạn đã gửi đánh giá."), null);
+        }
+        catch (NpgsqlException exception) when (exception.IsTransient)
+        {
+            return (ApiResponse<ReviewDto>.Fail("Chưa thể gửi đánh giá. Vui lòng thử lại.", "TEMPORARY_FAILURE"), null);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is NpgsqlException { IsTransient: true })
+        {
+            return (ApiResponse<ReviewDto>.Fail("Chưa thể gửi đánh giá. Vui lòng thử lại.", "TEMPORARY_FAILURE"), null);
+        }
+    }
+
+    public async Task<(int StatusCode, ApiResponse<PageReview> Response)> ListAdminReviewsAsync(
+        int actorId, int trang, int kichThuocTrang, int? soSao, CancellationToken cancellationToken)
+    {
+        var hasGrant = await db.NhanVienSet.AsNoTracking().AnyAsync(e =>
+            e.Id == actorId && e.IsActive &&
+            e.NhanVienQuyenNhanVienItems.Any(g => g.MaQuyen == "REVIEW_READ"), cancellationToken);
+        if (!hasGrant)
+        {
+            return (403, ApiResponse<PageReview>.Fail(
+                "Bạn không có quyền xem đánh giá khách hàng.",
+                "FORBIDDEN"));
+        }
+
+        var page = Math.Max(1, trang);
+        var pageSize = Math.Clamp(kichThuocTrang, 1, 100);
+
+        var query = db.DanhGiaSet.AsNoTracking()
+            .Include(r => r.DonDatLich)
+            .Include(r => r.ChiTietDon)
+            .AsQueryable();
+
+        if (soSao is >= 1 and <= 5)
+            query = query.Where(r => r.SoSao == soSao.Value);
+
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query
+            .OrderByDescending(r => r.CreatedAt)
+            .ThenByDescending(r => r.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(r => new ReviewDto(
+                r.Id,
+                r.DonDatLichId,
+                r.DonDatLich.TrackingCode,
+                r.DonDatLich.TenNguoiDat,
+                r.ChiTietDon != null ? r.ChiTietDon.TenPetSnapshot : null,
+                r.SoSao,
+                r.BinhLuan,
+                r.CreatedAt))
+            .ToListAsync(cancellationToken);
+
+        return (200, ApiResponse<PageReview>.Ok(new PageReview(items, page, pageSize, total)));
     }
 
     private async Task<(int? BookingId, int? RetryAfter)> VerifyPairAsync(

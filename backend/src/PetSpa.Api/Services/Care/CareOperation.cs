@@ -325,7 +325,26 @@ internal static class CareProjection
     {
         var dto = Populate(new CareTaskBookingPet(), pet, actor, assigneeName);
         dto.CanhBao = canhBao;
+        dto.TenLoaiPhong = pet.LoaiPhong?.TenPhong;
+        var shift = pet.DonDatLich?.KhungGio?.CaLamViec;
+        dto.TenCa = shift?.TenCa;
+        dto.GioBatDauCa = shift?.GioBatDau;
+        dto.GioKetThucCa = shift?.GioKetThuc;
+        dto.MocCuoiCa = pet.DonDatLich?.MocCuoiCa;
+        dto.LoaiPet = pet.ThuCung?.LoaiPet.ToString();
+        dto.TenKhachHang = pet.DonDatLich?.KhachHang?.HoTen ?? pet.DonDatLich?.TenNguoiDat;
+        dto.SoDienThoaiCuoi4 = ExtractLastFourDigits(pet.DonDatLich?.KhachHang?.SoDienThoai ?? pet.DonDatLich?.SoDienThoaiSnapshot);
+        dto.TrackingCode = pet.DonDatLich?.TrackingCode;
+        dto.MaNhanVienPhuTrach = pet.NhanVienId;
         return dto;
+    }
+
+    internal static string? ExtractLastFourDigits(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+        var digits = new string(raw.Where(char.IsAsciiDigit).ToArray());
+        return digits.Length >= 4 ? digits[^4..] : null;
     }
 
     private static T Populate<T>(T target, ChiTietDon pet, NhanVien actor, string? assigneeName) where T : BookingPet

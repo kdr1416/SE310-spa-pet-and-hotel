@@ -81,10 +81,8 @@ public sealed class BookingCreateService(
                     k => k.DeletedAt == null && k.SoDienThoai == request.LienHe.SoDienThoai && k.MucCanhBao == CustomerRiskLevel.BLOCKED,
                     cancellationToken);
                 if (blockedByPhone)
-                    return Failure("BOOKING_NOT_ALLOWED", "Vui lòng liên hệ quầy để đặt lịch.");
-
-                if (await CountPendingByPhoneAsync(request.LienHe.SoDienThoai, cancellationToken) >= MaxPendingPerPhone)
-                    return Failure("TOO_MANY_PENDING", "Số điện thoại này đã có tối đa 3 đơn đặt lịch đang chờ xác nhận.");
+                    return await FindReplayWithKeyLockAsync(request.RequestId, fingerprint, isInternal, cancellationToken)
+                        ?? Failure("BOOKING_NOT_ALLOWED", "Vui lòng liên hệ quầy để đặt lịch.");
             }
 
             if (await proofs.ResolveAsync(request, lockChallenges: false, cancellationToken, isInternal) is null)
@@ -134,14 +132,13 @@ public sealed class BookingCreateService(
                 if (proof is null)
                     return InvalidProof();
 
-                if (!isInternal)
-                {
-                    if (db.Database.IsRelational())
-                        await LockPhonePendingKeyAsync(request.LienHe.SoDienThoai, cancellationToken);
+                if (!isInternal && db.Database.IsRelational())
+                    await LockPhonePendingKeyAsync(request.LienHe.SoDienThoai, cancellationToken);
 
-                    if (await CountPendingByPhoneAsync(request.LienHe.SoDienThoai, cancellationToken) >= MaxPendingPerPhone)
-                        return Failure("TOO_MANY_PENDING", "Số điện thoại này đã có tối đa 3 đơn đặt lịch đang chờ xác nhận.");
-                }
+                if (!isInternal && await db.KhachHangSet.AsNoTracking().AnyAsync(
+                    k => k.DeletedAt == null && k.SoDienThoai == request.LienHe.SoDienThoai
+                        && k.MucCanhBao == CustomerRiskLevel.BLOCKED, cancellationToken))
+                    return Failure("BOOKING_NOT_ALLOWED", "Vui lòng liên hệ quầy để đặt lịch.");
 
                 if (proof.CustomerId is { } proofCustomerId)
                 {
@@ -161,6 +158,9 @@ public sealed class BookingCreateService(
                         .FirstOrDefaultAsync(cancellationToken);
                     riskBadge = CustomerRiskService.ToBadge(phoneCustomer);
                 }
+
+                if (!isInternal && await CountPendingByPhoneAsync(request.LienHe.SoDienThoai, cancellationToken) >= MaxPendingPerPhone)
+                    return Failure("TOO_MANY_PENDING", "Số điện thoại này đã có tối đa 3 đơn đặt lịch đang chờ xác nhận.");
 
                 if (db.Database.IsRelational())
                 {

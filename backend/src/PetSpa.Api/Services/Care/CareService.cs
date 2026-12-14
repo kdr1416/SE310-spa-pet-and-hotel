@@ -172,6 +172,87 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
         return new OrderServiceActionResult(result.StatusCode, result.Data, result.Message, result.ErrorCode, result.Errors);
     }
 
+    public async Task<PhotoExceptionApproveResult> ApprovePhotoExceptionAsync(
+        int chiTietDonId,
+        int actorId,
+        ReasonCommand request,
+        string traceId,
+        CancellationToken cancellationToken = default)
+    {
+        var errors = new List<ApiErrorItem>();
+        if (chiTietDonId <= 0)
+            errors.Add(new ApiErrorItem { Field = "id", Message = "ID chi tiết đơn phải lớn hơn 0." });
+        if (request.RequestId == Guid.Empty)
+            errors.Add(new ApiErrorItem { Field = "requestId", Message = "requestId không được để trống." });
+        if (string.IsNullOrWhiteSpace(request.LyDo) || request.LyDo.Trim().Length > 1000)
+            errors.Add(new ApiErrorItem { Field = "lyDo", Message = "lyDo bắt buộc (1..1000 ký tự) khi duyệt ngoại lệ ảnh." });
+
+        if (errors.Count > 0)
+            return new PhotoExceptionApproveResult(400, Message: "Dữ liệu duyệt ngoại lệ ảnh không hợp lệ.",
+                ErrorCode: "VALIDATION_FAILED", Errors: errors);
+
+        var actor = await operation.FindEmployeeWithGrantAsync(actorId, "PHOTO_EXCEPTION_APPROVE", cancellationToken);
+        if (actor is null || actor.VaiTro != Role.ADMIN)
+            return new PhotoExceptionApproveResult(403, Message: "Chỉ Admin có quyền PHOTO_EXCEPTION_APPROVE mới được duyệt ngoại lệ ảnh.", ErrorCode: "FORBIDDEN");
+
+        var fingerprint = CareOperation.Fingerprint(new
+        {
+            chiTietDonId,
+            request.RequestId,
+            LyDo = request.LyDo.Trim()
+        });
+        var command = new CareCommand(chiTietDonId, actorId, request.RequestId, "PHOTO_EXCEPTION_APPROVE", "PHOTO_EXCEPTION_APPROVE", traceId, fingerprint);
+        var result = await operation.ExecuteAsync<PhotoExceptionResultDto>(command, "Đã duyệt ngoại lệ ảnh thành phẩm.", null,
+            async (validActor, now, _, _, ct) =>
+            {
+                if (validActor.VaiTro != Role.ADMIN)
+                    return CareResult<PhotoExceptionResultDto>.Forbidden();
+
+                var pet = await dbContext.ChiTietDonSet
+                    .Include(p => p.DonDatLich)
+                    .SingleOrDefaultAsync(p => p.Id == chiTietDonId, ct);
+                if (pet is null)
+                    return CareResult<PhotoExceptionResultDto>.NotFound();
+
+                if (pet.DonDatLich.TrangThai != BookingState.IN_PROGRESS ||
+                    pet.TrangThaiChamSoc is not (PetCareState.WAITING or PetCareState.IN_PROGRESS or PetCareState.PAUSED))
+                {
+                    return CareResult<PhotoExceptionResultDto>.InvalidTransition(
+                        "Chỉ có thể duyệt ngoại lệ ảnh khi đơn đang IN_PROGRESS và thú cưng đang chăm sóc.");
+                }
+
+                var dto = new PhotoExceptionResultDto(
+                    0,
+                    pet.Id,
+                    request.LyDo.Trim(),
+                    validActor.Id,
+                    validActor.TenNhanVien,
+                    now);
+
+                return new CareResult<PhotoExceptionResultDto>(
+                    200,
+                    dto,
+                    OverrideReason: request.LyDo.Trim(),
+                    Action: "PHOTO_EXCEPTION_APPROVE");
+            },
+            cancellationToken);
+
+        if (result.IsSuccess && result.Data is not null && result.Data.MaNgoaiLeAnh == 0)
+        {
+            var auditId = await dbContext.AuditLogSet.AsNoTracking()
+                .Where(a => a.ActorId == actorId && a.HanhDong == "PHOTO_EXCEPTION_APPROVE" && a.RequestId == request.RequestId)
+                .Select(a => a.Id)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (auditId > 0)
+            {
+                var enriched = result.Data with { MaNgoaiLeAnh = auditId };
+                return new PhotoExceptionApproveResult(result.StatusCode, enriched, result.Message);
+            }
+        }
+
+        return new PhotoExceptionApproveResult(result.StatusCode, result.Data, result.Message, result.ErrorCode, result.Errors);
+    }
+
     private async Task<CareResult<BookingPet>> ApplyCareActionAsync(
         int petId, NhanVien actor, CareAction request, bool hasPhoto,
         DateTimeOffset now, string? objectPath, bool preflight, CancellationToken cancellationToken)
@@ -584,5 +665,4 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
             errors.Add(new ApiErrorItem { Field = "lyDo", Message = "lyDo bắt buộc (1..1000 ký tự) khi hủy dịch vụ phát sinh." });
         return errors;
     }
-
 }
