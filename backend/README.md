@@ -315,3 +315,9 @@ dotnet test backend/PetSpa.sln -m:1
 Yêu cầu toàn suite PASS, 0 errors, 0 warnings. No-op output của ba live tests xem bằng `--filter "FullyQualifiedName~LiveIntegrationSpikeTests" --logger "console;verbosity=detailed"`. PostgreSQL regression fixture chỉ tạo/migrate/drop database `petspa_test_<GUID>` nó sở hữu; không được trỏ PETSPA_TEST_POSTGRES sang Neon.
 
 Handoff #27 ghi commit/version, topology/URL backend/frontend không nhạy cảm, ngày có slot/ca APPROVED, cách cấp tài khoản và quyền qua kênh riêng. Ghi riêng: offline regression; migration/bootstrap; API health/catalog; live Neon/Storage/SMTP; inbox delivery; cleanup; rotation. Checkpoint chưa chạy ghi **PENDING**, lỗi ghi **FAIL**, không đánh dấu live hoàn tất bằng kết quả offline. Browser nghiệm thu có đăng nhập thuộc #27, không thuộc ba tests này.
+
+### Kiểm tra combo active trước mở bán (C1 correction)
+
+Chạy `backend/scripts/audit-active-combos.sql` trong transaction READ ONLY trên database mục tiêu đã được cấp phép. Lưu môi trường/database, thời điểm, SHA và các ID/reason trả về; script không xuất PII. Migration không tự sửa dữ liệu này.
+
+Nếu có EMPTY_COMPOSITION, INACTIVE_SERVICE hoặc MISSING_SERVICE, Admin sửa thành phần hoặc tắt combo qua E31b; chạy lại audit để xác nhận hết vi phạm trước khi mở bán. Nếu chưa xử lý được, giữ luồng bán combo liên quan chưa mở. Không xóa/sửa trực tiếp booking, giá hoặc snapshot cũ. Script/test trong task này chỉ được chạy trên PostgreSQL loopback, chưa phải audit Staging/Production.

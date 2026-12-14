@@ -26,6 +26,9 @@
   - S3-U1 thêm các field còn lại của R5.4.
   - S3-R1 merge trước phần backend của S3-U1.
 
+- **Correction 12/12/2026:** giữ integration theo plan; FF tới origin/develop đã kiểm tra ancestry, không reset/force hoặc mất code local. Execution hiện dùng 79f7b67 (đích FF), remote integration đã fast-forward cb21909→79f7b67 ngày 12/12/2026; PR task tiếp tục vào integration. Xem [correction plan](2026-12-12-sprint3-integration-corrections-plan.md).
+- **Gate tách riêng:** Fix verified yêu cầu targeted GREEN và không regression mới; Merge eligible cần full checks xanh/review/ủy quyền hoặc ngoại lệ cụ thể PR/SHA được duyệt; S3-W1 accepted còn toàn bộ prerequisite, AC6.1 Lighthouse, AC4.5 roster, demo/traceability. Baseline 17 fail không tự miễn gate merge/W1.
+- **Handoff:** R1 viết contract/privacy tests trước bàn giao (không chờ U0); U0 bàn giao props/slots/shared tests độc lập; U3 integration/smoke chờ cả hai. Fixture UI pass chưa đóng U3 risk; canhBao Care vẫn thuộc R1. C1 giữ Wave 2, các correction không kéo C2/C3/C4 vào W1.
 ## Phụ thuộc
 
 ```mermaid
@@ -102,7 +105,7 @@ Cộng thời gian review, Wave 1 cần khoảng 6–7 ngày làm việc. Mốc 
 
 | Issue | Op / nội dung | File/khu vực chính | AC / ghi chú | Ước lượng |
 |---|---|---|---|---|
-| **S3-C1** Catalog admin | E30a/b, E31a/b, E32 | `Services/Catalog/*`, `Controllers/Admin*` | Giá đủ 4 size; không đổi snapshot của đơn cũ | 1,5 ngày |
+| **S3-C1** Catalog admin | E30a/b, E31a/b, E32 | `Services/Catalog/*`, `Controllers/Admin*` | Giá đủ 4 size; active invariant, composition concurrency/audit/replay và audit legacy theo correction; E32 giữ giá snapshot/quyết định check-in | 1,5 ngày |
 | **S3-C2** Capacity admin | E33, E34a/b/c, E56 | `Services/Scheduling/*` | Không giảm công suất xuống dưới số đã đặt chỗ; ngày nghỉ theo D17 | 1,5 ngày |
 | **S3-C3** Overview | E37 `GET /api/internal/overview` (controller mới, code chưa có) | `Controllers/OverviewController.cs`, `Services/Overview/OverviewService.cs`, `DTOs/Overview*` | Aggregate nhẹ; gọi `StaffKpiService.ComputeAsync(tuNgay, denNgay)` mà A2 để `public` trong `Services/Reporting` | 0,5 ngày |
 | **S3-C4** Admin UI | Màn Services, Shifts-Slots, Settings chạy với dữ liệu thật | `views/admin/AdminServicesView.vue`, `AdminShiftsSlotsView.vue`, `AdminSettingsView.vue`, `router/index.js` | Thay mock hiện có | 2 ngày |

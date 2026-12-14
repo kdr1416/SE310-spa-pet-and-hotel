@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -26,4 +26,7 @@
     <ProjectReference Include="..\..\src\PetSpa.Core\PetSpa.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="../../scripts/audit-active-combos.sql" Link="TestData/audit-active-combos.sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

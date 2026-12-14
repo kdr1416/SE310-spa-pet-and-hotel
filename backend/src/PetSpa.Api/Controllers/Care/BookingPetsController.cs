@@ -435,6 +435,40 @@ public class BookingPetsController(
         return MapHandoverResult(result);
     }
 
+    [HttpPost("/api/admin/booking-pets/{id:int}/photo-exception")]
+    public async Task<ActionResult<ApiResponse<PhotoExceptionResultDto>>> ApprovePhotoException(
+        [FromRoute] int id,
+        [FromBody] ReasonCommand request,
+        CancellationToken cancellationToken)
+    {
+        if (!int.TryParse(User.FindFirst("id")?.Value, out var actorId) || actorId <= 0)
+        {
+            return Unauthorized(ApiResponse<PhotoExceptionResultDto>.Fail(
+                "Phiên đăng nhập không hợp lệ.",
+                "UNAUTHENTICATED",
+                null,
+                HttpContext.TraceIdentifier));
+        }
+
+        var result = await careService.ApprovePhotoExceptionAsync(
+            id,
+            actorId,
+            request,
+            HttpContext.TraceIdentifier,
+            cancellationToken);
+
+        if (!result.IsSuccess)
+        {
+            return StatusCode(result.StatusCode, ApiResponse<PhotoExceptionResultDto>.Fail(
+                result.Message,
+                result.ErrorCode ?? "VALIDATION_FAILED",
+                result.Errors,
+                HttpContext.TraceIdentifier));
+        }
+
+        return Ok(ApiResponse<PhotoExceptionResultDto>.Ok(result.Data!, result.Message));
+    }
+
     [HttpPost("{id:int}/return-cancelled")]
     public async Task<ActionResult<ApiResponse<BookingPet>>> ReturnCancelledPet(
         [FromRoute] int id,
@@ -475,6 +509,7 @@ public class BookingPetsController(
 
         return Ok(ApiResponse<BookingPet>.Ok(result.Data!, result.Message));
     }
+
     private ObjectResult OversizedPhoto<T>(string field) =>
         StatusCode(StatusCodes.Status413PayloadTooLarge, ApiResponse<T>.Fail(
             "Ảnh vượt quá dung lượng tối đa 5 MiB.",
