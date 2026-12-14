@@ -30,7 +30,7 @@ it("connects care-only UI through E38 and the real multipart E17 adapter", async
   const wrapper = mount(View, { global: { plugins: [pinia] } }); await flushPromises();
   await wrapper.get('[data-testid="open-301"]').trigger("click");
   await wrapper.get('[data-testid="action-form"]').trigger("submit"); await flushPromises();
-  expect(wrapper.text()).toContain("IN_PROGRESS");
+  expect(wrapper.text()).toContain("Đang chăm sóc");
   expect(transport.mock.calls.some(([config]) => config.url === "/internal/bookings")).toBe(false);
   expect(wrapper.find('[data-testid="log-form"]').exists()).toBe(false);
   wrapper.unmount();
