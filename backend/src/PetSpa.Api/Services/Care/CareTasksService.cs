@@ -50,7 +50,18 @@ public sealed class CareTasksService(PetSpaDbContext db, CareOperation care, IFi
                         .ThenInclude(slot => slot.CaLamViec)
                 .OrderBy(pet => pet.DonDatLich.BatDauDuKien).ThenBy(pet => pet.Id)
                 .Skip((int)offset).Take(query.KichThuocTrang).ToListAsync(cancellationToken);
-            var items = pets.Select(pet => CareProjection.TaskPet(pet, actor, CustomerRiskService.ToBadge(pet.DonDatLich.KhachHang))).ToArray();
+            var badgesByPhone = await CustomerRiskService.ResolveBadgesByPhonesAsync(
+                db,
+                pets.SelectMany(pet => new[] { pet.DonDatLich.SoDienThoaiSnapshot, pet.DonDatLich.KhachHang?.SoDienThoai }),
+                cancellationToken);
+            var items = pets.Select(pet => CareProjection.TaskPet(
+                pet,
+                actor,
+                CustomerRiskService.PickBadge(
+                    pet.DonDatLich.SoDienThoaiSnapshot,
+                    pet.DonDatLich.KhachHang?.SoDienThoai,
+                    pet.DonDatLich.KhachHang,
+                    badgesByPhone))).ToArray();
             var paths = pets.SelectMany(pet => pet.NhatKyChamSocChiTietDonItems)
                 .Where(log => !string.IsNullOrWhiteSpace(log.ObjectPath)).ToDictionary(log => log.Id, log => log.ObjectPath!);
             var signed = new Dictionary<string, string?>();

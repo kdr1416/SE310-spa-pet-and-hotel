@@ -2,7 +2,8 @@
   <Dialog
     :visible="visible"
     modal
-    :closable="!busy"
+    :closable="!busy && !uncertain"
+    :close-on-escape="!busy && !uncertain"
     :header="title"
     :style="{ width: 'min(92vw, 30rem)' }"
     @update:visible="handleVisibilityChange"
@@ -12,10 +13,14 @@
         {{ description }}
       </p>
 
+      <div v-if="error" role="alert" class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+        {{ error }}
+      </div>
+
       <div class="space-y-1.5">
         <label :for="inputId" class="block text-sm font-medium text-slate-800">
           {{ reasonLabel }}
-          <span aria-hidden="true" class="text-rose-600">*</span>
+          <span v-if="reasonRequired" aria-hidden="true" class="text-rose-600">*</span>
         </label>
         <textarea
           :id="inputId"
@@ -23,12 +28,13 @@
           rows="3"
           :maxlength="maxLength"
           :placeholder="placeholder"
-          :disabled="busy"
-          required
+          :disabled="busy || uncertain"
+          :required="reasonRequired"
           class="field w-full resize-y"
         />
         <div class="flex items-center justify-between text-xs text-slate-500">
-          <span>Bắt buộc nhập lý do trước khi xác nhận.</span>
+          <span v-if="reasonRequired">Bắt buộc nhập lý do trước khi xác nhận.</span>
+          <span v-else>Ghi chú tùy chọn.</span>
           <span>{{ reason.trim().length }}/{{ maxLength }}</span>
         </div>
       </div>
@@ -37,7 +43,7 @@
         <button
           type="button"
           class="btn"
-          :disabled="busy"
+          :disabled="busy || uncertain"
           @click="close"
         >
           {{ cancelLabel }}
@@ -70,6 +76,9 @@ const props = defineProps({
   maxLength: { type: Number, default: 1000 },
   danger: { type: Boolean, default: true },
   busy: { type: Boolean, default: false },
+  reasonRequired: { type: Boolean, default: true },
+  error: { type: String, default: "" },
+  uncertain: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(["update:visible", "confirm", "cancel"]);
@@ -77,7 +86,10 @@ const emit = defineEmits(["update:visible", "confirm", "cancel"]);
 const inputId = useId();
 const reason = ref("");
 
-const isValid = computed(() => reason.value.trim().length > 0 && reason.value.trim().length <= props.maxLength);
+const isValid = computed(() => {
+  const len = reason.value.trim().length;
+  return props.reasonRequired ? len > 0 && len <= props.maxLength : len <= props.maxLength;
+});
 
 watch(
   () => props.visible,
@@ -89,12 +101,13 @@ watch(
 );
 
 function handleVisibilityChange(nextVisible) {
-  if (!nextVisible && !props.busy) {
+  if (!nextVisible && !props.busy && !props.uncertain) {
     close();
   }
 }
 
 function close() {
+  if (props.busy || props.uncertain) return;
   emit("update:visible", false);
   emit("cancel");
 }

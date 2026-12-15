@@ -21,7 +21,8 @@ public sealed record BookingCreateResult(
     bool Replayed = false,
     string? ErrorCode = null,
     string? Message = null,
-    CustomerRiskBadgeDto? RiskBadge = null);
+    CustomerRiskBadgeDto? RiskBadge = null,
+    DateTimeOffset? MocCuoiCa = null);
 
 public sealed class BookingCreateService(
     PetSpaDbContext db,
@@ -117,6 +118,7 @@ public sealed class BookingCreateService(
 
             BookingResponse response;
             CustomerRiskBadgeDto? riskBadge = null;
+            DateTimeOffset? mocCuoiCa = null;
             await using (var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null)
             {
                 if (db.Database.IsRelational())
@@ -138,23 +140,21 @@ public sealed class BookingCreateService(
                         && k.MucCanhBao == CustomerRiskLevel.BLOCKED, cancellationToken))
                     return Failure("BOOKING_NOT_ALLOWED", "Vui lòng liên hệ quầy để đặt lịch.");
 
+                KhachHang? linkedCustomer = null;
                 if (proof.CustomerId is { } proofCustomerId)
                 {
-                    var linkedCustomer = await db.KhachHangSet.AsNoTracking()
+                    linkedCustomer = await db.KhachHangSet.AsNoTracking()
                         .SingleOrDefaultAsync(k => k.Id == proofCustomerId && k.DeletedAt == null, cancellationToken);
                     if (!isInternal && linkedCustomer?.MucCanhBao == CustomerRiskLevel.BLOCKED)
                         return Failure("BOOKING_NOT_ALLOWED", "Vui lòng liên hệ quầy để đặt lịch.");
-                    if (isInternal)
-                        riskBadge = CustomerRiskService.ToBadge(linkedCustomer);
                 }
-                else if (isInternal)
+
+                if (isInternal)
                 {
-                    var phoneCustomer = await db.KhachHangSet.AsNoTracking()
-                        .Where(k => k.DeletedAt == null && k.SoDienThoai == request.LienHe.SoDienThoai)
-                        .OrderByDescending(k => k.MucCanhBao == CustomerRiskLevel.BLOCKED ? 2 : k.MucCanhBao == CustomerRiskLevel.WARNING ? 1 : 0)
-                        .ThenBy(k => k.Id)
-                        .FirstOrDefaultAsync(cancellationToken);
-                    riskBadge = CustomerRiskService.ToBadge(phoneCustomer);
+                    var badgesByPhone = await CustomerRiskService.ResolveBadgesByPhonesAsync(
+                        db, [request.LienHe.SoDienThoai, linkedCustomer?.SoDienThoai], cancellationToken);
+                    riskBadge = CustomerRiskService.PickBadge(
+                        request.LienHe.SoDienThoai, linkedCustomer?.SoDienThoai, linkedCustomer, badgesByPhone);
                 }
 
                 if (!isInternal && await CountPendingByPhoneAsync(request.LienHe.SoDienThoai, cancellationToken) >= MaxPendingPerPhone)
@@ -310,6 +310,7 @@ public sealed class BookingCreateService(
                     return TemporaryFailure();
 
                 response = BookingProjection.Project(booking);
+                mocCuoiCa = isInternal ? booking.MocCuoiCa : null;
                 var petPolicies = booking.ChiTietDonDonDatLichItems.Select((pet, index) =>
                 {
                     var selection = request.ThuCung[index];
@@ -337,7 +338,8 @@ public sealed class BookingCreateService(
 
             return new BookingCreateResult(
                 response with { EmailDelivery = await DeliverEmailAsync(response) },
-                RiskBadge: riskBadge);
+                RiskBadge: riskBadge,
+                MocCuoiCa: mocCuoiCa);
         }
         catch (DbUpdateException exception) when (IsUniqueViolation(exception, RequestIndex))
         {
@@ -378,30 +380,33 @@ public sealed class BookingCreateService(
             return Failure("IDEMPOTENCY_CONFLICT", "Mã yêu cầu đã được dùng cho nội dung đặt lịch khác.");
 
         var riskBadge = isInternal ? await ResolveInternalRiskBadgeAsync(booking, cancellationToken) : null;
+        var replayMocCuoiCa = isInternal ? (DateTimeOffset?)booking.MocCuoiCa : null;
 
         using var snapshot = JsonDocument.Parse(booking.ChinhSachSnapshot);
         if (snapshot.RootElement.ValueKind == JsonValueKind.Object
             && snapshot.RootElement.TryGetProperty("creationResponse", out var created)
             && created.Deserialize<BookingResponse>(JsonOptions) is { } response)
-            return new BookingCreateResult(response with { EmailDelivery = booking.EmailDelivery ?? "FAILED" }, Replayed: true, RiskBadge: riskBadge);
+            return new BookingCreateResult(
+                response with { EmailDelivery = booking.EmailDelivery ?? "FAILED" },
+                Replayed: true,
+                RiskBadge: riskBadge,
+                MocCuoiCa: replayMocCuoiCa);
 
         var legacy = await BookingProjection.IncludeDetails(db.DonDatLichSet).AsNoTracking()
             .SingleAsync(row => row.Id == booking.Id, cancellationToken);
-        return new BookingCreateResult(BookingProjection.Project(legacy), Replayed: true, RiskBadge: riskBadge);
+        return new BookingCreateResult(
+            BookingProjection.Project(legacy),
+            Replayed: true,
+            RiskBadge: riskBadge,
+            MocCuoiCa: replayMocCuoiCa);
     }
 
     private async Task<CustomerRiskBadgeDto?> ResolveInternalRiskBadgeAsync(DonDatLich booking, CancellationToken cancellationToken)
     {
-        var direct = CustomerRiskService.ToBadge(booking.KhachHang);
-        if (direct is not null)
-            return direct;
-
-        var byPhone = await db.KhachHangSet.AsNoTracking()
-            .Where(k => k.DeletedAt == null && k.SoDienThoai == booking.SoDienThoaiSnapshot && k.MucCanhBao != CustomerRiskLevel.NONE)
-            .OrderByDescending(k => k.MucCanhBao == CustomerRiskLevel.BLOCKED ? 2 : 1)
-            .ThenBy(k => k.Id)
-            .FirstOrDefaultAsync(cancellationToken);
-        return CustomerRiskService.ToBadge(byPhone);
+        var badgesByPhone = await CustomerRiskService.ResolveBadgesByPhonesAsync(
+            db, [booking.SoDienThoaiSnapshot, booking.KhachHang?.SoDienThoai], cancellationToken);
+        return CustomerRiskService.PickBadge(
+            booking.SoDienThoaiSnapshot, booking.KhachHang?.SoDienThoai, booking.KhachHang, badgesByPhone);
     }
 
     private Task LockRequestKeyAsync(Guid requestId, CancellationToken cancellationToken)

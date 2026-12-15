@@ -30,10 +30,12 @@ public sealed record InternalBookingResponse(
     InvoiceResponseDto? HoaDon,
     string EmailDelivery,
     IReadOnlyList<FeeDto>? PhuPhi = null,
-    CustomerRiskBadgeDto? CanhBao = null)
+    CustomerRiskBadgeDto? CanhBao = null,
+    DateTimeOffset? MocCuoiCa = null)
 {
-    public static InternalBookingResponse FromBooking(BookingResponse booking, CustomerRiskBadgeDto? canhBao) => new(
+    public static InternalBookingResponse FromBooking(
+        BookingResponse booking, CustomerRiskBadgeDto? canhBao, DateTimeOffset? mocCuoiCa = null) => new(
         booking.MaDon, booking.TrackingCode, booking.TrangThai, booking.BatDauDuKien, booking.KetThucDuKien,
         booking.LienHe, booking.TongTamTinh, booking.ThuCung, booking.TienCoc, booking.HoaDon,
-        booking.EmailDelivery, booking.PhuPhi, canhBao);
+        booking.EmailDelivery, booking.PhuPhi, canhBao, mocCuoiCa);
 }
