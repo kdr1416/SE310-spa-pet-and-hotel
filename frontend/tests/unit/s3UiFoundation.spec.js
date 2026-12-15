@@ -129,4 +129,31 @@ describe("S3-U0 shared UI components (AC6.3, AC6.4)", () => {
     await wrapper.get("form").trigger("submit");
     expect(wrapper.emitted("confirm")).toEqual([["Ca sáng đã đủ nhân sự chăm sóc"]]);
   });
+
+  it("supports optional reasonRequired=false, error alert, and uncertain lock on ConfirmReasonDialog", async () => {
+    const wrapper = mount(ConfirmReasonDialog, {
+      props: {
+        visible: true,
+        title: "Xác nhận vắng hẹn",
+        reasonRequired: false,
+        error: "Mất kết nối tạm thời",
+        uncertain: true,
+      },
+      global: {
+        plugins: [PrimeVue],
+        stubs: {
+          Dialog: {
+            props: ["visible", "header"],
+            template: `<div v-if="visible" role="dialog"><h2>{{ header }}</h2><slot /></div>`,
+          },
+        },
+      },
+    });
+
+    expect(wrapper.get('[role="alert"]').text()).toContain("Mất kết nối tạm thời");
+    expect(wrapper.get("textarea").attributes("disabled")).toBeDefined();
+    expect(wrapper.get('button[type="submit"]').attributes("disabled")).toBeUndefined();
+    await wrapper.get("form").trigger("submit");
+    expect(wrapper.emitted("confirm")?.[0]).toEqual([""]);
+  });
 });
