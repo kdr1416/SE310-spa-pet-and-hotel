@@ -31,6 +31,9 @@ public sealed class ReminderSchedulerPostgresTests
         {
             var slot1 = await db.KhungGioDatLichSet.OrderBy(s => s.Id).FirstAsync();
             var slot2 = await db.KhungGioDatLichSet.OrderBy(s => s.Id).Skip(1).FirstAsync();
+            slot1.TongSlot = Math.Max(slot1.TongSlot, 10);
+            slot1.TranPhut = Math.Max(slot1.TranPhut, 600);
+            await db.SaveChangesAsync();
             shift2SlotId = slot2.Id;
 
             async Task<int> MakeBookingAsync(BookingState state, int slotId, TimeSpan offset, string email = "guest@example.test")
@@ -104,6 +107,8 @@ public sealed class ReminderSchedulerPostgresTests
             var booking = await fixture.AddBookingAsync(db, spa: true, roomId: null, deposit: false);
             booking.TrangThai = BookingState.CONFIRMED;
             booking.BatDauDuKien = baseNow.AddHours(24);
+            booking.KetThucDuKien = baseNow.AddHours(26);
+            booking.MocCuoiCa = baseNow.AddHours(28);
             booking.EmailDelivery = "SENT";
             bookingId = booking.Id;
             await db.SaveChangesAsync();
