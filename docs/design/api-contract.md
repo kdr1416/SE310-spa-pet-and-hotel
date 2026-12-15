@@ -124,7 +124,7 @@ Các dòng planned chưa xác nhận implementation. E69 đã có code A2; trạ
 | E68 | PUT | /api/admin/customers/{id}/risk-flag | CUSTOMER_RISK_MANAGE | CustomerRiskFlagUpdate | CustomerRiskItem | 200 | planned |
 | E69 | GET | /api/admin/reports/staff-kpi | REPORT_READ | ReportPeriodQuery | StaffKpiReport | 200 | implemented (A2) |
 | E70 | GET | /api/admin/reports/revenue | REPORT_READ | ReportPeriodQuery | RevenueReport | 200 | planned |
-| E71 | GET | /api/admin/reports/operations | REPORT_READ | ReportPeriodQuery | OperationsReport | 200 | planned |
+| E71 | GET | /api/admin/reports/operations | REPORT_READ | ReportPeriodQuery | OperationsReport | 200 | implemented (B2) |
 | E72 | GET | /api/admin/reports/customers | REPORT_READ | CustomerReportQuery | CustomersReport | 200 | planned |
 
 ## 3. Dictionary DTO
@@ -239,6 +239,17 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | ShiftRegistration | maDangKy:id; maNhanVien:id; ngay:date; maCa:id; trangThai:PENDING/APPROVED/REJECTED; lyDoDieuChuyen:text hoặc null; soPetDuocGan:int (chỉ E27, đếm pet khác CANCELLED gán cho nhân viên trong ngày và ca của đăng ký) |
 | StaffKpiReport | items:StaffKpiItem[] (nhân viên đang hoạt động, theo maNhanVien tăng dần) |
 | StaffKpiItem | maNhanVien:id; tenNhanVien:text; soCaApproved:int; soPetHoanTat:int; phutDichVu:int; petTrenCa:number hoặc null (2 chữ số thập phân, null khi 0 ca); tyLeDungHan:number[0,1] hoặc null (ReadyAt ≤ MocCuoiCa trên pet có phút dịch vụ > 0, null khi mẫu số 0). Pet hoàn tất tính theo ReadyAt ngày Việt Nam và người phụ trách hiện tại. |
+| OperationsReport | tongQuan:OperationsOverview; chuoi:OperationsBucket[]; heatmap:OperationsHeatmapCell[] |
+| OperationsOverview | bookingMoi:OperationsNewBookings; soBooking:int; theoTrangThai:OperationsStatusBreakdown; huyTheoLoai:OperationsCancellationBreakdown; tyLeNoShow:number hoặc null; tyLeHuy:number hoặc null; lapDaySlot:OperationsSlotFill; soPet:OperationsPetBreakdown; soSanhKyTruoc:OperationsComparisonSet |
+| OperationsNewBookings | public:int; quay:int; tong:int (gom theo ngày Việt Nam của CreatedAt) |
+| OperationsStatusBreakdown | pending:int; confirmed:int; inProgress:int; completed:int; cancelled:int |
+| OperationsCancellationBreakdown | customerCancelled:int; staffRejected:int; noShow:int; staffCancelled:int; khac:int (loai_huy null) |
+| OperationsSlotFill | theoSlot:number hoặc null; theoPhut:number hoặc null |
+| OperationsPetBreakdown | spa:int; hotel:int; combo:int; khac:int (đếm chi_tiet_don khác CANCELLED, dịch vụ khác HUY) |
+| OperationsComparisonSet | bookingMoi:OperationsPeriodComparison; soBooking:OperationsPeriodComparison; tyLeNoShow:OperationsPeriodComparison; tyLeHuy:OperationsPeriodComparison |
+| OperationsPeriodComparison | giaTriKyTruoc:number hoặc null; phanTramThayDoi:number hoặc null (4 chữ số thập phân); kyTruocTuNgay:date; kyTruocDenNgay:date; kyChuaKetThuc:bool |
+| OperationsBucket | kyTuNgay:date; kyDenNgay:date; bookingMoi:OperationsNewBookings; soBooking:int; soNoShow:int; soHuy:int; soPet:OperationsPetBreakdown; tyLeNoShow:number hoặc null; lapDaySlot:OperationsSlotFill |
+| OperationsHeatmapCell | thu:int(1..7); maCa:id; tenCa:text; soPet:int |
 | ShiftWindow | maDot:id; tuNgay:date; denNgay:date; moAt:instant; dongAt:instant |
 | Holiday | ngay:date; nghiNhanKhach:bool; lyDo:text |
 | ExtensionSettings | otpEmail:bool; cocHotel:bool; giuCho:bool; phienBan:int |
