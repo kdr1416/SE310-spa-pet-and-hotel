@@ -3,7 +3,7 @@ import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { reactive } from "vue";
 import { beforeEach, expect, it, vi } from "vitest";
-const api = vi.hoisted(() => ({ getWorkspace: vi.fn() }));
+const api = vi.hoisted(() => ({ getWorkspace: vi.fn(), getBookingDetail: vi.fn() }));
 vi.mock("../../src/services/api/bookingService", () => ({ bookingService: api }));
 let testRoute;
 vi.mock("vue-router", () => ({ useRoute: () => testRoute, useRouter: () => ({ replace: async location => { testRoute.query = { ...location.query }; } }) }));
@@ -51,4 +51,50 @@ it("uses an explicit state and server total, retaining the open snapshot across 
   expect(wrapper.get('[data-testid="snapshot"]').text()).toContain("101");
   await wrapper.get('[data-testid="changed"]').trigger("click"); await flushPromises();
   expect(api.getWorkspace).toHaveBeenLastCalledWith(expect.objectContaining({ trangThai: "CONFIRMED", trang: 1 }));
+});
+
+it("preserves canhBao/mocCuoiCa on changed() and passes maKhachHang from CustomerLookupPanel to LiveSpaBookingForm", async () => {
+  api.getWorkspace.mockResolvedValueOnce({
+    success: true,
+    data: {
+      bookings: [{ id: 101, maDon: 101, trackingCode: "ABCD1234", trangThai: "CONFIRMED", thuCung: [], date: "2035-01-01", canhBao: { muc: "WARNING", lyDo: "Cảnh báo" }, mocCuoiCa: "2035-01-01T05:00:00Z" }],
+      users: [], requests: [], trang: 1, kichThuocTrang: 20, tongSo: 1,
+    },
+  });
+  api.getBookingDetail.mockResolvedValue({
+    success: true,
+    data: { maDon: 101, trackingCode: "ABCD1234", trangThai: "CANCELLED", canhBao: { muc: "WARNING", lyDo: "Cảnh báo" }, mocCuoiCa: "2035-01-01T05:00:00Z", thuCung: [] },
+  });
+  const wrapper = mount(Workspace, {
+    global: {
+      plugins: [pinia],
+      stubs: {
+        Dialog: { props: ["visible"], template: '<section v-if="visible"><slot /></section>' },
+        LiveSpaBookingDetail: {
+          props: ["booking"],
+          template: '<div data-testid="detail-meta">{{ booking.canhBao?.muc }}|{{ booking.mocCuoiCa }}<button data-testid="cancel-emitted" @click="$emit(\'changed\', { trangThai: \'CANCELLED\', booking: { maDon: 101, trangThai: \'CANCELLED\' } })">cancel</button></div>',
+        },
+        CustomerLookupPanel: {
+          template: '<button data-testid="pick-cust" @click="$emit(\'select\', { soDienThoai: \'0901118888\', maKhachHang: 3 })">pick</button>',
+        },
+        LiveSpaBookingForm: {
+          props: ["initialPhone", "initialCustomerId"],
+          template: '<div data-testid="form-props">{{ initialPhone }}|{{ initialCustomerId }}</div>',
+        },
+      },
+    },
+  });
+  await flushPromises();
+  await wrapper.get('[data-testid="open-101"]').trigger("click");
+  await flushPromises();
+  api.getWorkspace.mockResolvedValueOnce({ success: false, message: "Mất kết nối" });
+  await wrapper.get('[data-testid="cancel-emitted"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.get('[data-testid="detail-meta"]').text()).toContain("WARNING|2035-01-01T05:00:00Z");
+  expect(api.getBookingDetail).toHaveBeenCalled();
+
+  await wrapper.get('[data-testid="pick-cust"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.get('[data-testid="form-props"]').text()).toBe("0901118888|3");
+  wrapper.unmount();
 });
