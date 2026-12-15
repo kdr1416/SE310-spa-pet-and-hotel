@@ -34,10 +34,12 @@ public static class BookingProjection
         return Project(booking, invoice is null ? null : InvoiceProjection.Project(invoice, configuration, includeInternalDetails: false), includeInternalDetails);
     }
 
-    internal static InternalBookingResponse ProjectInternalCurrent(DonDatLich booking, IConfiguration configuration) =>
+    internal static InternalBookingResponse ProjectInternalCurrent(
+        DonDatLich booking, IConfiguration configuration, CustomerRiskBadgeDto? riskBadge) =>
         InternalBookingResponse.FromBooking(
             ProjectCurrent(booking, configuration, includeInternalDetails: true),
-            CustomerRiskService.ToBadge(booking.KhachHang));
+            riskBadge,
+            booking.MocCuoiCa);
 
     public static BookingResponse Project(DonDatLich booking, InvoiceResponseDto? invoice = null, bool includeInternalDetails = false)
     {

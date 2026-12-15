@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, expect, it, vi } from "vitest";
 import AdminCustomerRiskView from "../../src/views/admin/AdminCustomerRiskView.vue";
+import { useAuthStore } from "../../src/stores/auth";
 import { canAccess } from "../../src/utils/permissions";
 
 const api = vi.hoisted(() => ({ list: vi.fn(), updateFlag: vi.fn() }));
+const bookingApi = vi.hoisted(() => ({ lookupCustomer: vi.fn() }));
 vi.mock("../../src/services/api/customerRiskService", () => ({ customerRiskService: api }));
+vi.mock("../../src/services/api/bookingService", () => ({ bookingService: bookingApi }));
 
 const flagged = {
   maKhachHang: 5, hoTen: "Khách A", soDienThoai: "090****123", muc: "WARNING",
@@ -19,11 +23,22 @@ const page = (items, trang = 1, tongSo = items.length) => ({
 beforeEach(() => {
   api.list.mockReset().mockResolvedValue(page([flagged]));
   api.updateFlag.mockReset().mockResolvedValue({ success: true });
+  bookingApi.lookupCustomer.mockReset().mockResolvedValue({ success: true, data: [] });
 });
 
-async function openView() {
+async function openView(canLookup = true) {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const auth = useAuthStore();
+  auth.user = {
+    maNhanVien: 1,
+    vaiTro: "ADMIN",
+    quyen: canLookup ? ["CUSTOMER_RISK_MANAGE", "CUSTOMER_LOOKUP"] : ["CUSTOMER_RISK_MANAGE"],
+    dangHoatDong: true,
+  };
   const wrapper = mount(AdminCustomerRiskView, {
     global: {
+      plugins: [pinia],
       stubs: { Dialog: { props: ["visible"], template: '<section v-if="visible"><slot /></section>' } },
     },
   });
@@ -54,37 +69,90 @@ it("requires a reason for removing a flag and refreshes the list after success",
   api.list.mockResolvedValueOnce(page([flagged])).mockResolvedValueOnce(page([]));
   const wrapper = await openView();
   await wrapper.get('button[data-testid="risk-edit-5"]').trigger("click");
-  await wrapper.get("select").setValue("NONE");
-  await wrapper.get("textarea").setValue("   ");
-  expect(wrapper.get('button[type="submit"]').attributes("disabled")).toBeDefined();
-  await wrapper.get("form").trigger("submit");
+  const modalForm = () => wrapper.get('[data-testid="risk-flag-form"]');
+  await modalForm().get("select").setValue("NONE");
+  await modalForm().get("textarea").setValue("   ");
+  expect(modalForm().get('button[type="submit"]').attributes("disabled")).toBeDefined();
+  await modalForm().trigger("submit");
   expect(api.updateFlag).not.toHaveBeenCalled();
 
-  await wrapper.get("textarea").setValue(" Đã trao đổi với khách ");
-  await wrapper.get("form").trigger("submit");
+  await modalForm().get("textarea").setValue(" Đã trao đổi với khách ");
+  await modalForm().trigger("submit");
   await flushPromises();
   expect(api.updateFlag).toHaveBeenCalledWith({
     maKhachHang: 5, muc: "NONE", lyDo: "Đã trao đổi với khách", requestId: expect.any(String),
   });
   expect(api.list).toHaveBeenCalledTimes(2);
-  expect(wrapper.find("form").exists()).toBe(false);
+  expect(wrapper.find('[data-testid="risk-flag-form"]').exists()).toBe(false);
 });
 
 it("reuses the same request id when retrying an uncertain blocking command", async () => {
   api.updateFlag.mockRejectedValueOnce({ errorCode: "TEMPORARY_FAILURE", message: "Mất kết nối" });
   const wrapper = await openView();
   await wrapper.get('button[data-testid="risk-edit-5"]').trigger("click");
-  await wrapper.get("select").setValue("BLOCKED");
-  await wrapper.get("textarea").setValue("Đã liên hệ và xác minh");
-  await wrapper.get("form").trigger("submit");
+  const modalForm = () => wrapper.get('[data-testid="risk-flag-form"]');
+  await modalForm().get("select").setValue("BLOCKED");
+  await modalForm().get("textarea").setValue("Đã liên hệ và xác minh");
+  await modalForm().trigger("submit");
   await flushPromises();
 
-  expect(wrapper.get('[role="alert"]').text()).toContain("Mất kết nối");
-  expect(wrapper.get("textarea").attributes("disabled")).toBeDefined();
-  await wrapper.get("form").trigger("submit");
+  expect(modalForm().get('[role="alert"]').text()).toContain("Mất kết nối");
+  expect(modalForm().get("textarea").attributes("disabled")).toBeDefined();
+  await modalForm().trigger("submit");
   await flushPromises();
   expect(api.updateFlag).toHaveBeenCalledTimes(2);
   expect(api.updateFlag.mock.calls[1][0]).toEqual(api.updateFlag.mock.calls[0][0]);
+});
+
+it("normalizes phone search, merges duplicate profiles to items[0], maps CustomerDto to modal, and reloads both E67 and E06", async () => {
+  bookingApi.lookupCustomer
+    .mockResolvedValueOnce({
+      success: true,
+      data: [
+        { maKhachHang: 10, hoTen: "Nguyễn Văn A", soDienThoai: "0901234567", canhBao: null },
+        { maKhachHang: 12, hoTen: "Nguyễn Văn A (2)", soDienThoai: "0901234567", canhBao: null },
+      ],
+    })
+    .mockResolvedValueOnce({
+      success: true,
+      data: [
+        { maKhachHang: 10, hoTen: "Nguyễn Văn A", soDienThoai: "0901234567", canhBao: { muc: "WARNING", lyDo: "Chủ động gắn cờ" } },
+      ],
+    });
+  const wrapper = await openView();
+
+  // Invalid phone shows format error without calling API
+  await wrapper.get('[data-testid="risk-search-phone"]').setValue("09012");
+  await wrapper.get('[data-testid="risk-phone-search-form"]').trigger("submit");
+  await flushPromises();
+  expect(bookingApi.lookupCustomer).not.toHaveBeenCalled();
+  expect(wrapper.get('[data-testid="risk-search-format-error"]').text()).toContain("10 chữ số");
+
+  // Valid formatted phone normalizes +84 901-234.567 -> 0901234567
+  await wrapper.get('[data-testid="risk-search-phone"]').setValue("+84 901-234.567");
+  await wrapper.get('[data-testid="risk-phone-search-form"]').trigger("submit");
+  await flushPromises();
+
+  expect(bookingApi.lookupCustomer).toHaveBeenCalledWith({ soDienThoai: "0901234567" });
+  const card = wrapper.get('[data-testid="risk-search-result-card"]');
+  expect(card.text()).toContain("0901234567");
+  expect(card.text()).toContain("Có 2 hồ sơ cùng SĐT");
+
+  // Open modal -> target.muc is NONE so "Gỡ cảnh báo" option is absent
+  await wrapper.get('[data-testid="risk-search-edit"]').trigger("click");
+  const modalForm = wrapper.get('[data-testid="risk-flag-form"]');
+  expect(modalForm.find('option[value="NONE"]').exists()).toBe(false);
+
+  await modalForm.get("select").setValue("WARNING");
+  await modalForm.get("textarea").setValue("Chủ động gắn cờ");
+  await modalForm.trigger("submit");
+  await flushPromises();
+
+  expect(api.updateFlag).toHaveBeenCalledWith({
+    maKhachHang: 10, muc: "WARNING", lyDo: "Chủ động gắn cờ", requestId: expect.any(String),
+  });
+  expect(api.list).toHaveBeenCalledTimes(2);
+  expect(bookingApi.lookupCustomer).toHaveBeenCalledTimes(2);
 });
 
 it("limits the risk page to administrators with the actual grant", () => {

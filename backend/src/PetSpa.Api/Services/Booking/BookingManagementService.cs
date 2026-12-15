@@ -58,7 +58,14 @@ public sealed class BookingManagementService(
             var page = await BookingProjection.IncludeDetails(matches)
                 .OrderByDescending(booking => booking.CreatedAt).ThenByDescending(booking => booking.Id)
                 .Skip((int)offset).Take(query.KichThuocTrang).ToListAsync(cancellationToken);
-            var items = page.Select(booking => BookingProjection.ProjectInternalCurrent(booking, configuration)).ToList();
+            var badgesByPhone = await CustomerRiskService.ResolveBadgesByPhonesAsync(
+                db,
+                page.SelectMany(booking => new[] { booking.SoDienThoaiSnapshot, booking.KhachHang?.SoDienThoai }),
+                cancellationToken);
+            var items = page.Select(booking => BookingProjection.ProjectInternalCurrent(
+                booking,
+                configuration,
+                CustomerRiskService.PickBadge(booking.SoDienThoaiSnapshot, booking.KhachHang?.SoDienThoai, booking.KhachHang, badgesByPhone))).ToList();
             return ApiResponse<InternalPageBooking>.Ok(new InternalPageBooking(items, query.Trang, query.KichThuocTrang, total));
         }
         catch (NpgsqlException exception) when (exception.IsTransient)
@@ -83,7 +90,12 @@ public sealed class BookingManagementService(
             if (booking is null)
                 return ApiResponse<InternalBookingResponse>.Fail("Không tìm thấy lịch hẹn.", "NOT_FOUND");
 
-            var result = BookingProjection.ProjectInternalCurrent(booking, configuration);
+            var badgesByPhone = await CustomerRiskService.ResolveBadgesByPhonesAsync(
+                db, [booking.SoDienThoaiSnapshot, booking.KhachHang?.SoDienThoai], cancellationToken);
+            var result = BookingProjection.ProjectInternalCurrent(
+                booking,
+                configuration,
+                CustomerRiskService.PickBadge(booking.SoDienThoaiSnapshot, booking.KhachHang?.SoDienThoai, booking.KhachHang, badgesByPhone));
             return ApiResponse<InternalBookingResponse>.Ok(result);
         }
         catch (NpgsqlException exception) when (exception.IsTransient)
