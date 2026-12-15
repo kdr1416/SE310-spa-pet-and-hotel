@@ -9,7 +9,15 @@
         @click="selectTab(t.id)"
       >
         {{ t.label }}</button
-      ><button class="btn ml-auto" :disabled="busy" @click="load">
+      >
+      <RouterLink
+        to="/admin/reports?tab=revenue"
+        class="btn ml-auto"
+        data-testid="finance-revenue-report-link"
+      >
+        Xem báo cáo doanh thu
+      </RouterLink>
+      <button class="btn" :disabled="busy" @click="load">
         Tải lại
       </button>
     </nav>
@@ -38,43 +46,15 @@
         </form>
       </div>
     </section>
-    <section v-if="tab === 'invoices'" class="panel">
-      <h2>Danh sách hóa đơn snapshot</h2>
-      <div class="table-wrap mt-5">
-        <table>
-          <thead>
-            <tr>
-              <th>Đơn</th>
-              <th>Thời điểm</th>
-              <th>Số tiền</th>
-              <th>Trạng thái</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="b in data.bookings.filter((b) => b.hoaDon)" :key="b.id">
-              <td>
-                <strong>{{ b.trackingCode }}</strong>
-                <details class="mt-3">
-                  <summary>Khoản mục</summary>
-                  <p
-                    v-for="line in b.hoaDon.ctHoaDonList"
-                    :key="line.id"
-                    class="muted"
-                  >
-                    {{ line.tenKhoanMuc }} ·
-                    {{ formatCurrency(line.donGiaSnapshot) }}
-                  </p>
-                </details>
-              </td>
-              <td>{{ formatDateTime(b.hoaDon.createdAt) }}</td>
-              <td>{{ formatCurrency(b.hoaDon.tongThanhToan) }}</td>
-              <td>{{ b.hoaDon.trangThaiThanhToan }}</td>
-            </tr>
-            <tr v-if="!data.bookings.some((b) => b.hoaDon)">
-              <td colspan="4" class="muted">Chưa có hóa đơn.</td>
-            </tr>
-          </tbody>
-        </table>
+    <section v-if="tab === 'invoices'" class="panel space-y-3" data-testid="finance-invoices-redirect">
+      <h2>Báo cáo hóa đơn &amp; doanh thu</h2>
+      <p class="muted">
+        Số liệu hóa đơn, doanh thu, thực thu và công nợ được tổng hợp trực tiếp từ dữ liệu thực tế tại màn Báo cáo.
+      </p>
+      <div>
+        <RouterLink to="/admin/reports?tab=revenue" class="btn-primary">
+          Xem báo cáo doanh thu
+        </RouterLink>
       </div>
     </section>
     <section v-if="tab === 'requests'" class="panel">

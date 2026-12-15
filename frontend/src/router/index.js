@@ -130,6 +130,11 @@ const routes = [
         meta: { capability: "REPORT_VIEW", title: "KPI nhân viên" },
       },
       {
+        path: "reports",
+        component: () => import("@/views/admin/AdminReportsView.vue"),
+        meta: { capability: "REPORT_VIEW", title: "Báo cáo" },
+      },
+      {
         path: "customer-risk",
         component: () => import("@/views/admin/AdminCustomerRiskView.vue"),
         meta: { capability: "CUSTOMER_RISK_MANAGE", title: "Khách cần lưu ý" },
