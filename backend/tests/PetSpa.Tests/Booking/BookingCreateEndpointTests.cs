@@ -144,11 +144,15 @@ public sealed class BookingCreateEndpointTests
             var replay = await ReadDataAsync(await duplicate.WaitAsync(timeout.Token), HttpStatusCode.OK);
 
             Assert.True(JsonNode.DeepEquals(created, replay));
-            Assert.Equal(1, fixture.Email.Attempts);
+            Assert.Equal("QUEUED", (string?)created["emailDelivery"]);
+            Assert.Equal(0, fixture.Email.Attempts);
             Assert.Empty(fixture.Storage.Deleted);
             await using var db = fixture.Database.CreateContext();
-            Assert.Equal(1, await db.DonDatLichSet.CountAsync());
+            var booking = await db.DonDatLichSet.SingleAsync();
             Assert.Equal(1, (await db.KhungGioDatLichSet.SingleAsync()).SlotDaDat);
+            var outbox = await db.EmailOutboxSet.SingleAsync();
+            Assert.Equal("BOOKING_CREATED", outbox.Loai);
+            Assert.Equal(booking.Id, outbox.DonDatLichId);
         }
         finally
         {

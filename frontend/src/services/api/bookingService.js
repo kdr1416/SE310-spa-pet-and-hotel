@@ -25,6 +25,7 @@ export const bookingService = service(
     "earlyHandoverPet",
     "returnCancelledPet",
     "lookupBooking",
+    "cancelBooking",
     "reviewBooking",
     "updateBooking",
     "checkIn",

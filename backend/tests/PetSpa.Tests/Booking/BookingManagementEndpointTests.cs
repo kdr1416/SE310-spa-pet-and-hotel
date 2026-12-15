@@ -109,8 +109,8 @@ public sealed class BookingManagementEndpointTests
         Assert.Equal(Now, booking.DuyetAt);
         Assert.Single(await db.AuditLogSet.Where(audit => audit.DoiTuongId == 1 && audit.HanhDong == "BOOKING_CONFIRM")
             .ToListAsync());
-        Assert.Equal(1, fixture.Email.ApprovalAttempts);
-        Assert.True(fixture.Email.ConfirmedBeforeAttempt);
+        Assert.Equal(0, fixture.Email.ApprovalAttempts);
+        Assert.Single(await db.EmailOutboxSet.Where(x => x.DonDatLichId == 1 && x.Loai == "BOOKING_CONFIRMED").ToListAsync());
     }
 
     [Fact]

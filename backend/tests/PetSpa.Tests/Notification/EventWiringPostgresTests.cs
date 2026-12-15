@@ -289,6 +289,6 @@ public sealed class EventWiringPostgresTests
         rendered.TextBody.Should().Contain("Phụ phí vệ sinh thêm");
         rendered.TextBody.Should().Contain("Phụ phí phát sinh sau");
         rendered.HtmlBody.Should().Contain("Vệ sinh tai");
-        rendered.HtmlBody.Should().Contain("Phụ phí phát sinh sau");
+        WebUtility.HtmlDecode(rendered.HtmlBody).Should().Contain("Phụ phí phát sinh sau");
     }
 }

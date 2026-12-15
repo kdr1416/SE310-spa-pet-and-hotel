@@ -3,6 +3,7 @@ import {
   buildMultipartFormData,
   ensureRequestId,
   hasText,
+  normalizeLookupPhone,
   normalizePhone,
   requirePositiveInt,
   validationError,
@@ -162,7 +163,7 @@ function resendTracking(payload) {
 //        Hoàn tất thành phần Combo (E61), Dịch vụ phát sinh (E20, E21)
 // =========================================================================
 function lookupCustomer(payload) {
-  const soDienThoai = normalizePhone(payload.soDienThoai ?? payload.phone);
+  const soDienThoai = normalizeLookupPhone(payload.soDienThoai ?? payload.phone);
   return httpClient.get("/internal/customers/lookup", { params: { soDienThoai } });
 }
 
