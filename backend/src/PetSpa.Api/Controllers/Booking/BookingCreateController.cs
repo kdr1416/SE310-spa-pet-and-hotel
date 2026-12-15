@@ -69,7 +69,7 @@ public sealed class BookingCreateController(BookingCreateService bookings, PetSp
             return Failure(result.ErrorCode, result.Message!);
 
         var response = ApiResponse<InternalBookingResponse>.Ok(
-            InternalBookingResponse.FromBooking(result.Data!, result.RiskBadge), "Đã tiếp nhận đơn đặt lịch.");
+            InternalBookingResponse.FromBooking(result.Data!, result.RiskBadge, result.MocCuoiCa), "Đã tiếp nhận đơn đặt lịch.");
         return result.Replayed ? Ok(response) : StatusCode(StatusCodes.Status201Created, response);
     }
 
