@@ -393,4 +393,231 @@ public sealed class CustomerRiskEndpointTests
         var e38Json = JsonNode.Parse(await (await staff.GetAsync("/api/internal/care-tasks")).Content.ReadAsStringAsync())!;
         e38Json["data"]!["items"]![0]!["canhBao"]!["muc"]!.GetValue<string>().Should().Be("WARNING");
     }
+
+    [Fact]
+    public async Task PhoneRiskGrouping_ResolvesWarningAcrossDuplicatePhoneRows_AndIncludesMocCuoiCa()
+    {
+        using var factory = AuthApplicationFactory.Create(SeedData);
+        using var publicClient = factory.CreateClient();
+        using var staff = CreateClient(factory, 2, Role.STAFF);
+        var today = HcmToday();
+
+        // Cust 6 (0906666666) is WARNING. Public E04 with same phone & different name/email creates a new NONE KhachHang row.
+        var publicPayload = new BookingCreate(
+            RequestId: Guid.NewGuid(),
+            LienHe: new Contact("Khách Trùng SĐT", "0906666666", "dup@test.vn"),
+            MaKhungGio: 4,
+            NgayTra: today.AddDays(3),
+            ThuCung:
+            [
+                new PetSelection(
+                    CanNangKhaiBao: 4m,
+                    DichVu: [new ServiceSelection { MaDichVu = 1, MaKhungGio = 4 }],
+                    TenThuCung: "Cún Trùng",
+                    LoaiPet: "CHO")
+            ]);
+
+        var createdPublic = await publicClient.PostAsJsonAsync("/api/bookings", publicPayload, JsonOptions);
+        createdPublic.StatusCode.Should().Be(HttpStatusCode.Created);
+        var createdPublicNode = JsonNode.Parse(await createdPublic.Content.ReadAsStringAsync())!;
+        var newBookingId = createdPublicNode["data"]!["maDon"]!.GetValue<int>();
+
+        // Move new booking to IN_PROGRESS + WAITING pet so E38 returns it
+        int newPetId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            var booking = await db.DonDatLichSet.Include(b => b.ChiTietDonDonDatLichItems).SingleAsync(b => b.Id == newBookingId);
+            booking.TrangThai = BookingState.IN_PROGRESS;
+            var pet = booking.ChiTietDonDonDatLichItems.Single();
+            pet.TrangThaiChamSoc = PetCareState.WAITING;
+            pet.NhanVienId = 2;
+            newPetId = pet.Id;
+            await db.SaveChangesAsync();
+        }
+
+        // E06: both KhachHang rows for 0906666666 must return canhBao.muc == WARNING
+        var lookupJson = JsonNode.Parse(await (await staff.GetAsync("/api/internal/customers/lookup?soDienThoai=0906666666")).Content.ReadAsStringAsync())!;
+        var lookupItems = lookupJson["data"]!.AsArray();
+        lookupItems.Count.Should().Be(2);
+        lookupItems.All(x => x!["canhBao"]?["muc"]?.GetValue<string>() == "WARNING").Should().BeTrue();
+
+        // E10a: new booking must have canhBao.muc == WARNING and non-null mocCuoiCa
+        var e10aJson = JsonNode.Parse(await (await staff.GetAsync("/api/internal/bookings?trangThai=IN_PROGRESS")).Content.ReadAsStringAsync())!;
+        var e10aItem = e10aJson["data"]!["items"]!.AsArray().Single(x => x!["maDon"]!.GetValue<int>() == newBookingId)!;
+        e10aItem["canhBao"]?["muc"]?.GetValue<string>().Should().Be("WARNING");
+        e10aItem["mocCuoiCa"].Should().NotBeNull();
+
+        // E10b: detail must have canhBao.muc == WARNING and non-null mocCuoiCa
+        var e10bJson = JsonNode.Parse(await (await staff.GetAsync($"/api/internal/bookings/{newBookingId}")).Content.ReadAsStringAsync())!;
+        e10bJson["data"]!["canhBao"]?["muc"]?.GetValue<string>().Should().Be("WARNING");
+        e10bJson["data"]!["mocCuoiCa"].Should().NotBeNull();
+
+        // E38: care task for new booking must have canhBao.muc == WARNING
+        var e38Json = JsonNode.Parse(await (await staff.GetAsync("/api/internal/care-tasks")).Content.ReadAsStringAsync())!;
+        var e38Item = e38Json["data"]!["items"]!.AsArray().Single(x => x!["maChiTietDon"]!.GetValue<int>() == newPetId)!;
+        e38Item["canhBao"]?["muc"]?.GetValue<string>().Should().Be("WARNING");
+
+        // E05: internal create (and replay) must include mocCuoiCa and resolve WARNING
+        var internalReq = publicPayload with { RequestId = Guid.NewGuid() };
+        var e05Res = await staff.PostAsJsonAsync("/api/internal/bookings", internalReq, JsonOptions);
+        e05Res.StatusCode.Should().Be(HttpStatusCode.Created);
+        var e05Json = JsonNode.Parse(await e05Res.Content.ReadAsStringAsync())!;
+        e05Json["data"]!["canhBao"]?["muc"]?.GetValue<string>().Should().Be("WARNING");
+        e05Json["data"]!["mocCuoiCa"].Should().NotBeNull();
+
+        var e05Replay = await staff.PostAsJsonAsync("/api/internal/bookings", internalReq, JsonOptions);
+        e05Replay.StatusCode.Should().Be(HttpStatusCode.OK);
+        var e05ReplayJson = JsonNode.Parse(await e05Replay.Content.ReadAsStringAsync())!;
+        e05ReplayJson["data"]!["canhBao"]?["muc"]?.GetValue<string>().Should().Be("WARNING");
+        e05ReplayJson["data"]!["mocCuoiCa"].Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task AdminWithoutCustomerLookupPermissionRow_CanCallE06AndE07()
+    {
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            SeedData(db);
+            // Add an ADMIN account WITHOUT any CUSTOMER_LOOKUP row in NhanVienQuyen (Production-like)
+            db.NhanVienSet.Add(new NhanVien { Id = 99, TenDangNhap = "prod_admin", TenNhanVien = "Prod Admin", VaiTro = Role.ADMIN, IsActive = true });
+            db.SaveChanges();
+        });
+        using var prodAdmin = CreateClient(factory, 99, Role.ADMIN);
+
+        var e06 = await prodAdmin.GetAsync("/api/internal/customers/lookup?soDienThoai=0904444444");
+        e06.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var e07 = await prodAdmin.PatchAsJsonAsync("/api/internal/pets/1",
+            new PetEdit { RequestId = Guid.NewGuid(), TenThuCung = "Bông Mới" },
+            JsonOptions);
+        e07.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task E67_GroupsFlaggedAndSuggestedByPhone_HandlesBlankPhone_AndRespectsCanhBaoAtHasValue()
+    {
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            SeedData(db);
+            var now = DateTimeOffset.UtcNow;
+
+            // Duplicate flagged phone 0904444444: Cust 4 (WARNING) + Cust 14 (BLOCKED) -> FLAGGED shows 1 row (BLOCKED, Id 14)
+            db.KhachHangSet.Add(new KhachHang
+            {
+                Id = 14, HoTen = "Khách D Trùng", SoDienThoai = "0904444444", Email = "d2@test.vn",
+                MucCanhBao = CustomerRiskLevel.BLOCKED, LyDoCanhBao = "Chặn trùng SĐT", CanhBaoBoiId = 1, CanhBaoAt = now
+            });
+
+            // Duplicate suggested phone 0907777777: 2 NONE rows (Id 15, Id 16), each has 1 NO_SHOW -> total 2 -> SUGGESTED representative Id 15
+            db.KhachHangSet.AddRange(
+                new KhachHang { Id = 15, HoTen = "Gợi Ý 1", SoDienThoai = "0907777777", Email = "g1@test.vn", MucCanhBao = CustomerRiskLevel.NONE },
+                new KhachHang { Id = 16, HoTen = "Gợi Ý 2", SoDienThoai = "0907777777", Email = "g2@test.vn", MucCanhBao = CustomerRiskLevel.NONE });
+
+            // Mixed phone 0908888888: Id 17 (WARNING, CanhBaoAt = null) + Id 18 (NONE with 2 NO_SHOW) -> must appear ONLY in FLAGGED, NOT in SUGGESTED
+            db.KhachHangSet.AddRange(
+                new KhachHang { Id = 17, HoTen = "Mixed Warn", SoDienThoai = "0908888888", Email = "m1@test.vn", MucCanhBao = CustomerRiskLevel.WARNING, LyDoCanhBao = "Cũ", CanhBaoAt = null },
+                new KhachHang { Id = 18, HoTen = "Mixed None", SoDienThoai = "0908888888", Email = "m2@test.vn", MucCanhBao = CustomerRiskLevel.NONE });
+
+            // Two blank-phone flagged customers must NOT be merged together
+            db.KhachHangSet.AddRange(
+                new KhachHang { Id = 19, HoTen = "Blank 1", SoDienThoai = "", Email = "b1@test.vn", MucCanhBao = CustomerRiskLevel.WARNING, LyDoCanhBao = "Blank 1", CanhBaoAt = now },
+                new KhachHang { Id = 20, HoTen = "Blank 2", SoDienThoai = "   ", Email = "b2@test.vn", MucCanhBao = CustomerRiskLevel.WARNING, LyDoCanhBao = "Blank 2", CanhBaoAt = now });
+
+            DonDatLich NoShow(int id, int khId, string phone) => new()
+            {
+                Id = id, RequestId = Guid.NewGuid(), Fingerprint = $"fp-{id}", TrackingCode = $"NS-{id:D5}",
+                KhachHangId = khId, KhungGioId = 1, TrangThai = BookingState.CANCELLED, LoaiHuy = CancellationType.NO_SHOW,
+                LyDoHuy = "Khách không liên hệ", TenNguoiDat = "Test", SoDienThoaiSnapshot = phone, EmailSnapshot = "t@test.vn",
+                BatDauDuKien = now.AddDays(-5), KetThucDuKien = now.AddDays(-5).AddHours(2), MocCuoiCa = now.AddDays(-5).AddHours(4),
+                HuyAt = now.AddDays(-5).AddHours(5), TongTamTinh = 100_000m, ChinhSachSnapshot = "{}"
+            };
+            db.DonDatLichSet.AddRange(
+                NoShow(101, 15, "0907777777"),
+                NoShow(102, 16, "0907777777"),
+                NoShow(103, 18, "0908888888"),
+                NoShow(104, 18, "0908888888"));
+            db.SaveChanges();
+        });
+        using var admin = CreateClient(factory, 1, Role.ADMIN);
+
+        var flaggedRes = await admin.GetAsync("/api/admin/customers/risk?loai=FLAGGED&page=1&size=20");
+        flaggedRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        var flagged = (await flaggedRes.Content.ReadFromJsonAsync<ApiResponse<PageCustomerRiskItem>>(JsonOptions))!.Data!;
+        // Unique groups: 0905555555 (5), 0906666666 (6), 0904444444 (14 BLOCKED beats 4 WARNING), 0908888888 (17), blank 19, blank 20 -> 6 total
+        flagged.TongSo.Should().Be(6);
+        flagged.Items.Select(x => x.MaKhachHang).Should().Equal(5, 6, 14, 17, 19, 20);
+        flagged.Items.Single(x => x.MaKhachHang == 14).SoNoShow90.Should().Be(3);
+
+        // Out-of-range page returns empty items with preserved tongSo
+        var emptyPageRes = await admin.GetAsync("/api/admin/customers/risk?loai=FLAGGED&page=9&size=20");
+        var emptyPage = (await emptyPageRes.Content.ReadFromJsonAsync<ApiResponse<PageCustomerRiskItem>>(JsonOptions))!.Data!;
+        emptyPage.TongSo.Should().Be(6);
+        emptyPage.Items.Should().BeEmpty();
+
+        var suggestedRes = await admin.GetAsync("/api/admin/customers/risk?loai=SUGGESTED&page=1&size=20");
+        suggestedRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        var suggested = (await suggestedRes.Content.ReadFromJsonAsync<ApiResponse<PageCustomerRiskItem>>(JsonOptions))!.Data!;
+        // Cust 1, Cust 2, and 0907777777 (rep Id 15, soNoShow90 == 2). 0908888888 (Id 18) MUST be excluded because Id 17 is WARNING.
+        suggested.TongSo.Should().Be(3);
+        suggested.Items.Select(x => x.MaKhachHang).Should().Equal(1, 2, 15);
+        suggested.Items.Single(x => x.MaKhachHang == 15).SoNoShow90.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task E68_SyncsAllRowsWithSamePhone_ValidatesEmptyRequestId_AndReplaysAfterSoftDelete()
+    {
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            SeedData(db);
+            // Sibling NONE row for Cust 5 (BLOCKED, 0905555555)
+            db.KhachHangSet.Add(new KhachHang
+            {
+                Id = 25, HoTen = "Khách E Mới", SoDienThoai = "0905555555", Email = "e2@test.vn",
+                MucCanhBao = CustomerRiskLevel.NONE
+            });
+            db.SaveChanges();
+        });
+        using var admin = CreateClient(factory, 1, Role.ADMIN);
+
+        // customerId <= 0 -> 404 NOT_FOUND
+        var zeroId = await admin.PutAsJsonAsync("/api/admin/customers/0/risk-flag",
+            new CustomerRiskFlagUpdateRequest { RequestId = Guid.NewGuid(), Muc = "WARNING", LyDo = "Test" }, JsonOptions);
+        zeroId.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // RequestId == Guid.Empty -> 400 VALIDATION_FAILED
+        var emptyReq = await admin.PutAsJsonAsync("/api/admin/customers/25/risk-flag",
+            new CustomerRiskFlagUpdateRequest { RequestId = Guid.Empty, Muc = "WARNING", LyDo = "Test" }, JsonOptions);
+        emptyReq.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Clear via sibling kh_id = 25 (NONE) -> syncs BOTH Cust 5 (BLOCKED) and Cust 25 (NONE) to NONE, writes 1 AuditLog with Truoc.muc == BLOCKED
+        var clearReq = new CustomerRiskFlagUpdateRequest { RequestId = Guid.NewGuid(), Muc = "NONE", LyDo = "Gỡ đồng bộ SĐT" };
+        var res = await admin.PutAsJsonAsync("/api/admin/customers/25/risk-flag", clearReq, JsonOptions);
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            var rows = await db.KhachHangSet.Where(k => k.SoDienThoai == "0905555555").OrderBy(k => k.Id).ToListAsync();
+            rows.Should().HaveCount(2);
+            rows.All(k => k.MucCanhBao == CustomerRiskLevel.NONE && k.LyDoCanhBao == "Gỡ đồng bộ SĐT").Should().BeTrue();
+
+            var audits = await db.AuditLogSet.Where(a => a.HanhDong == "CUSTOMER_RISK_SET" && a.RequestId == clearReq.RequestId).ToListAsync();
+            audits.Should().ContainSingle();
+            JsonNode.Parse(audits[0].Truoc!)!["muc"]!.GetValue<string>().Should().Be("BLOCKED");
+            JsonNode.Parse(audits[0].Sau!)!["muc"]!.GetValue<string>().Should().Be("NONE");
+
+            // Soft-delete kh_id = 25, then replay same requestId -> must still return 200 OK without adding another AuditLog
+            rows.Single(k => k.Id == 25).DeletedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+        }
+
+        var replayAfterDelete = await admin.PutAsJsonAsync("/api/admin/customers/25/risk-flag", clearReq, JsonOptions);
+        replayAfterDelete.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            (await db.AuditLogSet.CountAsync(a => a.HanhDong == "CUSTOMER_RISK_SET" && a.RequestId == clearReq.RequestId)).Should().Be(1);
+        }
+    }
 }
