@@ -5,9 +5,13 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FluentAssertions;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using PetSpa.Api.Services.Identity;
+using PetSpa.Api.Services.Storage;
+using PetSpa.Tests.Care;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Care;
@@ -43,7 +47,7 @@ public sealed class AdminOpsPostgresTests
     {
         await using var fixture = await FoundationTestSupport.CreateAsync(BaseNow);
         using var admin = await fixture.AdminClientAsync();
-        using var staff = await CreateClientForAsync(fixture, "staff2");
+        using var staff = await CreateClientForAsync(fixture, "staff1");
 
         // E57: cocHotel=true without giuCho=true -> 400
         var invalidExt = await admin.PutAsJsonAsync("/api/admin/extension-settings", new
@@ -151,8 +155,14 @@ public sealed class AdminOpsPostgresTests
             lineBId = lineB.Id;
         }
 
+        await using var storageHost = fixture.Host.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+                services.Replace(ServiceDescriptor.Singleton<IFileStorageService>(new CareTestSupport.Storage()))));
+
         using var admin = await fixture.AdminClientAsync();
-        using var care = await CreateClientForAsync(fixture, "staff2");
+        using var staff1Auth = await CreateClientForAsync(fixture, "staff1");
+        using var care = storageHost.CreateClient();
+        care.DefaultRequestHeaders.Authorization = staff1Auth.DefaultRequestHeaders.Authorization;
 
         // Overriding ONLY lineB = false must NOT read live catalog flag of lineA (which is now true)!
         var overrideFalseB = await admin.PostAsJsonAsync($"/api/admin/bookings/{bookingId}/vaccination-policy", new
@@ -253,7 +263,7 @@ public sealed class AdminOpsPostgresTests
                     TrangThai = InvoiceState.PAID,
                     TongTien = 100_000m,
                     CocKhauTru = 0m,
-                    ConPhaiTra = 0m,
+                    ConPhaiTra = 100_000m,
                     PaidAt = BaseNow,
                     TaoBoiId = actorId,
                     ThuBoiId = actorId,
