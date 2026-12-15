@@ -31,7 +31,51 @@
       </fieldset>
       <button type="submit" class="btn" :disabled="busy">{{ rescheduleUncertain ? 'Thử lại dời lịch' : 'Xác nhận dời lịch' }}</button>
     </form>
-    <p v-if="reviewUncertain || intakeUncertain || rescheduleUncertain" role="status">Chưa rõ kết quả. Thử lại cùng yêu cầu trước khi thao tác khác.</p>
+    <section v-if="canCancelConfirmed" data-testid="confirmed-cancel-section" class="panel space-y-3">
+      <h3>Hủy đơn / Khách không đến (No-show)</h3>
+      <label class="label">
+        Loại hủy *
+        <select v-model="cancelType" data-testid="cancel-type-select" class="field" :disabled="locked">
+          <option value="">Chọn loại hủy</option>
+          <option value="NO_SHOW" :disabled="noShowDisabled">
+            {{ formatEnumLabel("CancellationType", "NO_SHOW") }}
+          </option>
+          <option value="STAFF_CANCELLED" :disabled="staffCancelDisabled">
+            {{ formatEnumLabel("CancellationType", "STAFF_CANCELLED") }}
+          </option>
+          <option value="CUSTOMER_CANCELLED" :disabled="staffCancelDisabled">
+            {{ formatEnumLabel("CancellationType", "CUSTOMER_CANCELLED") }}
+          </option>
+        </select>
+      </label>
+      <p v-if="noShowDisabled && noShowHint" class="text-xs text-stone-600">{{ noShowHint }}</p>
+      <p v-if="staffCancelDisabled" class="text-xs text-stone-600">Cần Admin hủy trong vòng 2 giờ trước giờ hẹn</p>
+      <button
+        type="button"
+        class="btn"
+        data-testid="open-cancel-dialog"
+        :disabled="locked || !canSubmitCancelType"
+        @click="openCancelDialog"
+      >
+        {{ cancelUncertain ? "Thử lại hủy đơn" : "Tiếp tục hủy đơn" }}
+      </button>
+    </section>
+    <ConfirmReasonDialog
+      :visible="cancelDialogOpen"
+      :title="cancelDialogTitle"
+      :description="cancelDialogDescription"
+      :reason-label="cancelType === 'NO_SHOW' ? 'Ghi chú bổ sung (tùy chọn)' : 'Lý do hủy đơn'"
+      :placeholder="cancelType === 'NO_SHOW' ? 'Nhập ghi chú (nếu có)...' : 'Nhập lý do cụ thể...'"
+      :confirm-label="cancelUncertain ? 'Thử lại hủy đơn' : 'Xác nhận hủy đơn'"
+      :reason-required="cancelType !== 'NO_SHOW'"
+      :max-length="cancelType === 'NO_SHOW' ? 979 : 1000"
+      :busy="cancelBusy"
+      :uncertain="cancelUncertain"
+      :error="cancelDialogError"
+      @update:visible="closeCancelDialog"
+      @confirm="submitCancelConfirmed"
+    />
+    <p v-if="reviewUncertain || intakeUncertain || rescheduleUncertain || cancelUncertain" role="status">Chưa rõ kết quả. Thử lại cùng yêu cầu trước khi thao tác khác.</p>
     <article v-for="pet in booking.thuCung" :key="pet.maChiTietDon" class="panel space-y-3">
       <h3>{{ pet.tenThuCung }} · {{ pet.trangThai }}</h3>
       <p>{{ pet.dichVu.map(service => service.tenDichVu).join(', ') }}<span v-if="pet.maLoaiPhong"> · Phòng #{{ pet.maLoaiPhong }}</span></p>
@@ -129,18 +173,20 @@ import { catalogService } from "@/services/api/catalogService";
 import { financeService } from "@/services/api/financeService";
 import { useSpaCommand } from "@/composables/useSpaCommand";
 import { validateImage } from "@/utils/bookingRules";
-import { formatCurrency as money } from "@/utils/formatters";
-import { localDate } from "@/utils/dates";
+import { formatCurrency as money, formatEnumLabel } from "@/utils/formatters";
+import { localDate, localHourMinute } from "@/utils/dates";
 import AssigneeSelect from "@/components/care/AssigneeSelect.vue";
+import ConfirmReasonDialog from "@/components/shared/ConfirmReasonDialog.vue";
 import CustomerRiskBadge from "./CustomerRiskBadge.vue";
 import LiveBookingFeesPanel from "./LiveBookingFeesPanel.vue";
 import LiveSpaInvoice from "./LiveSpaInvoice.vue";
 const props = defineProps({ booking: { type: Object, required: true } }), emit = defineEmits(["changed", "busy"]);
-const auth = useAuthStore(), intake = useSpaCommand(), approval = useSpaCommand(), rescheduleCmd = useSpaCommand();
+const auth = useAuthStore(), intake = useSpaCommand(), approval = useSpaCommand(), rescheduleCmd = useSpaCommand(), cancelCmd = useSpaCommand();
 const reassignCmd = useSpaCommand(), extraCmd = useSpaCommand(), cancelExtraCmd = useSpaCommand();
 const depositCmd = useSpaCommand(), cancelPetCmd = useSpaCommand(), earlyHandoverCmd = useSpaCommand(), returnCancelledCmd = useSpaCommand();
 const { busy: intakeBusy, uncertain: intakeUncertain } = intake, { busy: reviewBusy, uncertain: reviewUncertain } = approval;
 const { busy: rescheduleBusy, uncertain: rescheduleUncertain } = rescheduleCmd;
+const { busy: cancelBusy, uncertain: cancelUncertain } = cancelCmd;
 const { busy: reassignBusy, uncertain: reassignUncertain } = reassignCmd;
 const { busy: extraBusy, uncertain: extraUncertain } = extraCmd;
 const { busy: cancelExtraBusy, uncertain: cancelExtraUncertain } = cancelExtraCmd;
@@ -148,8 +194,97 @@ const { busy: depositBusy, uncertain: depositUncertain } = depositCmd;
 const { busy: cancelPetBusy, uncertain: cancelPetUncertain } = cancelPetCmd;
 const { busy: earlyBusy, uncertain: earlyUncertain } = earlyHandoverCmd;
 const { busy: returnBusy, uncertain: returnUncertain } = returnCancelledCmd;
-const busy = computed(() => intakeBusy.value || reviewBusy.value || rescheduleBusy.value || reassignBusy.value || extraBusy.value || cancelExtraBusy.value || depositBusy.value || cancelPetBusy.value || earlyBusy.value || returnBusy.value);
-const locked = computed(() => busy.value || intakeUncertain.value || reviewUncertain.value || rescheduleUncertain.value || reassignUncertain.value || extraUncertain.value || cancelExtraUncertain.value || depositUncertain.value || cancelPetUncertain.value || earlyUncertain.value || returnUncertain.value);
+const busy = computed(() => intakeBusy.value || reviewBusy.value || rescheduleBusy.value || cancelBusy.value || reassignBusy.value || extraBusy.value || cancelExtraBusy.value || depositBusy.value || cancelPetBusy.value || earlyBusy.value || returnBusy.value);
+const locked = computed(() => busy.value || intakeUncertain.value || reviewUncertain.value || rescheduleUncertain.value || cancelUncertain.value || reassignUncertain.value || extraUncertain.value || cancelExtraUncertain.value || depositUncertain.value || cancelPetUncertain.value || earlyUncertain.value || returnUncertain.value);
+
+const cancelType = ref("");
+const cancelDialogOpen = ref(false);
+const cancelDialogError = ref("");
+const canCancelConfirmed = computed(() =>
+  props.booking.trangThai === "CONFIRMED" &&
+  Array.isArray(props.booking.thuCung) &&
+  props.booking.thuCung.every((pet) => pet.trangThai === "NOT_ARRIVED") &&
+  auth.can("BOOKING_APPROVE")
+);
+const noShowAllowedAtMs = computed(() => {
+  if (!props.booking.mocCuoiCa) return null;
+  const parsed = Date.parse(props.booking.mocCuoiCa);
+  return Number.isFinite(parsed) ? parsed + 30 * 60 * 1000 : null;
+});
+const noShowDisabled = computed(() => {
+  if (cancelUncertain.value) return false;
+  if (noShowAllowedAtMs.value === null) return false;
+  return Date.now() < noShowAllowedAtMs.value;
+});
+const noShowHint = computed(() => {
+  if (noShowAllowedAtMs.value === null) return "";
+  const allowedDate = new Date(noShowAllowedAtMs.value);
+  const hhmm = localHourMinute(allowedDate);
+  const allowedDay = localDate(allowedDate);
+  const today = localDate(new Date());
+  if (allowedDay !== today) {
+    const [, mm, dd] = allowedDay.split("-");
+    return `Chỉ đánh dấu vắng hẹn sau ${hhmm} ${dd}/${mm}`;
+  }
+  return `Chỉ đánh dấu vắng hẹn sau ${hhmm}`;
+});
+const staffCancelDisabled = computed(() => {
+  if (cancelUncertain.value) return false;
+  if (auth.user?.vaiTro === "ADMIN") return false;
+  const startMs = Date.parse(props.booking.batDauDuKien);
+  if (!Number.isFinite(startMs)) return false;
+  return startMs - Date.now() < 2 * 60 * 60 * 1000;
+});
+const canSubmitCancelType = computed(() => {
+  if (!cancelType.value) return false;
+  if (cancelType.value === "NO_SHOW") return !noShowDisabled.value;
+  return !staffCancelDisabled.value;
+});
+const cancelDialogTitle = computed(() =>
+  cancelType.value ? `Xác nhận ${formatEnumLabel("CancellationType", cancelType.value)}` : "Xác nhận hủy đơn"
+);
+const cancelDialogDescription = computed(() =>
+  cancelType.value === "NO_SHOW"
+    ? "Hệ thống sẽ tự động ghi nhận chứng thực \"Khách không liên hệ\" cho đơn này."
+    : "Đơn đã xác nhận sẽ chuyển sang trạng thái Đã hủy (CANCELLED)."
+);
+function openCancelDialog() {
+  if (!canSubmitCancelType.value && !cancelUncertain.value) return;
+  cancelDialogError.value = "";
+  cancelDialogOpen.value = true;
+}
+function closeCancelDialog(visible) {
+  if (!visible && !cancelBusy.value && !cancelUncertain.value) {
+    cancelDialogOpen.value = false;
+    cancelDialogError.value = "";
+  }
+}
+async function submitCancelConfirmed(rawNote) {
+  if (cancelBusy.value || !cancelType.value) return;
+  if (!cancelUncertain.value && !canSubmitCancelType.value) return;
+  cancelDialogError.value = "";
+  const trimmed = String(rawNote ?? "").trim();
+  const lyDo = cancelType.value === "NO_SHOW"
+    ? (trimmed ? `Khách không liên hệ: ${trimmed}` : "Khách không liên hệ")
+    : trimmed;
+  try {
+    emit("busy", true);
+    const res = await cancelCmd.run(
+      { bookingId: props.booking.maDon, loaiHuy: cancelType.value, lyDo },
+      bookingService.cancelBooking,
+    );
+    cancelDialogOpen.value = false;
+    cancelType.value = "";
+    cancelDialogError.value = "";
+    message.value = "Đã cập nhật hủy đơn thành công.";
+    error.value = "";
+    emit("changed", { trangThai: res.data?.trangThai ?? "CANCELLED", booking: res.data });
+  } catch (e) {
+    cancelDialogError.value = e?.errors?.[0]?.message || e?.message || "Không thể hủy đơn.";
+  } finally {
+    emit("busy", locked.value);
+  }
+}
 const hasActiveInvoice = computed(() => Boolean(props.booking.hoaDon && props.booking.hoaDon.trangThai !== "REVOKED"));
 const remainingActivePetsCount = computed(() => props.booking.thuCung.filter(pet => !["DONE", "CANCELLED"].includes(pet.trangThai)).length);
 const depositForm = ref({ soTien: props.booking.tienCoc?.soTienYeuCau ?? null, phuongThuc: "BANK_TRANSFER", maGiaoDich: "", ghiChu: "" });

@@ -215,7 +215,18 @@ function scheduleLookup(phone) {
           maKhachHang: cust.maKhachHang,
         });
       } else {
-        emit("update:modelValue", { ...props.modelValue, maKhachHang: undefined });
+        const preselected = list.find((c) => c.maKhachHang === props.modelValue?.maKhachHang);
+        if (preselected) {
+          matchedCustomer.value = preselected;
+          emit("update:modelValue", {
+            soDienThoai: phone,
+            hoTen: preselected.hoTen ?? "",
+            email: preselected.email ?? "",
+            maKhachHang: preselected.maKhachHang,
+          });
+        } else {
+          emit("update:modelValue", { ...props.modelValue, maKhachHang: undefined });
+        }
       }
     } catch (e) {
       if (seq !== lookupSequence) return;

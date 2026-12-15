@@ -13,8 +13,9 @@
       <button type="submit" class="btn-primary" :disabled="loading">Xem KPI</button>
     </form>
 
-    <ActionFeedback v-if="loading || error" :busy="loading" :error="error" />
-    <p v-else-if="!items.length" role="status" class="panel">Chưa có nhân viên đang hoạt động.</p>
+    <LoadingState v-if="loading" />
+    <ErrorState v-else-if="error" :message="error" :retryable="true" @retry="load" />
+    <EmptyState v-else-if="!items.length" title="Chưa có nhân viên đang hoạt động." />
     <div v-else class="panel space-y-3">
       <p class="text-sm text-stone-700">
         Pet hoàn tất được ghi cho người đang phụ trách. Tỷ lệ đúng hạn tính theo giờ kết thúc ca và chỉ gồm pet có phút dịch vụ.
@@ -49,7 +50,9 @@
 
 <script setup>
 import { onMounted, ref } from "vue";
-import ActionFeedback from "@/components/shared/ActionFeedback.vue";
+import EmptyState from "@/components/shared/EmptyState.vue";
+import ErrorState from "@/components/shared/ErrorState.vue";
+import LoadingState from "@/components/shared/LoadingState.vue";
 import { staffService } from "@/services/api/staffService";
 import { addDays, localDate } from "@/utils/dates";
 

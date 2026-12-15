@@ -38,6 +38,7 @@
         v-if="createOpen"
         :internal-mode="true"
         :initial-phone="initialPhone"
+        :initial-customer-id="initialCustomerId"
         :can-lookup="auth.can('CUSTOMER_LOOKUP')"
         @created="counterCreated"
       />
@@ -59,19 +60,25 @@ const store = useWorkspaceStore(), auth = useAuthStore(), route = useRoute(), ro
 const states = ["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
 const loading = ref(false), error = ref(""), selected = ref(null), detailBusy = ref(false), from = ref(""), to = ref(""), calendar = ref(false), createOpen = ref(false);
 const initialPhone = ref("");
+const initialCustomerId = ref(undefined);
 const message = ref("");
 let sequence = 0, lookupSequence = 0, detailSequence = 0;
-watch(() => store.scopeEpoch, () => { sequence++; lookupSequence++; detailSequence++; selected.value = null; createOpen.value = false; initialPhone.value = ""; detailBusy.value = false; loading.value = false; message.value = ""; }, { flush: "sync" });
+watch(() => store.scopeEpoch, () => { sequence++; lookupSequence++; detailSequence++; selected.value = null; createOpen.value = false; initialPhone.value = ""; initialCustomerId.value = undefined; detailBusy.value = false; loading.value = false; message.value = ""; }, { flush: "sync" });
 function openCounterCreate() {
   initialPhone.value = "";
+  initialCustomerId.value = undefined;
   createOpen.value = true;
 }
 function closeCounterCreate(visible) {
   createOpen.value = visible;
-  if (!visible) initialPhone.value = "";
+  if (!visible) {
+    initialPhone.value = "";
+    initialCustomerId.value = undefined;
+  }
 }
-function applyCustomer({ soDienThoai }) {
+function applyCustomer({ soDienThoai, maKhachHang } = {}) {
   initialPhone.value = soDienThoai ?? "";
+  initialCustomerId.value = maKhachHang ?? undefined;
   createOpen.value = true;
 }
 async function openDetail(booking) {
@@ -90,6 +97,7 @@ async function openDetail(booking) {
 async function counterCreated(created) {
   createOpen.value = false;
   initialPhone.value = "";
+  initialCustomerId.value = undefined;
   message.value = `Đã tạo đơn ${created.trackingCode}.`;
   selected.value = { ...created };
   await load({ trangThai: created.trangThai ?? "PENDING" });
@@ -98,22 +106,42 @@ const displayed = computed(() => calendar.value ? [...store.bookings].sort((a, b
 async function load(query = {}) {
   const current = ++sequence; loading.value = true;
   try {
-    const response = await store.loadBookings(query); if (current !== sequence) return;
+    const response = await store.loadBookings(query); if (current !== sequence) return null;
     if (response?.success === false) throw response;
     if (selected.value && !detailBusy.value) { const updated = store.bookings.find(booking => booking.maDon === selected.value.maDon); if (updated) selected.value = { ...updated }; }
     error.value = "";
-  } catch (e) { if (current === sequence) error.value = e.message || "Không tải được lịch hẹn."; }
-  finally { if (current === sequence) loading.value = false; }
+    return true;
+  } catch (e) {
+    if (current === sequence) error.value = e.message || "Không tải được lịch hẹn.";
+    return current === sequence ? false : null;
+  } finally { if (current === sequence) loading.value = false; }
 }
 async function changed(change = {}) {
-  if (change.booking) selected.value = { ...change.booking };
+  if (change.booking) {
+    selected.value = {
+      ...selected.value,
+      ...change.booking,
+      canhBao: change.booking.canhBao ?? selected.value?.canhBao,
+      mocCuoiCa: change.booking.mocCuoiCa ?? selected.value?.mocCuoiCa,
+    };
+  }
   if (change.invoice && selected.value) selected.value = { ...selected.value, hoaDon: change.invoice };
   if (change.pet && selected.value) selected.value = { ...selected.value, trangThai: change.reloadOnly ? selected.value.trangThai : change.trangThai,
     thuCung: selected.value.thuCung.map(pet => pet.maChiTietDon === change.pet.maChiTietDon ? change.pet : pet) };
-  await load(change.trangThai ? { trangThai: change.trangThai } : {});
+  const loaded = await load(change.trangThai ? { trangThai: change.trangThai } : {});
+  if (loaded === null) return;
   if (change.reloadOnly && selected.value && !store.bookings.some(booking => booking.maDon === selected.value.maDon)) {
     selected.value = null;
     message.value = "Đã bàn giao. Đơn không nằm trong trang hiện tại; đổi bộ lọc hoặc trang để xem trạng thái từ server.";
+    return;
+  }
+  if (!change.reloadOnly && selected.value) {
+    const refreshed = loaded ? store.bookings.find(booking => booking.maDon === selected.value.maDon) : null;
+    if (refreshed) {
+      selected.value = { ...refreshed };
+    } else {
+      await openDetail(selected.value);
+    }
   }
 }
 async function openNotification(code) {
