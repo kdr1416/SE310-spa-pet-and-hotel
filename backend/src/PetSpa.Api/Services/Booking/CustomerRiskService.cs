@@ -23,10 +23,81 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
 
     private static readonly TimeZoneInfo BusinessTimeZone = FindBusinessTimeZone();
 
+    private static int RiskRank(CustomerRiskLevel level) => level switch
+    {
+        CustomerRiskLevel.BLOCKED => 2,
+        CustomerRiskLevel.WARNING => 1,
+        _ => 0
+    };
+
+    private static int BadgeRank(CustomerRiskBadgeDto badge) => badge.Muc switch
+    {
+        nameof(CustomerRiskLevel.BLOCKED) => 2,
+        nameof(CustomerRiskLevel.WARNING) => 1,
+        _ => 0
+    };
+
     public static CustomerRiskBadgeDto? ToBadge(KhachHang? customer) =>
-        customer is null || customer.MucCanhBao == CustomerRiskLevel.NONE
+        customer is null || customer.DeletedAt != null || customer.MucCanhBao == CustomerRiskLevel.NONE
             ? null
             : new CustomerRiskBadgeDto(customer.MucCanhBao.ToString(), customer.LyDoCanhBao);
+
+    public static async Task<Dictionary<string, CustomerRiskBadgeDto>> ResolveBadgesByPhonesAsync(
+        PetSpaDbContext db, IEnumerable<string?> phones, CancellationToken cancellationToken)
+    {
+        var phoneList = phones
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p!)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        if (phoneList.Count == 0)
+            return new Dictionary<string, CustomerRiskBadgeDto>(StringComparer.Ordinal);
+
+        var rows = await db.KhachHangSet.AsNoTracking()
+            .Where(k => k.DeletedAt == null
+                && k.MucCanhBao != CustomerRiskLevel.NONE
+                && phoneList.Contains(k.SoDienThoai))
+            .Select(k => new { k.Id, k.SoDienThoai, k.MucCanhBao, k.LyDoCanhBao, k.CanhBaoAt })
+            .ToListAsync(cancellationToken);
+
+        var result = new Dictionary<string, CustomerRiskBadgeDto>(StringComparer.Ordinal);
+        foreach (var group in rows.GroupBy(r => r.SoDienThoai, StringComparer.Ordinal))
+        {
+            var winner = group
+                .OrderByDescending(r => RiskRank(r.MucCanhBao))
+                .ThenByDescending(r => r.CanhBaoAt.HasValue)
+                .ThenByDescending(r => r.CanhBaoAt)
+                .ThenBy(r => r.Id)
+                .First();
+            result[group.Key] = new CustomerRiskBadgeDto(winner.MucCanhBao.ToString(), winner.LyDoCanhBao);
+        }
+
+        return result;
+    }
+
+    public static CustomerRiskBadgeDto? PickBadge(
+        string? primaryPhone,
+        string? secondaryPhone,
+        KhachHang? fallbackCustomer,
+        IReadOnlyDictionary<string, CustomerRiskBadgeDto> resolvedByPhone)
+    {
+        var hasPrimary = !string.IsNullOrWhiteSpace(primaryPhone);
+        var hasSecondary = !string.IsNullOrWhiteSpace(secondaryPhone);
+
+        if (!hasPrimary && !hasSecondary)
+            return ToBadge(fallbackCustomer);
+
+        CustomerRiskBadgeDto? primaryBadge = hasPrimary && resolvedByPhone.TryGetValue(primaryPhone!, out var pb) ? pb : null;
+        CustomerRiskBadgeDto? secondaryBadge = hasSecondary && resolvedByPhone.TryGetValue(secondaryPhone!, out var sb) ? sb : null;
+
+        if (primaryBadge is null)
+            return secondaryBadge;
+        if (secondaryBadge is null)
+            return primaryBadge;
+
+        return BadgeRank(secondaryBadge) > BadgeRank(primaryBadge) ? secondaryBadge : primaryBadge;
+    }
 
     public static string MaskPhone(string? phone)
     {
@@ -63,42 +134,95 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
             if (errors.Count > 0)
                 return ApiResponse<PageCustomerRiskItem>.Fail("Tham số truy vấn không hợp lệ.", "VALIDATION_FAILED", errors, traceId);
 
-            var threshold = await GetThresholdAsync(cancellationToken);
-            var statsByCustomer = await Load90DayViolationsAsync(null, cancellationToken);
-
-            var suggestedIds = statsByCustomer
-                .Where(pair => pair.Value.NoShow90 + pair.Value.LateCancel90 >= threshold)
-                .Select(pair => pair.Key)
-                .ToHashSet();
-
-            IQueryable<KhachHang> candidates = db.KhachHangSet.AsNoTracking().Where(k => k.DeletedAt == null);
-            candidates = filter switch
-            {
-                "FLAGGED" => candidates.Where(k => k.MucCanhBao != CustomerRiskLevel.NONE),
-                "SUGGESTED" => suggestedIds.Count == 0
-                    ? candidates.Where(_ => false)
-                    : candidates.Where(k => k.MucCanhBao == CustomerRiskLevel.NONE && suggestedIds.Contains(k.Id)),
-                _ => throw new InvalidOperationException("Unexpected validated risk filter.")
-            };
-
-            var total = await candidates.CountAsync(cancellationToken);
             var offset = (page - 1L) * size;
-            if (offset >= total)
-                return ApiResponse<PageCustomerRiskItem>.Ok(new PageCustomerRiskItem([], page, size, total));
 
-            var matched = await candidates
-                .OrderBy(k => k.Id)
-                .Skip((int)offset)
-                .Take(size)
-                .ToListAsync(cancellationToken);
-
-            var items = matched.Select(k =>
+            if (filter == "FLAGGED")
             {
-                statsByCustomer.TryGetValue(k.Id, out var counts);
-                return ToItem(k, counts.NoShow90, counts.LateCancel90);
-            }).ToList();
+                var flaggedRows = await db.KhachHangSet.AsNoTracking()
+                    .Where(k => k.DeletedAt == null && k.MucCanhBao != CustomerRiskLevel.NONE)
+                    .Select(k => new RiskRowProjection(k.Id, k.HoTen, k.SoDienThoai, k.MucCanhBao, k.LyDoCanhBao, k.CanhBaoAt))
+                    .ToListAsync(cancellationToken);
 
-            return ApiResponse<PageCustomerRiskItem>.Ok(new PageCustomerRiskItem(items, page, size, total));
+                var representatives = flaggedRows
+                    .GroupBy(k => !string.IsNullOrWhiteSpace(k.SoDienThoai) ? $"P:{k.SoDienThoai}" : $"ID:{k.Id}", StringComparer.Ordinal)
+                    .Select(g => g
+                        .OrderByDescending(k => RiskRank(k.MucCanhBao))
+                        .ThenByDescending(k => k.CanhBaoAt.HasValue)
+                        .ThenByDescending(k => k.CanhBaoAt)
+                        .ThenBy(k => k.Id)
+                        .First())
+                    .OrderBy(k => k.Id)
+                    .ToList();
+
+                var total = representatives.Count;
+                if (offset >= total)
+                    return ApiResponse<PageCustomerRiskItem>.Ok(new PageCustomerRiskItem([], page, size, total));
+
+                var matched = representatives.Skip((int)offset).Take(size).ToList();
+                var pagePhones = matched
+                    .Where(k => !string.IsNullOrWhiteSpace(k.SoDienThoai))
+                    .Select(k => k.SoDienThoai)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+
+                var statsByPhone = await Load90DayViolationsByPhoneAsync(pagePhones, cancellationToken);
+                var items = matched.Select(k =>
+                {
+                    var counts = !string.IsNullOrWhiteSpace(k.SoDienThoai) && statsByPhone.TryGetValue(k.SoDienThoai, out var c)
+                        ? c
+                        : default;
+                    return ToItem(k, counts.NoShow90, counts.LateCancel90);
+                }).ToList();
+
+                return ApiResponse<PageCustomerRiskItem>.Ok(new PageCustomerRiskItem(items, page, size, total));
+            }
+            else
+            {
+                var threshold = await GetThresholdAsync(cancellationToken);
+                var statsByPhone = await Load90DayViolationsByPhoneAsync(null, cancellationToken);
+
+                var flaggedPhones = (await db.KhachHangSet.AsNoTracking()
+                    .Where(k => k.DeletedAt == null
+                        && k.MucCanhBao != CustomerRiskLevel.NONE
+                        && !string.IsNullOrWhiteSpace(k.SoDienThoai))
+                    .Select(k => k.SoDienThoai)
+                    .Distinct()
+                    .ToListAsync(cancellationToken))
+                    .ToHashSet(StringComparer.Ordinal);
+
+                var suggestedPhones = statsByPhone
+                    .Where(pair => pair.Value.NoShow90 + pair.Value.LateCancel90 >= threshold
+                        && !flaggedPhones.Contains(pair.Key))
+                    .Select(pair => pair.Key)
+                    .ToList();
+
+                if (suggestedPhones.Count == 0)
+                    return ApiResponse<PageCustomerRiskItem>.Ok(new PageCustomerRiskItem([], page, size, 0));
+
+                var candidateRows = await db.KhachHangSet.AsNoTracking()
+                    .Where(k => k.DeletedAt == null && suggestedPhones.Contains(k.SoDienThoai))
+                    .Select(k => new RiskRowProjection(k.Id, k.HoTen, k.SoDienThoai, k.MucCanhBao, k.LyDoCanhBao, k.CanhBaoAt))
+                    .ToListAsync(cancellationToken);
+
+                var representatives = candidateRows
+                    .GroupBy(k => k.SoDienThoai, StringComparer.Ordinal)
+                    .Select(g => g.OrderBy(k => k.Id).First())
+                    .OrderBy(k => k.Id)
+                    .ToList();
+
+                var total = representatives.Count;
+                if (offset >= total)
+                    return ApiResponse<PageCustomerRiskItem>.Ok(new PageCustomerRiskItem([], page, size, total));
+
+                var matched = representatives.Skip((int)offset).Take(size).ToList();
+                var items = matched.Select(k =>
+                {
+                    statsByPhone.TryGetValue(k.SoDienThoai, out var counts);
+                    return ToItem(k, counts.NoShow90, counts.LateCancel90);
+                }).ToList();
+
+                return ApiResponse<PageCustomerRiskItem>.Ok(new PageCustomerRiskItem(items, page, size, total));
+            }
         }
         catch (NpgsqlException exception) when (exception.IsTransient)
         {
@@ -113,6 +237,13 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
         if (customerId <= 0)
             return ApiResponse<CustomerRiskItemDto>.Fail("Không tìm thấy khách hàng.", "NOT_FOUND", traceId: traceId);
 
+        if (request.RequestId == Guid.Empty)
+            return ApiResponse<CustomerRiskItemDto>.Fail(
+                "Mã yêu cầu không hợp lệ.",
+                "VALIDATION_FAILED",
+                [new ApiErrorItem { Field = "requestId", Message = "RequestId không được rỗng." }],
+                traceId);
+
         if (!Enum.TryParse<CustomerRiskLevel>(request.Muc, out var targetLevel))
             return ApiResponse<CustomerRiskItemDto>.Fail(
                 "Mức cảnh báo không hợp lệ.",
@@ -120,7 +251,14 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
                 [new ApiErrorItem { Field = "muc", Message = "Mức cảnh báo phải là NONE, WARNING hoặc BLOCKED." }],
                 traceId);
 
-        var trimmedReason = request.LyDo.Trim();
+        var trimmedReason = request.LyDo?.Trim() ?? string.Empty;
+        if (trimmedReason.Length == 0 || trimmedReason.Length > 500)
+            return ApiResponse<CustomerRiskItemDto>.Fail(
+                "Lý do cảnh báo không hợp lệ.",
+                "VALIDATION_FAILED",
+                [new ApiErrorItem { Field = "lyDo", Message = "Lý do cảnh báo phải từ 1 đến 500 ký tự." }],
+                traceId);
+
         var fingerprint = ComputeFingerprint(customerId, targetLevel, trimmedReason);
 
         try
@@ -138,8 +276,12 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
 
             var actorRole = await GetManageRoleAsync(actorId, cancellationToken);
             if (actorRole is null)
+            {
+                if (transaction is not null)
+                    await transaction.RollbackAsync(cancellationToken);
                 return ApiResponse<CustomerRiskItemDto>.Fail(
                     "Nhân viên không có quyền quản lý cảnh báo khách hàng.", "FORBIDDEN", traceId: traceId);
+            }
 
             var replay = await db.AuditLogSet.AsNoTracking().SingleOrDefaultAsync(
                 audit => audit.ActorId == actorId && audit.HanhDong == AuditAction && audit.RequestId == request.RequestId,
@@ -147,6 +289,8 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
 
             if (replay is not null)
             {
+                if (transaction is not null)
+                    await transaction.RollbackAsync(cancellationToken);
                 return replay.Fingerprint == fingerprint
                     ? ApiResponse<CustomerRiskItemDto>.Ok(JsonSerializer.Deserialize<CustomerRiskItemDto>(replay.KetQua!, JsonOptions)!)
                     : ApiResponse<CustomerRiskItemDto>.Fail(
@@ -156,41 +300,75 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
             if (db.Database.IsRelational())
             {
                 await db.Database.ExecuteSqlInterpolatedAsync(
-                    $"SELECT id FROM khach_hang WHERE id = {customerId} AND deleted_at IS NULL FOR UPDATE",
+                    $"""
+                    SELECT id FROM khach_hang
+                    WHERE deleted_at IS NULL
+                      AND (id = {customerId}
+                           OR (btrim(so_dien_thoai) <> ''
+                               AND so_dien_thoai = (SELECT t.so_dien_thoai FROM khach_hang t WHERE t.id = {customerId} AND t.deleted_at IS NULL)))
+                    ORDER BY id FOR UPDATE
+                    """,
                     cancellationToken);
             }
 
-            var customer = await db.KhachHangSet.SingleOrDefaultAsync(
+            var target = await db.KhachHangSet.SingleOrDefaultAsync(
                 k => k.Id == customerId && k.DeletedAt == null, cancellationToken);
-            if (customer is null)
+            if (target is null)
+            {
+                if (transaction is not null)
+                    await transaction.RollbackAsync(cancellationToken);
                 return ApiResponse<CustomerRiskItemDto>.Fail("Không tìm thấy khách hàng.", "NOT_FOUND", traceId: traceId);
+            }
+
+            var hasPhone = !string.IsNullOrWhiteSpace(target.SoDienThoai);
+            var lockedRows = hasPhone
+                ? await db.KhachHangSet
+                    .Where(k => k.DeletedAt == null && k.SoDienThoai == target.SoDienThoai)
+                    .OrderBy(k => k.Id)
+                    .ToListAsync(cancellationToken)
+                : [target];
+
+            var beforeRow = lockedRows
+                .OrderByDescending(k => RiskRank(k.MucCanhBao))
+                .ThenByDescending(k => k.CanhBaoAt.HasValue)
+                .ThenByDescending(k => k.CanhBaoAt)
+                .ThenBy(k => k.Id)
+                .First();
 
             var now = clock.GetUtcNow();
             var before = new
             {
-                muc = customer.MucCanhBao.ToString(),
-                lyDo = customer.LyDoCanhBao,
-                canhBaoBoiId = customer.CanhBaoBoiId,
-                canhBaoAt = customer.CanhBaoAt
+                muc = beforeRow.MucCanhBao.ToString(),
+                lyDo = beforeRow.LyDoCanhBao,
+                canhBaoBoiId = beforeRow.CanhBaoBoiId,
+                canhBaoAt = beforeRow.CanhBaoAt
             };
 
-            customer.MucCanhBao = targetLevel;
-            customer.LyDoCanhBao = trimmedReason;
-            customer.CanhBaoBoiId = actorId;
-            customer.CanhBaoAt = now;
-            customer.UpdatedAt = now;
+            foreach (var row in lockedRows)
+            {
+                row.MucCanhBao = targetLevel;
+                row.LyDoCanhBao = trimmedReason;
+                row.CanhBaoBoiId = actorId;
+                row.CanhBaoAt = now;
+                row.UpdatedAt = now;
+            }
 
             var after = new
             {
-                muc = customer.MucCanhBao.ToString(),
-                lyDo = customer.LyDoCanhBao,
-                canhBaoBoiId = customer.CanhBaoBoiId,
-                canhBaoAt = customer.CanhBaoAt
+                muc = target.MucCanhBao.ToString(),
+                lyDo = target.LyDoCanhBao,
+                canhBaoBoiId = target.CanhBaoBoiId,
+                canhBaoAt = target.CanhBaoAt
             };
 
-            var stats = await Load90DayViolationsAsync(customer.Id, cancellationToken);
-            stats.TryGetValue(customer.Id, out var counts);
-            var dto = ToItem(customer, counts.NoShow90, counts.LateCancel90);
+            var counts = default((int NoShow90, int LateCancel90));
+            if (hasPhone)
+            {
+                var stats = await Load90DayViolationsByPhoneAsync([target.SoDienThoai], cancellationToken);
+                stats.TryGetValue(target.SoDienThoai, out counts);
+            }
+
+            var dto = ToItem(target, counts.NoShow90, counts.LateCancel90);
 
             db.AuditLogSet.Add(new AuditLog
             {
@@ -198,7 +376,7 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
                 ActorLoai = actorRole.Value.ToString(),
                 HanhDong = AuditAction,
                 LoaiDoiTuong = "KhachHang",
-                DoiTuongId = customer.Id,
+                DoiTuongId = customerId,
                 RequestId = request.RequestId,
                 Fingerprint = fingerprint,
                 TraceId = traceId[..Math.Min(40, traceId.Length)],
@@ -232,37 +410,42 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
         return int.TryParse(raw, out var parsed) && parsed >= 1 ? parsed : DefaultThreshold;
     }
 
-    private async Task<Dictionary<int, (int NoShow90, int LateCancel90)>> Load90DayViolationsAsync(
-        int? customerId, CancellationToken cancellationToken)
+    private async Task<Dictionary<string, (int NoShow90, int LateCancel90)>> Load90DayViolationsByPhoneAsync(
+        IReadOnlyCollection<string>? phoneFilter, CancellationToken cancellationToken)
     {
+        if (phoneFilter is { Count: 0 })
+            return new Dictionary<string, (int NoShow90, int LateCancel90)>(StringComparer.Ordinal);
+
         var now = clock.GetUtcNow();
         var todayHcm = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, BusinessTimeZone).DateTime);
         var cutoffDay = todayHcm.AddDays(-89);
 
         var query = db.DonDatLichSet.AsNoTracking()
             .Where(b => b.TrangThai == BookingState.CANCELLED
+                && b.KhachHang.DeletedAt == null
+                && !string.IsNullOrWhiteSpace(b.KhachHang.SoDienThoai)
                 && b.KhungGio.Ngay >= cutoffDay
                 && ((b.LoaiHuy == CancellationType.NO_SHOW && b.KhungGio.Ngay <= todayHcm)
                     || (b.LoaiHuy == CancellationType.CUSTOMER_CANCELLED && b.HuyAt != null && b.HuyAt <= now)));
 
-        if (customerId.HasValue)
-            query = query.Where(b => b.KhachHangId == customerId.Value);
+        if (phoneFilter is not null)
+            query = query.Where(b => phoneFilter.Contains(b.KhachHang.SoDienThoai));
 
         var rows = await query
-            .Select(b => new { b.KhachHangId, b.LoaiHuy, b.BatDauDuKien, b.HuyAt })
+            .Select(b => new { Phone = b.KhachHang.SoDienThoai, b.LoaiHuy, b.BatDauDuKien, b.HuyAt })
             .ToListAsync(cancellationToken);
 
-        var stats = new Dictionary<int, (int NoShow90, int LateCancel90)>();
+        var stats = new Dictionary<string, (int NoShow90, int LateCancel90)>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
-            stats.TryGetValue(row.KhachHangId, out var current);
+            stats.TryGetValue(row.Phone, out var current);
             if (row.LoaiHuy == CancellationType.NO_SHOW)
             {
-                stats[row.KhachHangId] = (current.NoShow90 + 1, current.LateCancel90);
+                stats[row.Phone] = (current.NoShow90 + 1, current.LateCancel90);
             }
             else if (row.HuyAt.HasValue && (row.BatDauDuKien - row.HuyAt.Value) < TimeSpan.FromHours(24))
             {
-                stats[row.KhachHangId] = (current.NoShow90, current.LateCancel90 + 1);
+                stats[row.Phone] = (current.NoShow90, current.LateCancel90 + 1);
             }
         }
 
@@ -276,7 +459,26 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
             .Select(e => (Role?)e.VaiTro)
             .SingleOrDefaultAsync(cancellationToken);
 
+    private sealed record RiskRowProjection(
+        int Id,
+        string HoTen,
+        string SoDienThoai,
+        CustomerRiskLevel MucCanhBao,
+        string? LyDoCanhBao,
+        DateTimeOffset? CanhBaoAt);
+
     private static CustomerRiskItemDto ToItem(KhachHang customer, int noShow90, int lateCancel90) =>
+        new(
+            customer.Id,
+            customer.HoTen,
+            MaskPhone(customer.SoDienThoai),
+            customer.MucCanhBao.ToString(),
+            customer.LyDoCanhBao,
+            customer.CanhBaoAt,
+            noShow90,
+            lateCancel90);
+
+    private static CustomerRiskItemDto ToItem(RiskRowProjection customer, int noShow90, int lateCancel90) =>
         new(
             customer.Id,
             customer.HoTen,
