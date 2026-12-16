@@ -1,11 +1,16 @@
 using FluentAssertions;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using PetSpa.Api.Data;
 using PetSpa.Api.Services.Notification;
+using PetSpa.Core.DTOs.Notification;
 using PetSpa.Core.Enums;
+using PetSpa.Core.Interfaces.Notification;
 using PetSpa.Tests.Care;
 using PetSpa.Tests.Foundation;
 
@@ -13,6 +18,28 @@ namespace PetSpa.Tests.Notification;
 
 public sealed class ReminderSchedulerPostgresTests
 {
+    private sealed class ObservingOutbox(
+        PetSpaDbContext db,
+        TimeProvider clock,
+        List<string?> deliveriesAtEnqueue) : IEmailOutbox
+    {
+        private readonly EmailOutboxService _inner = new(db, clock);
+
+        public async Task<bool> EnqueueAsync(EnqueueEmailRequest request, CancellationToken cancellationToken = default)
+        {
+            if (request.DonDatLichId is int bookingId)
+            {
+                var currentDelivery = await db.DonDatLichSet.AsNoTracking()
+                    .Where(x => x.Id == bookingId)
+                    .Select(x => x.EmailDelivery)
+                    .SingleAsync(cancellationToken);
+                deliveriesAtEnqueue.Add(currentDelivery);
+            }
+
+            return await _inner.EnqueueAsync(request, cancellationToken);
+        }
+    }
+
     [Fact]
     public async Task EnqueueDueReminders_UsesRealOutbox_Deduplicates_HandlesShiftChange_AndSkipsCancelledOrEmptyEmail()
     {
@@ -149,5 +176,60 @@ public sealed class ReminderSchedulerPostgresTests
         await using var verifyDb = fixture.Database.CreateContext();
         (await verifyDb.EmailOutboxSet.CountAsync(x => x.DonDatLichId == bookingId && x.Loai == "REMINDER_24H")).Should().Be(0);
         (await verifyDb.DonDatLichSet.SingleAsync(x => x.Id == bookingId)).EmailDelivery.Should().Be("SENT");
+    }
+
+    [Fact]
+    public async Task EnqueueDueReminders_UpdatesEmailDeliveryBeforeEnqueue_AndKeepsSentWhenDuplicateSweepRollsBack()
+    {
+        var baseNow = new DateTimeOffset(2035, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        await using var fixture = await FoundationTestSupport.CreateAsync(baseNow);
+
+        int bookingId;
+        await using (var db = fixture.Database.CreateContext())
+        {
+            var booking = await fixture.AddBookingAsync(db, spa: true, roomId: null, deposit: false);
+            booking.TrangThai = BookingState.CONFIRMED;
+            booking.BatDauDuKien = baseNow.AddHours(24);
+            booking.KetThucDuKien = baseNow.AddHours(26);
+            booking.MocCuoiCa = baseNow.AddHours(28);
+            booking.EmailDelivery = null;
+            bookingId = booking.Id;
+            await db.SaveChangesAsync();
+        }
+
+        var deliveriesAtEnqueue = new List<string?>();
+        using var observedHost = fixture.Host.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+                services.Replace(ServiceDescriptor.Scoped<IEmailOutbox>(sp =>
+                    new ObservingOutbox(
+                        sp.GetRequiredService<PetSpaDbContext>(),
+                        sp.GetRequiredService<TimeProvider>(),
+                        deliveriesAtEnqueue)))));
+
+        using var scheduler = new ReminderScheduler(
+            observedHost.Services.GetRequiredService<IServiceScopeFactory>(),
+            new ConfigurationBuilder().Build(),
+            fixture.Clock,
+            NullLogger<ReminderScheduler>.Instance);
+
+        // First sweep: booking must already be marked QUEUED before EnqueueAsync runs (R1.2 last write)
+        (await scheduler.EnqueueDueRemindersAsync()).Should().Be(1);
+        deliveriesAtEnqueue.Should().Equal("QUEUED");
+
+        await using (var db = fixture.Database.CreateContext())
+        {
+            var booking = await db.DonDatLichSet.SingleAsync(x => x.Id == bookingId);
+            booking.EmailDelivery.Should().Be("QUEUED");
+            booking.EmailDelivery = "SENT";
+            await db.SaveChangesAsync();
+        }
+
+        // Duplicate sweep: EnqueueAsync returns false -> rollback leaves EmailDelivery = SENT and adds no row
+        (await scheduler.EnqueueDueRemindersAsync()).Should().Be(0);
+        deliveriesAtEnqueue.Should().Equal("QUEUED", "QUEUED");
+
+        await using var verifyDb = fixture.Database.CreateContext();
+        (await verifyDb.EmailOutboxSet.CountAsync(x => x.DonDatLichId == bookingId && x.Loai == "REMINDER_24H")).Should().Be(1);
+        (await verifyDb.DonDatLichSet.AsNoTracking().SingleAsync(x => x.Id == bookingId)).EmailDelivery.Should().Be("SENT");
     }
 }

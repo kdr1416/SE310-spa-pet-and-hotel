@@ -71,6 +71,14 @@ public sealed class ReminderScheduler(
                 continue;
             }
 
+            if (db.Database.IsRelational())
+            {
+                await db.DonDatLichSet
+                    .Where(b => b.Id == booking.Id)
+                    .ExecuteUpdateAsync(u => u.SetProperty(b => b.EmailDelivery, "QUEUED"), cancellationToken);
+            }
+
+            // R1.2: enqueue is the last write in the business transaction; rollback if skipped/deduped.
             var enqueued = await outbox.EnqueueAsync(new EnqueueEmailRequest("REMINDER_24H", booking.Id)
             {
                 NgayNhac = booking.KhungGio.Ngay,
@@ -85,13 +93,7 @@ public sealed class ReminderScheduler(
             }
 
             enqueuedCount++;
-            if (db.Database.IsRelational())
-            {
-                await db.DonDatLichSet
-                    .Where(b => b.Id == booking.Id)
-                    .ExecuteUpdateAsync(u => u.SetProperty(b => b.EmailDelivery, "QUEUED"), cancellationToken);
-            }
-            else
+            if (!db.Database.IsRelational())
             {
                 booking.EmailDelivery = "QUEUED";
                 await db.SaveChangesAsync(cancellationToken);
