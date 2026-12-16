@@ -331,7 +331,15 @@ public sealed class EventWiringEndpointTests
             new CancelBooking(Guid.NewGuid(), "STAFF_REJECTED", "Quá tải ca sáng"), JsonOptions);
         e12Res.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        // E50 Tracking resend -> TRACKING_RESEND with donDatLichId = null and booking #50's EmailDelivery untouched (SENT)
+        // E50 Tracking resend -> TRACKING_RESEND with donDatLichId = null and booking #52's EmailDelivery untouched
+        string? booking52EmailDeliveryBefore;
+        using (var preScope = factory.Services.CreateScope())
+        {
+            var preDb = preScope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            booking52EmailDeliveryBefore = (await preDb.DonDatLichSet.AsNoTracking().SingleAsync(x => x.Id == 52)).EmailDelivery;
+        }
+        booking52EmailDeliveryBefore.Should().Be("SENT");
+
         var e50Res = await publicClient.PostAsJsonAsync("/api/tracking/resend",
             new TrackingResend { SoDienThoai = "0908889999", Email = "outbox@test.vn" }, JsonOptions);
         e50Res.StatusCode.Should().Be(HttpStatusCode.Accepted);
@@ -359,10 +367,11 @@ public sealed class EventWiringEndpointTests
 
             var resendRow = allOutbox.Should().ContainSingle(x => x.Loai == "TRACKING_RESEND").Subject;
             resendRow.DonDatLichId.Should().BeNull();
+            resendRow.NguoiNhan.Should().Be("outbox@test.vn");
             var resendPayload = JsonSerializer.Deserialize<EmailOutboxPayload>(resendRow.Payload, JsonOptions)!;
             resendPayload.DanhSachMaDon.Should().Contain(52);
 
-            (await db.DonDatLichSet.SingleAsync(x => x.Id == 50)).EmailDelivery.Should().Be("SENT");
+            (await db.DonDatLichSet.AsNoTracking().SingleAsync(x => x.Id == 52)).EmailDelivery.Should().Be(booking52EmailDeliveryBefore);
         }
     }
 
