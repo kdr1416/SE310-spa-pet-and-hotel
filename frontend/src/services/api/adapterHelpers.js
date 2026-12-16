@@ -32,6 +32,19 @@ export function normalizePhone(phone) {
   return normalized;
 }
 
+export function normalizeLookupPhone(phone) {
+  let normalized = typeof phone === "string" ? phone.replace(/[\s.-]/g, "") : "";
+  if (normalized.startsWith("+84")) {
+    normalized = `0${normalized.slice(3)}`;
+  } else if (normalized.length === 11 && normalized.startsWith("84")) {
+    normalized = `0${normalized.slice(2)}`;
+  }
+  if (!/^[0-9]{10}$/.test(normalized)) {
+    throw validationError("soDienThoai", "Số điện thoại cần có 10 chữ số.");
+  }
+  return normalized;
+}
+
 export function buildMultipartFormData(dto, filesMap = new Map()) {
   const form = new FormData();
   form.append("payload", JSON.stringify(dto, (_key, value) => value ?? undefined));

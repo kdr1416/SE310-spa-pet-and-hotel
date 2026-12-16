@@ -1,7 +1,5 @@
 namespace PetSpa.Core.DTOs.Reporting;
 
-public sealed record OperationsReportQuery(string? TuNgay, string? DenNgay, string? Nhom = null);
-
 public sealed record OperationsReport(
     OperationsOverview TongQuan,
     IReadOnlyList<OperationsBucket> Chuoi,

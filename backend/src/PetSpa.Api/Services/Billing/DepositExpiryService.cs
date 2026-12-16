@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Api.Data;
+using PetSpa.Api.Services.Notification;
+using PetSpa.Core.DTOs.Notification;
 using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Scheduling;
@@ -88,13 +90,23 @@ public sealed class DepositExpiryService(PetSpaDbContext context, DbContextOptio
             var afterLock = clock.GetUtcNow();
             var now = afterLock > cutoff ? afterLock : cutoff;
             var changed = 0;
+            var expired = new List<DonDatLich>();
             foreach (var booking in bookings)
             {
                 if (!IsDue(booking, now)) continue;
                 await ExpireLockedBookingDepositAsync(booking, now, ct);
+                if (!string.IsNullOrWhiteSpace(booking.EmailSnapshot))
+                    booking.EmailDelivery = "QUEUED";
+                expired.Add(booking);
                 changed++;
             }
             await context.SaveChangesAsync(ct);
+            if (expired.Count > 0)
+            {
+                var outbox = new EmailOutboxService(context, clock);
+                foreach (var expiredBooking in expired)
+                    await outbox.EnqueueAsync(new EnqueueEmailRequest("BOOKING_CANCELLED", expiredBooking.Id), ct);
+            }
             await tx.CommitAsync(ct);
             total += changed;
             // This context is private to the sweep; no caller tracking is cleared.

@@ -14,6 +14,7 @@ public static class NotificationExtensions
         services.TryAddScoped<EmailTemplateRenderer>();
         services.TryAddScoped<IOutboxEmailSender, SmtpEmailSender>();
         services.AddHostedService<EmailOutboxWorker>();
+        services.AddHostedService<ReminderScheduler>();
         return services;
     }
 }

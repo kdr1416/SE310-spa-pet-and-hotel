@@ -27,7 +27,7 @@ public class OperationsReportServiceTests
         using var scope = factory.Services.CreateScope();
         var service = CreateService(scope.ServiceProvider);
 
-        var staffResult = await service.GetAsync(2, new OperationsReportQuery(null, null, "nam"), CancellationToken.None);
+        var staffResult = await service.GetAsync(2, new ReportPeriodQuery(null, null, "nam"), CancellationToken.None);
 
         staffResult.StatusCode.Should().Be(403);
         staffResult.ErrorCode.Should().Be("FORBIDDEN");
@@ -49,7 +49,7 @@ public class OperationsReportServiceTests
         using var scope = factory.Services.CreateScope();
         var service = CreateService(scope.ServiceProvider);
 
-        var result = await service.GetAsync(1, new OperationsReportQuery(tuNgay, denNgay, nhom), CancellationToken.None);
+        var result = await service.GetAsync(1, new ReportPeriodQuery(tuNgay, denNgay, nhom), CancellationToken.None);
 
         result.StatusCode.Should().Be(400);
         result.ErrorCode.Should().Be(expectedCode);
@@ -64,7 +64,7 @@ public class OperationsReportServiceTests
         using var scope = factory.Services.CreateScope();
         var service = CreateService(scope.ServiceProvider);
 
-        var result = await service.GetAsync(1, new OperationsReportQuery("2026-11-20", "2026-11-21", "ngay"), CancellationToken.None);
+        var result = await service.GetAsync(1, new ReportPeriodQuery("2026-11-20", "2026-11-21", "ngay"), CancellationToken.None);
 
         result.StatusCode.Should().Be(200);
         var data = result.Data!;
@@ -138,7 +138,7 @@ public class OperationsReportServiceTests
         using var scope = factory.Services.CreateScope();
         var service = CreateService(scope.ServiceProvider);
 
-        var result = await service.GetAsync(1, new OperationsReportQuery("2030-01-01", "2030-01-01", "ngay"), CancellationToken.None);
+        var result = await service.GetAsync(1, new ReportPeriodQuery("2030-01-01", "2030-01-01", "ngay"), CancellationToken.None);
 
         result.StatusCode.Should().Be(200);
         var ov = result.Data!.TongQuan;

@@ -10,7 +10,7 @@ namespace PetSpa.Api.Services.Reporting;
 
 public sealed class OperationsReportService(PetSpaDbContext db, CareOperation care)
 {
-    public async Task<OperationsReportResult> GetAsync(int actorId, OperationsReportQuery query, CancellationToken ct)
+    public async Task<OperationsReportResult> GetAsync(int actorId, ReportPeriodQuery query, CancellationToken ct)
     {
         try
         {
@@ -32,7 +32,7 @@ public sealed class OperationsReportService(PetSpaDbContext db, CareOperation ca
 
     private async Task<OperationsReport> ComputeAsync(ReportPeriod period, CancellationToken ct)
     {
-        var (prevFrom, prevTo) = PreviousPeriod(period);
+        var (prevFrom, prevTo) = period.PreviousPeriod();
         var minDate = prevFrom;
         var maxDate = period.DenNgay;
 
@@ -88,7 +88,7 @@ public sealed class OperationsReportService(PetSpaDbContext db, CareOperation ca
         var currSummary = Summarize(currentBookings, currentSlots, currentCreated);
         var prevSummary = Summarize(prevBookings, [], prevCreated);
 
-        var unfinished = period.DenNgay >= CareOperation.HcmDate(DateTimeOffset.UtcNow);
+        var unfinished = period.IsUnfinished(CareOperation.HcmDate(DateTimeOffset.UtcNow));
         var comparisons = new OperationsComparisonSet(
             Compare(currSummary.BookingMoi.Tong, prevSummary.BookingMoi.Tong, prevFrom, prevTo, unfinished),
             Compare(currSummary.SoBooking, prevSummary.SoBooking, prevFrom, prevTo, unfinished),
@@ -224,20 +224,6 @@ public sealed class OperationsReportService(PetSpaDbContext db, CareOperation ca
             : null;
 
         return new OperationsPeriodComparison(previous, pct, prevFrom, prevTo, unfinished);
-    }
-
-    private static (DateOnly TuNgay, DateOnly DenNgay) PreviousPeriod(ReportPeriod period)
-    {
-        var isFullCalendarMonths = period.TuNgay.Day == 1
-            && period.DenNgay.Day == DateTime.DaysInMonth(period.DenNgay.Year, period.DenNgay.Month);
-        if (period.Nhom == "thang" && isFullCalendarMonths)
-        {
-            var months = (period.DenNgay.Year - period.TuNgay.Year) * 12 + (period.DenNgay.Month - period.TuNgay.Month) + 1;
-            return (period.TuNgay.AddMonths(-months), period.TuNgay.AddDays(-1));
-        }
-
-        var days = period.DenNgay.DayNumber - period.TuNgay.DayNumber + 1;
-        return (period.TuNgay.AddDays(-days), period.TuNgay.AddDays(-1));
     }
 
     private static int IsoDayOfWeek(DayOfWeek dayOfWeek) =>
