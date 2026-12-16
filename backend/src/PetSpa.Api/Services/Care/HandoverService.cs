@@ -4,6 +4,7 @@ using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Billing;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Care;
+using PetSpa.Core.DTOs.Notification;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Enums;
@@ -341,13 +342,16 @@ public class HandoverService(
             pet.TraLaiAt = now;
 
         billingSettlement.TryTransitionBookingTerminalState(booking, now);
+        if (!string.IsNullOrWhiteSpace(booking.EmailSnapshot))
+            booking.EmailDelivery = "QUEUED";
 
         return new CareResult<BookingPet>(
             200,
             CareProjection.Pet(pet, actor),
             AssigneeId: pet.NhanVienId,
             OverrideReason: request.LyDo.Trim(),
-            Action: CancelPermission);
+            Action: CancelPermission,
+            EmailEvent: new EnqueueEmailRequest("SERVICES_CHANGED", booking.Id));
     }
 
     private async Task<CareResult<BookingPet>> ApplyEarlyHandoverAsync(

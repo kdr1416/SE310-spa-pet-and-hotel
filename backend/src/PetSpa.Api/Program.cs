@@ -111,6 +111,7 @@ builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
 PetSpa.Api.Extensions.NotificationExtensions.AddNotificationOutbox(builder.Services);
 builder.Services.AddScoped<CareOperation>();
 builder.Services.AddReporting();
+builder.Services.AddScoped<PetSpa.Api.Services.Overview.OverviewService>();
 builder.Services.AddScoped<ICheckinService, CheckinService>();
 builder.Services.AddScoped<ICareService, CareService>();
 builder.Services.AddScoped<IHandoverService, HandoverService>();
