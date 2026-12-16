@@ -170,6 +170,9 @@ const menuGroups = computed(() => {
         items: [
           { to: "/admin/overview", label: "Tổng quan", icon: LayoutDashboard },
           { to: "/admin/dashboard", label: "Thống kê", icon: BarChart3 },
+          ...(auth.can("REPORT_VIEW")
+            ? [{ to: "/admin/reports", label: "Báo cáo", icon: BarChart3 }]
+            : []),
           { to: "/admin/bookings", label: "Lịch booking", icon: CalendarDays },
           { to: "/admin/staff-schedule", label: "Lịch nhân viên", icon: CalendarDays },
           ...(auth.can("REPORT_VIEW")
