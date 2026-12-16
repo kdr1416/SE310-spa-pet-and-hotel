@@ -87,6 +87,7 @@
             :data="trendChartData"
             :options="lineOptions"
             class="h-full w-full"
+            role="img"
             aria-label="Biểu đồ doanh thu và thực thu theo kỳ"
           />
         </div>
@@ -100,8 +101,25 @@
             :data="typeChartData"
             :options="doughnutOptions"
             class="h-full w-full"
+            role="img"
             aria-label="Biểu đồ cơ cấu doanh thu theo loại dịch vụ"
           />
+        </div>
+        <div class="table-wrap mt-4">
+          <table aria-label="Bảng cơ cấu doanh thu theo loại" data-testid="revenue-type-table">
+            <thead>
+              <tr>
+                <th scope="col">Loại</th>
+                <th scope="col" class="text-right">Doanh thu</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="t in typeRows" :key="t.key" :data-testid="`revenue-type-row-${t.key}`">
+                <th scope="row" class="font-medium">{{ t.label }}</th>
+                <td class="text-right tabular-nums">{{ formatCurrency(t.value) }}</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
     </div>
@@ -194,19 +212,25 @@ const trendChartData = computed(() => ({
   ],
 }));
 
-const typeChartData = computed(() => {
+const typeRows = computed(() => {
   const byType = tongQuan.value.doanhThuTheoLoai || {};
-  return {
-    labels: ["Spa", "Hotel", "Phụ phí"],
-    datasets: [
-      {
-        data: [byType.spa ?? 0, byType.hotel ?? 0, byType.phuPhi ?? 0],
-        backgroundColor: ["#EA580C", "#3B82F6", "#F59E0B"],
-        borderWidth: 1,
-      },
-    ],
-  };
+  return [
+    { key: "spa", label: "Spa", value: byType.spa ?? 0 },
+    { key: "hotel", label: "Hotel", value: byType.hotel ?? 0 },
+    { key: "phuPhi", label: "Phụ phí", value: byType.phuPhi ?? 0 },
+  ];
 });
+
+const typeChartData = computed(() => ({
+  labels: typeRows.value.map((r) => r.label),
+  datasets: [
+    {
+      data: typeRows.value.map((r) => r.value),
+      backgroundColor: ["#EA580C", "#3B82F6", "#F59E0B"],
+      borderWidth: 1,
+    },
+  ],
+}));
 
 const lineOptions = {
   responsive: true,

@@ -1,16 +1,16 @@
-const FORMULA_PREFIX = /^[=+\-@]/;
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
 
 /**
  * Định dạng một ô CSV an toàn:
  * - null / undefined -> ""
- * - Cột số (type === "number" hoặc giá trị typeof === "number"): giữ nguyên số âm (-5, -0.05) không thêm tiền tố '
- * - Cột chuỗi: nếu bắt đầu bằng =, +, -, @ thì thêm tiền tố ' để chống CSV injection
+ * - Cột số (khai báo type === "number"): giữ nguyên số âm (-5, -0.05) không thêm tiền tố '
+ * - Cột chuỗi: nếu bắt đầu bằng =, +, -, @, tab hoặc CR thì thêm tiền tố ' để chống CSV injection
  * - Nếu chứa dấu phẩy, ngoặc kép hoặc xuống dòng thì bọc trong "..." và escape " -> ""
  */
 export function formatCsvCell(value, { type } = {}) {
   if (value === null || value === undefined) return "";
 
-  const isNumericColumn = type === "number" || typeof value === "number";
+  const isNumericColumn = type === "number";
   let text = String(value);
 
   if (!isNumericColumn && FORMULA_PREFIX.test(text)) {
@@ -54,5 +54,6 @@ export function downloadCsv(filename, columns, rows) {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  // Trì hoãn để trình duyệt kịp bắt đầu tải trước khi hủy URL
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }

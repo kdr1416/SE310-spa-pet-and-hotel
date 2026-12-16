@@ -60,17 +60,8 @@ const tabs = [
   { id: "operations", label: "Vận hành" },
 ];
 
-let routeTab = "revenue";
-try {
-  const route = useRoute();
-  if (route?.query?.tab === "operations") {
-    routeTab = "operations";
-  }
-} catch {
-  // Mounted outside Vue Router in unit tests.
-}
-
-const activeTab = ref(routeTab);
+const route = useRoute();
+const activeTab = ref(route.query?.tab === "operations" ? "operations" : "revenue");
 const today = localDate();
 const filters = reactive({
   tuNgay: addDays(today, -6),
@@ -83,7 +74,11 @@ const error = ref("");
 const revenueReport = ref(null);
 const operationsReport = ref(null);
 
+// Mỗi lần tải tăng id; phản hồi của lần tải cũ (đổi tab/lọc nhanh) bị bỏ qua.
+let latestRequestId = 0;
+
 async function loadCurrentTab() {
+  const requestId = ++latestRequestId;
   loading.value = true;
   error.value = "";
   try {
@@ -94,18 +89,21 @@ async function loadCurrentTab() {
     };
     if (activeTab.value === "revenue") {
       const res = await reportService.getRevenue(params);
+      if (requestId !== latestRequestId) return;
       if (!res?.success) throw res;
       revenueReport.value = res.data;
     } else {
       const res = await reportService.getOperations(params);
+      if (requestId !== latestRequestId) return;
       if (!res?.success) throw res;
       operationsReport.value = res.data;
     }
   } catch (err) {
+    if (requestId !== latestRequestId) return;
     const fieldMessage = err?.errors?.[0]?.message;
     error.value = fieldMessage || err?.message || "Không tải được dữ liệu báo cáo.";
   } finally {
-    loading.value = false;
+    if (requestId === latestRequestId) loading.value = false;
   }
 }
 

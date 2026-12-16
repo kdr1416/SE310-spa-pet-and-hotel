@@ -77,6 +77,7 @@
             :data="petChartData"
             :options="stackedBarOptions"
             class="h-full w-full"
+            role="img"
             aria-label="Biểu đồ số pet theo nhóm dịch vụ theo kỳ"
           />
         </div>
@@ -90,8 +91,42 @@
             :data="statusChartData"
             :options="barOptions"
             class="h-full w-full"
+            role="img"
             aria-label="Biểu đồ phân bố booking theo trạng thái"
           />
+        </div>
+        <div class="table-wrap mt-4">
+          <table aria-label="Bảng số liệu booking theo trạng thái" data-testid="status-table">
+            <thead>
+              <tr>
+                <th scope="col">Trạng thái</th>
+                <th scope="col" class="text-right">Số booking</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="s in statusRows" :key="s.key" :data-testid="`status-row-${s.key}`">
+                <th scope="row" class="font-medium">{{ s.label }}</th>
+                <td class="text-right tabular-nums">{{ s.value }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h4 class="mt-4 text-sm font-bold">Hủy / không đến theo loại</h4>
+        <div class="table-wrap mt-2">
+          <table aria-label="Bảng số liệu hủy theo loại" data-testid="cancel-table">
+            <thead>
+              <tr>
+                <th scope="col">Loại</th>
+                <th scope="col" class="text-right">Số booking</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="c in cancelRows" :key="c.key" :data-testid="`cancel-row-${c.key}`">
+                <th scope="row" class="font-medium">{{ c.label }}</th>
+                <td class="text-right tabular-nums">{{ c.value }}</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
     </div>
@@ -153,14 +188,16 @@
               <th scope="col" class="text-right">Hủy</th>
               <th scope="col" class="text-right">Tỷ lệ No-show</th>
               <th scope="col" class="text-right">Lấp đầy slot</th>
+              <th scope="col" class="text-right">Lấp đầy phút</th>
               <th scope="col" class="text-right">Spa</th>
               <th scope="col" class="text-right">Hotel</th>
               <th scope="col" class="text-right">Combo</th>
+              <th scope="col" class="text-right">Khác</th>
             </tr>
           </thead>
           <tbody>
             <tr v-if="!chuoi.length">
-              <td colspan="11" class="muted text-center">Không có dữ liệu trong khoảng ngày này.</td>
+              <td colspan="13" class="muted text-center">Không có dữ liệu trong khoảng ngày này.</td>
             </tr>
             <tr v-for="row in chuoi" :key="row.kyTuNgay">
               <th scope="row" class="whitespace-nowrap font-medium">
@@ -175,9 +212,11 @@
               <td class="text-right tabular-nums">{{ row.soHuy ?? 0 }}</td>
               <td class="text-right tabular-nums">{{ formatPercent(row.tyLeNoShow) }}</td>
               <td class="text-right tabular-nums">{{ formatPercent(row.lapDaySlot?.theoSlot) }}</td>
+              <td class="text-right tabular-nums">{{ formatPercent(row.lapDaySlot?.theoPhut) }}</td>
               <td class="text-right tabular-nums">{{ row.soPet?.spa ?? 0 }}</td>
               <td class="text-right tabular-nums">{{ row.soPet?.hotel ?? 0 }}</td>
               <td class="text-right tabular-nums">{{ row.soPet?.combo ?? 0 }}</td>
+              <td class="text-right tabular-nums">{{ row.soPet?.khac ?? 0 }}</td>
             </tr>
           </tbody>
         </table>
@@ -269,19 +308,39 @@ const petChartData = computed(() => ({
   ],
 }));
 
-const statusChartData = computed(() => {
-  const s = tongQuan.value.theoTrangThai || {};
-  return {
-    labels: ["Chờ duyệt", "Đã xác nhận", "Đang thực hiện", "Hoàn thành", "Đã hủy"],
-    datasets: [
-      {
-        label: "Số booking",
-        data: [s.pending ?? 0, s.confirmed ?? 0, s.inProgress ?? 0, s.completed ?? 0, s.cancelled ?? 0],
-        backgroundColor: ["#F59E0B", "#3B82F6", "#EA580C", "#10B981", "#E11D48"],
-      },
-    ],
-  };
-});
+// Key camelCase theo DTO B2 (theoTrangThai / huyTheoLoai)
+const STATUS_DEFS = [
+  { key: "pending", label: "Chờ duyệt" },
+  { key: "confirmed", label: "Đã xác nhận" },
+  { key: "inProgress", label: "Đang thực hiện" },
+  { key: "completed", label: "Hoàn thành" },
+  { key: "cancelled", label: "Đã hủy" },
+];
+const CANCEL_DEFS = [
+  { key: "customerCancelled", label: "Khách hủy" },
+  { key: "staffCancelled", label: "Tiệm hủy" },
+  { key: "noShow", label: "No-show" },
+  { key: "staffRejected", label: "Tiệm từ chối" },
+  { key: "khac", label: "Khác" },
+];
+
+const statusRows = computed(() =>
+  STATUS_DEFS.map((d) => ({ ...d, value: tongQuan.value.theoTrangThai?.[d.key] ?? 0 })),
+);
+const cancelRows = computed(() =>
+  CANCEL_DEFS.map((d) => ({ ...d, value: tongQuan.value.huyTheoLoai?.[d.key] ?? 0 })),
+);
+
+const statusChartData = computed(() => ({
+  labels: statusRows.value.map((r) => r.label),
+  datasets: [
+    {
+      label: "Số booking",
+      data: statusRows.value.map((r) => r.value),
+      backgroundColor: ["#F59E0B", "#3B82F6", "#EA580C", "#10B981", "#E11D48"],
+    },
+  ],
+}));
 
 const stackedBarOptions = {
   responsive: true,
@@ -308,9 +367,11 @@ function exportCsv() {
     { key: "soHuy", label: "Số hủy", type: "number" },
     { key: "tyLeNoShow", label: "Tỷ lệ No-show", type: "number" },
     { key: "lapDaySlot", label: "Lấp đầy slot", type: "number", format: (r) => r.lapDaySlot?.theoSlot ?? null },
+    { key: "lapDayPhut", label: "Lấp đầy phút", type: "number", format: (r) => r.lapDaySlot?.theoPhut ?? null },
     { key: "petSpa", label: "Pet Spa", type: "number", format: (r) => r.soPet?.spa ?? 0 },
     { key: "petHotel", label: "Pet Hotel", type: "number", format: (r) => r.soPet?.hotel ?? 0 },
     { key: "petCombo", label: "Pet Combo", type: "number", format: (r) => r.soPet?.combo ?? 0 },
+    { key: "petKhac", label: "Pet Khác", type: "number", format: (r) => r.soPet?.khac ?? 0 },
   ];
   downloadCsv("bao-cao-van-hanh.csv", columns, chuoi.value);
 }

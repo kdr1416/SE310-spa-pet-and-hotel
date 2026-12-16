@@ -14,6 +14,16 @@ describe("utils/csv (AC7.7)", () => {
     expect(formatCsvCell("-0.05", { type: "number" })).toBe("-0.05");
   });
 
+  it("prefixes strings starting with tab or CR (R7.0) and still quotes when needed", () => {
+    expect(formatCsvCell("\t=1+1", { type: "string" })).toBe("'\t=1+1");
+    expect(formatCsvCell("\r=1", { type: "string" })).toBe('"\'\r=1"');
+  });
+
+  it("decides numeric columns by declared type, not by value typeof", () => {
+    expect(formatCsvCell(-5)).toBe("'-5");
+    expect(formatCsvCell(-5, { type: "number" })).toBe("-5");
+  });
+
   it("handles null, commas, newlines, and double quotes", () => {
     expect(formatCsvCell(null)).toBe("");
     expect(formatCsvCell(undefined)).toBe("");

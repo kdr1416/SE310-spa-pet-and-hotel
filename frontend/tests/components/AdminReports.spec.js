@@ -7,6 +7,12 @@ import AdminFinanceView from "../../src/views/admin/AdminFinanceView.vue";
 const getRevenue = vi.hoisted(() => vi.fn());
 const getOperations = vi.hoisted(() => vi.fn());
 const downloadCsvMock = vi.hoisted(() => vi.fn());
+const routeState = vi.hoisted(() => ({ query: {} }));
+
+vi.mock("vue-router", async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, useRoute: () => routeState };
+});
 
 vi.mock("../../src/services/api/reportService", () => ({
   reportService: { getRevenue, getOperations },
@@ -97,7 +103,7 @@ const operationsFixture = {
     bookingMoi: { public: 3, quay: 2, tong: 5 },
     soBooking: 6,
     theoTrangThai: { pending: 1, confirmed: 2, inProgress: 1, completed: 1, cancelled: 1 },
-    huyTheoLoai: { customerCancelled: 1, staffRejected: 0, noShow: 0, staffCancelled: 0, khac: 0 },
+    huyTheoLoai: { customerCancelled: 1, staffRejected: 2, noShow: 3, staffCancelled: 4, khac: 5 },
     tyLeNoShow: 0,
     tyLeHuy: 0.1667,
     lapDaySlot: { theoSlot: 0.5, theoPhut: 0.45 },
@@ -117,9 +123,9 @@ const operationsFixture = {
       soBooking: 0,
       soNoShow: 0,
       soHuy: 0,
-      soPet: { spa: 0, hotel: 0, combo: 0, khac: 0 },
+      soPet: { spa: 0, hotel: 0, combo: 0, khac: 7 },
       tyLeNoShow: null,
-      lapDaySlot: { theoSlot: null, theoPhut: null },
+      lapDaySlot: { theoSlot: null, theoPhut: 0.3 },
     },
   ],
   heatmap: [
@@ -135,6 +141,7 @@ beforeEach(() => {
   getRevenue.mockReset();
   getOperations.mockReset();
   downloadCsvMock.mockReset();
+  routeState.query = {};
 });
 
 afterEach(() => vi.useRealTimers());
@@ -170,6 +177,44 @@ describe("AdminReportsView (AC7.7 & AC7.8)", () => {
     await wrapper.get('[data-testid="export-revenue-csv"]').trigger("click");
     expect(downloadCsvMock).toHaveBeenCalledTimes(1);
     expect(downloadCsvMock.mock.calls[0][0]).toBe("bao-cao-doanh-thu.csv");
+    const [, revenueColumns, revenueRows] = downloadCsvMock.mock.calls[0];
+    expect(revenueColumns.map((c) => c.label)).toEqual([
+      "Kỳ báo cáo",
+      "Doanh thu (VND)",
+      "Spa (VND)",
+      "Hotel (VND)",
+      "Phụ phí (VND)",
+      "Thực thu (VND)",
+      "Thu cọc (VND)",
+      "Thu hóa đơn (VND)",
+      "Hoàn cọc (VND)",
+      "Số hóa đơn",
+      "Giá trị trung bình (VND)",
+    ]);
+    expect(revenueColumns.map((c) => c.type)).toEqual([
+      "string", "number", "number", "number", "number", "number", "number", "number", "number", "number", "number",
+    ]);
+    expect(revenueRows).toEqual(revenueFixture.chuoi);
+  });
+
+  it("gives the revenue doughnut a data table and role=img on chart wrappers", async () => {
+    getRevenue.mockResolvedValue({ success: true, data: revenueFixture });
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+
+    const typeRows = wrapper.findAll('[data-testid="revenue-type-table"] tbody tr');
+    expect(typeRows.map((r) => r.attributes("data-testid"))).toEqual([
+      "revenue-type-row-spa",
+      "revenue-type-row-hotel",
+      "revenue-type-row-phuPhi",
+    ]);
+    expect(typeRows[0].text()).toContain("1.500.000");
+    expect(typeRows[1].text()).toContain("800.000");
+    expect(typeRows[2].text()).toContain("200.000");
+
+    const labelled = wrapper.findAll("[aria-label^='Biểu đồ']");
+    expect(labelled.length).toBeGreaterThan(0);
+    for (const el of labelled) expect(el.attributes("role")).toBe("img");
   });
 
   it("switches presets and calls API with exact VN tuNgay/denNgay", async () => {
@@ -226,6 +271,116 @@ describe("AdminReportsView (AC7.7 & AC7.8)", () => {
     const opRowCells = wrapper.findAll('[data-testid="operations-table"] tbody tr td');
     expect(opRowCells[5].text()).toBe("—"); // tyLeNoShow null
     expect(opRowCells[6].text()).toBe("—"); // lapDaySlot.theoSlot null
+
+    const operationsLabelled = wrapper.findAll("[aria-label^='Biểu đồ']");
+    expect(operationsLabelled.length).toBe(2);
+    for (const el of operationsLabelled) expect(el.attributes("role")).toBe("img");
+  });
+
+  it("shows a data table for the status chart using B2 camelCase keys (AC7.8)", async () => {
+    getRevenue.mockResolvedValue({ success: true, data: revenueFixture });
+    getOperations.mockResolvedValue({ success: true, data: operationsFixture });
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+    await wrapper.get('[data-testid="report-tab-operations"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[aria-label="Bảng số liệu booking theo trạng thái"]').exists()).toBe(true);
+    const expected = { pending: 1, confirmed: 2, inProgress: 1, completed: 1, cancelled: 1 };
+    for (const [key, value] of Object.entries(expected)) {
+      const row = wrapper.get(`[data-testid="status-row-${key}"]`);
+      expect(row.get("td").text()).toBe(String(value));
+    }
+    expect(wrapper.findAll('[data-testid="status-table"] tbody tr').length).toBe(5);
+  });
+
+  it("shows cancellation breakdown including staffRejected and khac", async () => {
+    getRevenue.mockResolvedValue({ success: true, data: revenueFixture });
+    getOperations.mockResolvedValue({ success: true, data: operationsFixture });
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+    await wrapper.get('[data-testid="report-tab-operations"]').trigger("click");
+    await flushPromises();
+
+    const expected = { customerCancelled: 1, staffRejected: 2, noShow: 3, staffCancelled: 4, khac: 5 };
+    for (const [key, value] of Object.entries(expected)) {
+      expect(wrapper.get(`[data-testid="cancel-row-${key}"] td`).text()).toBe(String(value));
+    }
+  });
+
+  it("has a Khác column and theoPhut column in the operations table and CSV", async () => {
+    getRevenue.mockResolvedValue({ success: true, data: revenueFixture });
+    getOperations.mockResolvedValue({ success: true, data: operationsFixture });
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+    await wrapper.get('[data-testid="report-tab-operations"]').trigger("click");
+    await flushPromises();
+
+    const headers = wrapper.findAll('[data-testid="operations-table"] thead th').map((h) => h.text());
+    const khacIndex = headers.indexOf("Khác");
+    expect(khacIndex).toBeGreaterThan(0);
+    const cells = wrapper.findAll('[data-testid="operations-table"] tbody tr')[0].findAll("th, td");
+    expect(cells[khacIndex].text()).toBe("7");
+
+    const phutIndex = headers.indexOf("Lấp đầy phút");
+    expect(phutIndex).toBeGreaterThan(0);
+    expect(cells[phutIndex].text()).toContain("30");
+
+    await wrapper.get('[data-testid="export-operations-csv"]').trigger("click");
+    const [filename, columns, rows] = downloadCsvMock.mock.calls[0];
+    expect(filename).toBe("bao-cao-van-hanh.csv");
+    expect(columns.map((c) => c.label)).toEqual([
+      "Kỳ báo cáo",
+      "Booking mới",
+      "Booking Public",
+      "Booking Quầy",
+      "Booking trong kỳ",
+      "Số No-show",
+      "Số hủy",
+      "Tỷ lệ No-show",
+      "Lấp đầy slot",
+      "Lấp đầy phút",
+      "Pet Spa",
+      "Pet Hotel",
+      "Pet Combo",
+      "Pet Khác",
+    ]);
+    expect(rows).toEqual(operationsFixture.chuoi);
+    const khacCol = columns.find((c) => c.label === "Pet Khác");
+    expect(khacCol.type).toBe("number");
+    expect(khacCol.format(rows[0])).toBe(7);
+  });
+
+  it("ignores stale responses when switching tabs quickly", async () => {
+    let resolveRevenue;
+    getRevenue.mockReturnValue(new Promise((resolve) => { resolveRevenue = resolve; }));
+    let resolveOperations;
+    getOperations.mockReturnValue(new Promise((resolve) => { resolveOperations = resolve; }));
+
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+    await wrapper.get('[data-testid="report-tab-operations"]').trigger("click");
+
+    // Revenue (stale) finishes while Operations is still loading.
+    resolveRevenue({ success: true, data: revenueFixture });
+    await flushPromises();
+    expect(wrapper.get("section").attributes("aria-busy")).toBe("true");
+
+    resolveOperations({ success: true, data: operationsFixture });
+    await flushPromises();
+    expect(wrapper.get("section").attributes("aria-busy")).toBe("false");
+    expect(wrapper.find('[data-testid="operations-report-tab"]').exists()).toBe(true);
+  });
+
+  it("opens the Operations tab from ?tab=operations", async () => {
+    routeState.query = { tab: "operations" };
+    getOperations.mockResolvedValue({ success: true, data: operationsFixture });
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+
+    expect(getOperations).toHaveBeenCalledTimes(1);
+    expect(getRevenue).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-testid="operations-report-tab"]').exists()).toBe(true);
   });
 });
 
@@ -247,5 +402,13 @@ describe("AdminFinanceView link to Revenue Report (AC7.8)", () => {
     const link = wrapper.get('[data-testid="finance-revenue-report-link"]');
     expect(link.text()).toContain("Xem báo cáo doanh thu");
     expect(link.attributes("href")).toBe("/admin/reports?tab=revenue");
+
+    const invoicesTab = wrapper.findAll("nav button").find((b) => b.text() === "Hóa đơn");
+    await invoicesTab.trigger("click");
+    const redirect = wrapper.get('[data-testid="finance-invoices-redirect"]');
+    expect(redirect.find("table").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("Danh sách hóa đơn snapshot");
+    expect(wrapper.text()).not.toContain("Chưa có hóa đơn");
+    expect(redirect.get("a").attributes("href")).toBe("/admin/reports?tab=revenue");
   });
 });
