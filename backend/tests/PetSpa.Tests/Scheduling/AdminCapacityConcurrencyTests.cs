@@ -63,11 +63,13 @@ public sealed class AdminCapacityConcurrencyTests
         // Admin side (E34b): shrink the shift capacity below the 5 seats the booking is about to commit.
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var request = admin.PutAsJsonAsync($"/api/admin/shifts/{shiftId}", shrink, JsonOptions, cts.Token);
+        var committed = false;
         try
         {
             await AssertRequestIsBlockedOnLockAsync(fixture, request, "E34b did not wait for the booking's slot lock");
 
             await bookingTx.CommitAsync();
+            committed = true;
             using var response = await request.WaitAsync(Deadline);
 
             response.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -79,7 +81,7 @@ public sealed class AdminCapacityConcurrencyTests
         }
         finally
         {
-            await bookingTx.RollbackAsync(CancellationToken.None);
+            if (!committed) await bookingTx.RollbackAsync(CancellationToken.None);
             await cts.CancelAsync();
             try { using var _ = await request; } catch (OperationCanceledException) { }
         }
@@ -115,11 +117,13 @@ public sealed class AdminCapacityConcurrencyTests
         {
             RequestId = Guid.NewGuid(), NghiNhanKhach = true, LyDo = "Race với booking Hotel"
         }, JsonOptions, cts.Token);
+        var committed = false;
         try
         {
             await AssertRequestIsBlockedOnLockAsync(fixture, request, "E56 did not wait for the booking's room type lock");
 
             await bookingTx.CommitAsync();
+            committed = true;
             using var response = await request.WaitAsync(Deadline);
 
             response.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -130,7 +134,7 @@ public sealed class AdminCapacityConcurrencyTests
         }
         finally
         {
-            await bookingTx.RollbackAsync(CancellationToken.None);
+            if (!committed) await bookingTx.RollbackAsync(CancellationToken.None);
             await cts.CancelAsync();
             try { using var _ = await request; } catch (OperationCanceledException) { }
         }
