@@ -3,7 +3,7 @@
     <div class="flex flex-wrap items-center justify-between gap-3">
       <p class="text-sm text-stone-600">
         <strong>Doanh thu</strong> tính theo hóa đơn PAID (<code>paid_at</code>);
-        <strong>Thực thu</strong> tính theo dòng tiền thực nhận (thu cọc + thu hóa đơn − hoàn cọc).
+        <strong>Thực thu</strong> tính theo dòng tiền thực nhận (thu cọc + thu hóa đơn; hoàn cọc tách riêng, không trừ vào thực thu).
       </p>
       <button
         type="button"
@@ -28,7 +28,7 @@
       <MetricCard
         label="Thực thu (Dòng tiền)"
         :value="formatCurrency(tongQuan.thucThu)"
-        tooltip="Tổng tiền thực nhận trong kỳ: Thu cọc + Thu hóa đơn − Hoàn cọc."
+        tooltip="Tổng tiền thực nhận trong kỳ: Thu cọc + Thu hóa đơn. Hoàn cọc hiển thị riêng, không trừ vào thực thu."
         :comparison="tongQuan.soSanhKyTruoc?.thucThu"
         :format-previous="formatCurrency"
         tone="emerald"

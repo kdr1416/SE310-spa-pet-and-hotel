@@ -197,6 +197,17 @@ describe("AdminReportsView (AC7.7 & AC7.8)", () => {
     expect(revenueRows).toEqual(revenueFixture.chuoi);
   });
 
+  it("explains thucThu as thu cọc + thu hóa đơn without subtracting hoàn cọc (R7.1)", async () => {
+    getRevenue.mockResolvedValue({ success: true, data: revenueFixture });
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+
+    const tab = wrapper.get('[data-testid="revenue-report-tab"]');
+    expect(tab.html()).not.toMatch(/[−-]\s*hoàn cọc/i);
+    expect(tab.text()).toMatch(/thu cọc \+ thu hóa đơn/i);
+    expect(tab.html()).toContain("Thu cọc + Thu hóa đơn");
+  });
+
   it("gives the revenue doughnut a data table and role=img on chart wrappers", async () => {
     getRevenue.mockResolvedValue({ success: true, data: revenueFixture });
     const wrapper = mount(AdminReportsView);
