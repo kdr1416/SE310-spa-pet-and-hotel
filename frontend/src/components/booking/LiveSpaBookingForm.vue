@@ -322,6 +322,7 @@ import CounterCustomerStep from "./CounterCustomerStep.vue";
 const props = defineProps({
   internalMode: Boolean,
   initialPhone: { type: String, default: "" },
+  initialCustomerId: { type: Number, default: undefined },
   canLookup: { type: Boolean, default: true },
 });
 const emit = defineEmits(["created"]);
@@ -330,7 +331,7 @@ const { rows, loadInitial, addDay, retry, rowFor, today, lastDay } = useBookingS
 const slot = ref(null);
 const checkoutDate = ref("");
 const catalog = ref({ services: [], combos: [], rooms: [], khoangSize: [] });
-const contact = ref({ hoTen: "", soDienThoai: props.initialPhone || "", email: "", maKhachHang: undefined });
+const contact = ref({ hoTen: "", soDienThoai: props.initialPhone || "", email: "", maKhachHang: props.initialCustomerId });
 const newPet = (preset = null) => ({
   key: crypto.randomUUID(),
   maThuCung: preset?.maThuCung ?? undefined,
@@ -443,9 +444,9 @@ function petDurationMinutes(pet) {
 }
 const totalSpaMinutes = computed(() => pets.value.reduce((sum, pet) => sum + petDurationMinutes(pet), 0));
 
-watch(() => props.initialPhone, (phone) => {
+watch([() => props.initialPhone, () => props.initialCustomerId], ([phone, customerId]) => {
   if (!phone) return;
-  contact.value = { ...contact.value, soDienThoai: phone, maKhachHang: undefined };
+  contact.value = { ...contact.value, soDienThoai: phone, maKhachHang: customerId };
 }, { immediate: true });
 
 function isBlankPet(pet) {

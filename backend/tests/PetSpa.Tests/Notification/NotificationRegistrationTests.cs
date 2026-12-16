@@ -31,7 +31,10 @@ public sealed class NotificationRegistrationTests
         Assert.NotSame(outbox, second.ServiceProvider.GetRequiredService<IEmailOutbox>());
         Assert.IsType<EmailTemplateRenderer>(first.ServiceProvider.GetRequiredService<EmailTemplateRenderer>());
         Assert.NotNull(first.ServiceProvider.GetRequiredService<IOutboxEmailSender>());
-        var worker = Assert.IsType<EmailOutboxWorker>(Assert.Single(provider.GetServices<IHostedService>()));
+        var hostedServices = provider.GetServices<IHostedService>().ToArray();
+        Assert.Equal(2, hostedServices.Length);
+        Assert.Contains(hostedServices, service => service is ReminderScheduler);
+        var worker = Assert.Single(hostedServices.OfType<EmailOutboxWorker>());
         await worker.StartAsync(default);
         await worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5));
         await worker.StopAsync(default);
@@ -54,7 +57,10 @@ public sealed class NotificationRegistrationTests
             .AddSingleton<IOutboxEmailSender>(new EmailOutboxWorkerTests.Sender(async (_, _, ct) =>
             { entered.SetResult(); await Task.Delay(Timeout.Infinite, ct); }))
             .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
-        var worker = Assert.IsType<EmailOutboxWorker>(Assert.Single(provider.GetServices<IHostedService>()));
+        var hostedServices = provider.GetServices<IHostedService>().ToArray();
+        Assert.Equal(2, hostedServices.Length);
+        Assert.Contains(hostedServices, service => service is ReminderScheduler);
+        var worker = Assert.Single(hostedServices.OfType<EmailOutboxWorker>());
         await worker.StartAsync(default);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await worker.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(5));

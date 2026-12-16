@@ -11,17 +11,19 @@ using PetSpa.Api.Services.Storage;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Care;
+using PetSpa.Core.DTOs.Notification;
 using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Care;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Entities.Scheduling;
 using PetSpa.Core.Enums;
+using PetSpa.Core.Interfaces.Notification;
 
 namespace PetSpa.Api.Services.Booking;
 
 public sealed class TrackingService(
-    PetSpaDbContext db, IFileStorageService storage, IEmailSender email,
+    PetSpaDbContext db, IFileStorageService storage, IEmailOutbox emailOutbox,
     IConfiguration configuration, TimeProvider clock)
 {
     private const int AttemptLimit = 5;
@@ -229,6 +231,8 @@ public sealed class TrackingService(
             booking.LyDoHuy = request.LyDo.Trim();
             booking.HuyAt = now;
             booking.UpdatedAt = now;
+            if (!string.IsNullOrWhiteSpace(booking.EmailSnapshot))
+                booking.EmailDelivery = "QUEUED";
 
             var result = BookingProjection.ProjectCurrent(booking, configuration);
             db.AuditLogSet.Add(new AuditLog
@@ -249,6 +253,7 @@ public sealed class TrackingService(
             });
 
             await db.SaveChangesAsync(cancellationToken);
+            await emailOutbox.EnqueueAsync(new EnqueueEmailRequest("BOOKING_CANCELLED", booking.Id), cancellationToken);
             if (transaction is not null)
                 await transaction.CommitAsync(cancellationToken);
             return (ApiResponse<BookingResponse>.Ok(result), null);
@@ -279,20 +284,20 @@ public sealed class TrackingService(
                 matches = matches.Where(booking => booking.KhungGio.Ngay == appointmentDate);
             }
 
-            var trackingCodes = await matches.Select(booking => booking.TrackingCode).ToListAsync(cancellationToken);
+            var bookingIds = await matches.OrderBy(booking => booking.Id)
+                .Select(booking => booking.Id)
+                .ToListAsync(cancellationToken);
 
-            foreach (var code in trackingCodes)
+            if (bookingIds.Count > 0)
             {
-                try
-                {
-                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
-                    await email.SendTrackingResendAsync(request.Email, code, linked.Token);
-                }
-                catch
-                {
-                    // Ignore SMTP errors to preserve 202 response
-                }
+                await using var tx = db.Database.IsRelational()
+                    ? await db.Database.BeginTransactionAsync(cancellationToken)
+                    : null;
+                await emailOutbox.EnqueueAsync(
+                    new EnqueueEmailRequest("TRACKING_RESEND") { DanhSachMaDon = bookingIds },
+                    cancellationToken);
+                if (tx is not null)
+                    await tx.CommitAsync(cancellationToken);
             }
         }
         catch
