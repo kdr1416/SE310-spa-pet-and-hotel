@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PetSpa.Api.Data;
+using PetSpa.Api.Services;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Billing;
 using PetSpa.Core.DTOs.Scheduling;
@@ -78,7 +79,7 @@ public sealed class CapacityAdminService(PetSpaDbContext db, TimeProvider clock)
         {
             id,
             tenPhong = request.TenPhong?.Trim(),
-            request.GiaMoiDem,
+            giaMoiDem = NormalizeScale(request.GiaMoiDem),
             request.SoLuongPhong,
             request.DangHoatDong
         };
@@ -153,6 +154,17 @@ public sealed class CapacityAdminService(PetSpaDbContext db, TimeProvider clock)
 
                 var before = MapShift(shift);
                 var today = HcmToday(now);
+
+                if (db.Database.IsRelational())
+                {
+                    // E04 locks khung_gio_dat_lich rows (ORDER BY id) and never touches ca_lam_viec, so taking
+                    // ca_lam_viec first (as E34c does) cannot invert any lock order. Locking this shift's future
+                    // slots BEFORE counting what is booked keeps a concurrent booking from slipping in between
+                    // the check below and the write.
+                    await db.Database.ExecuteSqlInterpolatedAsync(
+                        $"SELECT id FROM khung_gio_dat_lich WHERE ca_lam_viec_id = {id} AND ngay >= {today} ORDER BY id FOR UPDATE",
+                        cancellationToken);
+                }
 
                 var activeSlots = await db.KhungGioDatLichSet.AsNoTracking()
                     .Where(k => k.CaLamViecId == id && k.Ngay >= today)
@@ -362,8 +374,14 @@ public sealed class CapacityAdminService(PetSpaDbContext db, TimeProvider clock)
                     var holidayKey = BinaryPrimitives.ReadInt64BigEndian(SHA256.HashData(
                         Encoding.UTF8.GetBytes($"capacity-admin:holiday:{date:yyyy-MM-dd}")));
                     await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({holidayKey})", cancellationToken);
+                    // Same order as E04: khung_gio_dat_lich (ORDER BY id) first, loai_phong (ORDER BY id) second.
+                    // Hotel check-in/check-out bookings hold loai_phong, so without that lock a booking could
+                    // commit between the check below and this holiday insert.
                     await db.Database.ExecuteSqlInterpolatedAsync(
                         $"SELECT id FROM khung_gio_dat_lich WHERE ngay = {date} ORDER BY id FOR UPDATE", cancellationToken);
+                    var roomTypeIds = await db.LoaiPhongSet.AsNoTracking()
+                        .OrderBy(r => r.Id).Select(r => r.Id).ToArrayAsync(cancellationToken);
+                    await new HotelCapacityCalculator(db).LockRoomTypesAsync(roomTypeIds, cancellationToken);
                 }
 
                 var existing = await db.NgayNghiSet.SingleOrDefaultAsync(h => h.Ngay == date, cancellationToken);
@@ -617,16 +635,34 @@ public sealed class CapacityAdminService(PetSpaDbContext db, TimeProvider clock)
 
     private static ExtensionSettingsDto ParseExtensionSettings(CauHinhHeThong? row)
     {
+        var version = row?.PhienBan ?? 1;
         if (row is null || string.IsNullOrWhiteSpace(row.GiaTri))
-            return new ExtensionSettingsDto(false, false, false, row?.PhienBan ?? 1);
+            return new ExtensionSettingsDto(false, false, false, version);
 
-        using var doc = JsonDocument.Parse(row.GiaTri);
-        var root = doc.RootElement;
-        var otp = root.TryGetProperty("otpEmail", out var o) && o.GetBoolean();
-        var coc = root.TryGetProperty("cocHotel", out var c) && c.GetBoolean();
-        var giu = root.TryGetProperty("giuCho", out var g) && g.GetBoolean();
-        return new ExtensionSettingsDto(otp, coc, giu, row.PhienBan);
+        // A corrupted row must not take the whole settings page (shifts, rooms, holidays) down with a 500:
+        // fall back to the defaults, keep the stored version so the admin can still save over it.
+        try
+        {
+            using var doc = JsonDocument.Parse(row.GiaTri);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return new ExtensionSettingsDto(false, false, false, version);
+
+            return new ExtensionSettingsDto(
+                ReadFlag(root, "otpEmail"), ReadFlag(root, "cocHotel"), ReadFlag(root, "giuCho"), version);
+        }
+        catch (JsonException)
+        {
+            return new ExtensionSettingsDto(false, false, false, version);
+        }
     }
+
+    private static bool ReadFlag(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+
+    /// <summary>5 and 5.00 are the same number, so they must give the same idempotency fingerprint.</summary>
+    private static decimal? NormalizeScale(decimal? value) =>
+        value is { } number ? number / 1.0000000000000000000000000000m : null;
 
     private static CatalogRoomTypeDto MapRoomType(Core.Entities.Billing.LoaiPhong room) => new()
     {
