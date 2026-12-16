@@ -187,7 +187,8 @@ public class WorkScheduleConcurrencyTests
         await SchedulingTestSupport.ErrorAsync(bookingFirst ? moved : booked, "CAPACITY_EXCEEDED");
         await db.Entry(slot).ReloadAsync();
         slot.SlotDaDat.Should().Be(bookingFirst ? 1 : 0); slot.PhutDaGiu.Should().Be(bookingFirst ? 60 : 0);
-        email.Attempts.Should().Be(bookingFirst ? 1 : 0);
+        email.Attempts.Should().Be(0);
+        (await db.EmailOutboxSet.CountAsync(x => x.Loai == "BOOKING_CREATED")).Should().Be(bookingFirst ? 1 : 0);
     }
 
     private sealed class TestEmail : IEmailSender

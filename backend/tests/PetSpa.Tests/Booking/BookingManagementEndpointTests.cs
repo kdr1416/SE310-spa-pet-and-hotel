@@ -12,7 +12,9 @@ using Microsoft.Extensions.DependencyInjection;
 using PetSpa.Api.Data;
 using PetSpa.Api.Services.Booking;
 using PetSpa.Api.Services.Identity;
+using PetSpa.Api.Services.Notification;
 using PetSpa.Api.Services.Storage;
+using PetSpa.Core.DTOs.Notification;
 using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Care;
@@ -107,8 +109,8 @@ public sealed class BookingManagementEndpointTests
         Assert.Equal(Now, booking.DuyetAt);
         Assert.Single(await db.AuditLogSet.Where(audit => audit.DoiTuongId == 1 && audit.HanhDong == "BOOKING_CONFIRM")
             .ToListAsync());
-        Assert.Equal(1, fixture.Email.ApprovalAttempts);
-        Assert.True(fixture.Email.ConfirmedBeforeAttempt);
+        Assert.Equal(0, fixture.Email.ApprovalAttempts);
+        Assert.Single(await db.EmailOutboxSet.Where(x => x.DonDatLichId == 1 && x.Loai == "BOOKING_CONFIRMED").ToListAsync());
     }
 
     [Fact]
@@ -117,11 +119,13 @@ public sealed class BookingManagementEndpointTests
         await using var fixture = await Fixture.CreateAsync();
         fixture.Email.Fail = true;
         var command = Command();
-        Assert.Equal("CONFIRMED", (string?)(await DataAsync(
-            await fixture.Staff.PostAsJsonAsync($"{Bookings}/1/confirm", command)))["trangThai"]);
+        var first = await DataAsync(await fixture.Staff.PostAsJsonAsync($"{Bookings}/1/confirm", command));
+        Assert.Equal("CONFIRMED", (string?)first["trangThai"]);
+        Assert.Equal("QUEUED", (string?)first["emailDelivery"]);
         await DataAsync(await fixture.Staff.PostAsJsonAsync($"{Bookings}/1/confirm", command));
-        Assert.Equal(1, fixture.Email.ApprovalAttempts);
-        Assert.True(fixture.Email.ConfirmedBeforeAttempt);
+        Assert.Equal(0, fixture.Email.ApprovalAttempts);
+        await using var db = fixture.Database.CreateContext();
+        Assert.Single(await db.EmailOutboxSet.Where(x => x.DonDatLichId == 1 && x.Loai == "BOOKING_CONFIRMED").ToListAsync());
     }
 
     [Fact]
@@ -553,6 +557,7 @@ public sealed class BookingManagementEndpointTests
                     services.AddSingleton<TimeProvider>(Clock);
                     services.AddSingleton<IFileStorageService>(Storage);
                     services.AddSingleton<IEmailSender>(Email);
+                    services.AddSingleton<IOutboxEmailSender>(Email);
                     services.AddDbContext<PetSpaDbContext>((_, options) => options.AddInterceptors(SlotLock, TrackingRead));
                 });
             });
@@ -726,7 +731,7 @@ public sealed class BookingManagementEndpointTests
         }
     }
 
-    private sealed class TestEmail(PostgresTestDatabase database) : IEmailSender
+    private sealed class TestEmail(PostgresTestDatabase database) : IEmailSender, IOutboxEmailSender
     {
         public Task SendTrackingResendAsync(string recipient, string trackingCode, CancellationToken ct) =>
             throw new InvalidOperationException("Sprint 1 does not send tracking resend emails.");
@@ -737,6 +742,14 @@ public sealed class BookingManagementEndpointTests
         public int ApprovalAttempts { get; private set; }
         public bool ConfirmedBeforeAttempt { get; private set; }
         public bool Fail { get; set; }
+
+        public Task SendAsync(string recipient, RenderedEmail email, CancellationToken cancellationToken = default)
+        {
+            ApprovalAttempts++;
+            if (Fail)
+                throw new InvalidOperationException("Simulated SMTP failure.");
+            return Task.CompletedTask;
+        }
 
         public Task SendTrackingCodeAsync(string recipient, string trackingCode, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
