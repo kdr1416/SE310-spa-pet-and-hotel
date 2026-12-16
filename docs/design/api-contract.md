@@ -83,7 +83,7 @@ E03 đổi GET draft thành POST cùng /api/availability để truyền nhu cầ
 | E34c | PUT | /api/admin/slots/{date}/{shiftId} | SYSTEM_CONFIG | UC64.2 | SlotWrite | Slot | 200 |
 | E35 | POST | /api/tracking/reviews | Public pair | UC56 | ReviewCreate | Review | 201 |
 | E36 | GET | /api/admin/reviews | REVIEW_READ | UC56 | PageQuery | PageReview | 200 |
-| E37 | GET | /api/internal/overview | BOOKING_APPROVE | UC16/35 | DateQuery | Overview | 200 |
+| E37 | GET | /api/internal/overview | BOOKING_APPROVE | UC16/35 | OverviewQuery | Overview | 200 |
 | E38 | GET | /api/internal/care-tasks | CARE_UPDATE | UC53 | BookingQuery | PageBookingPet | 200 |
 | E39 | POST | /api/otp/challenges | Public | UC14/OTP | OtpSend | OtpChallenge | 202 |
 | E40 | POST | /api/otp/verify | Public | UC14/OTP | OtpVerify | OtpProof | 200 |
@@ -139,6 +139,7 @@ Các dòng planned chưa xác nhận implementation. E69 đã có code A2; trạ
 | Login | tenDangNhap:text(1..50); matKhau:text(1..128) |
 | PageQuery | trang?:int>=1=1; kichThuocTrang?:int[1,100]=20 |
 | DateQuery | tuNgay:date; denNgay:date |
+| OverviewQuery (E37) | tuNgay?:date; denNgay?:date. Vắng cả hai key = hôm nay Asia/Ho_Chi_Minh; có một key thì phải đủ hai giá trị hợp lệ (thiếu, rỗng, sai yyyy-MM-dd → VALIDATION_FAILED). 1–90 ngày bao gồm hai đầu; đảo ngày, vượt 90 ngày hoặc ngoài phạm vi biểu diễn → INVALID_DATE_RANGE. Kiểm tra quyền trước validation. Khoảng ngày chỉ lọc doanhThu. |
 | ReportPeriodQuery | tuNgay:date; denNgay:date; nhom?:ngay/tuan/thang=ngay (bao gồm hai đầu; tối đa 92 ngày cho ngay, 366 ngày cho tuan/thang). E69 Wave 1 chưa dùng nhom (bổ sung Wave 3). |
 | BookingQuery | trang?:int>=1=1; kichThuocTrang?:int[1,100]=20; tuNgay?:date; denNgay?:date; trangThai?:code |
 | CustomerQuery | soDienThoai:text(10 chữ số) |
@@ -265,7 +266,7 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | OtpChallenge | challengeId:uuid; hetHanAt:instant; guiLaiSau:int |
 | OtpProof | proof:secret; mucDich:BOOKING/EXISTING_PETS; hetHanAt:instant |
 | Review | maDanhGia:id; maDon:id; soSao:int; binhLuan:text hoặc null; anhUrl:url[]; maChiTietDon:id hoặc null; maDichVuTrongDon:id hoặc null; taoAt:instant |
-| Overview | ngay:date; soDonCho:int; soPetTrongTiem:int; soPetSanSang:int; doanhThu:money hoặc null |
+| Overview | ngay:date (hôm nay tại tiệm, không theo kỳ); soDonCho:int; soPetTrongTiem:int; soPetSanSang:int (ba số đếm là trạng thái hiện tại); doanhThu:money hoặc null (Admin: tổng TongTien hóa đơn PAID có paidAt trong kỳ; người khác luôn null) |
 ### 3.3 Risk contract đã chốt — R1 còn planned
 
 | DTO | Trường và kiểu |
@@ -342,6 +343,8 @@ QR chỉ invoice UNPAID hiệu lực và conPhaiTra>0; nội dung mã đơn/mã 
 **Theo dõi amendment Sprint 3:** E69 có implementation A2; E65/E66/E67/E68/E70/E71/E72 còn planned. S3-N2 sở hữu thay M2-14 (SMTP đồng bộ → outbox) và các dòng `emailDelivery` thành `QUEUED|SENT|FAILED` theo D21. Tổng operation do TV1 cập nhật bằng commit riêng trên nhánh tích hợp sau mỗi đợt merge theo Quy ước của Plan: 71 → 74 trong Wave 1, +2 khi có E70/E71, +1 khi có E72, +2 khi có E65/E66. S3-00 không cộng route planned vào số operation đã bàn giao.
 
 **Amendment được người dùng duyệt 2026-11-23 — Phase 2 Spa UI:** E64 Public đọc ca/slot, không ghi DB; active ca left join slot đúng ngày, nghỉ/đóng/missing slot không nhận khách. Không trả counters/employee/private data; E03/E04 vẫn quyết định sức chứa. Ngày ngoài khoảng hoặc sai format: 400 VALIDATION_FAILED; hạ tầng: 503 TEMPORARY_FAILURE. Sort gioBatDau rồi maCa.
+
+**Amendment được nhóm duyệt 2026-12-16 — S3-C3 E37:** E37 dùng OverviewQuery thay DateQuery, cho phép vắng đồng thời hai key để mặc định hôm nay; route, quyền BOOKING_APPROVE và field Overview giữ nguyên. Không gọi KPI, không cần REPORT_READ, không áp quy tắc 92 ngày của ReportPeriodQuery. Admin thiếu grant vẫn 403; role và grant đọc lại từ DB mỗi request. Lỗi hạ tầng: 503 TEMPORARY_FAILURE. Spec: `docs/superpowers/specs/2026-12-16-sprint3-c3-overview-design.md`.
 
 E62 đưa lên Sprint 2, chỉ trả FUR_CONDITIONS active theo schema FurConditionItem; không seed khi GET; thiếu/hỏng config: 503 TEMPORARY_FAILURE. E38 đưa lên Sprint 2, CARE_UPDATE; STAFF chỉ current assignment, ADMIN theo scope. Chỉ booking IN_PROGRESS và pet WAITING/IN_PROGRESS/PAUSED/READY. E38 dùng BookingQuery nhưng trangThai là PetState trong bốn mã này; date filters là ngày nhận booking, absent không lọc ngày; from<=to và khoảng tối đa 90 ngày. Count sau authorization, page default 20/max100; sort batDauDuKien rồi maChiTietDon. Media private ký sau filter/page. Không nhận maNhanVien để STAFF tự mở scope; permission/state errors theo mục1.
 
