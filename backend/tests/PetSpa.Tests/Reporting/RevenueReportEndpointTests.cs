@@ -142,6 +142,33 @@ public class RevenueReportEndpointTests
     }
 
     [Fact]
+    public void Ac72Fixture_RespectsPostgresInvoiceAndDepositConstraints()
+    {
+        using var factory = CreateFactory(SeedAc72Fixture);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+
+        // ix_hoa_don_don_dat_lich_id: unique DonDatLichId WHERE trang_thai <> 'REVOKED'
+        db.HoaDonSet.Where(invoice => invoice.TrangThai != InvoiceState.REVOKED)
+            .Select(invoice => invoice.DonDatLichId).ToList()
+            .Should().OnlyHaveUniqueItems();
+        // ix_hoa_don_thay_the_hoa_don_id: unique when not null
+        db.HoaDonSet.Where(invoice => invoice.ThayTheHoaDonId != null)
+            .Select(invoice => invoice.ThayTheHoaDonId).ToList().Should().OnlyHaveUniqueItems();
+        // ix_tien_coc_don_dat_lich_id: unique (1-1 with the booking)
+        db.TienCocSet.Select(deposit => deposit.DonDatLichId).ToList().Should().OnlyHaveUniqueItems();
+        // ix_don_dat_lich_tracking_code: unique
+        db.DonDatLichSet.Select(booking => booking.TrackingCode).ToList().Should().OnlyHaveUniqueItems();
+
+        // ck_hoa_don_tong_tien: tong_tien >= coc_khau_tru AND con_phai_tra = tong_tien - coc_khau_tru
+        foreach (var invoice in db.HoaDonSet.ToList())
+        {
+            invoice.TongTien.Should().BeGreaterThanOrEqualTo(invoice.CocKhauTru, invoice.MaHoaDon);
+            invoice.ConPhaiTra.Should().Be(invoice.TongTien - invoice.CocKhauTru, invoice.MaHoaDon);
+        }
+    }
+
+    [Fact]
     public async Task E70_AssignsInvoicePaidAt1730UtcToNextVietnameseDay()
     {
         using var factory = CreateFactory(SeedTimezoneInvoice);
@@ -191,6 +218,7 @@ public class RevenueReportEndpointTests
         using var factory = CreateFactory(db =>
         {
             SeedBase(db);
+            db.DonDatLichSet.Add(Booking(2));
             // Previous period: 2026-11-18..2026-11-19 (2 days) -> 200,000
             db.HoaDonSet.Add(new HoaDon
             {
@@ -211,7 +239,7 @@ public class RevenueReportEndpointTests
             {
                 Id = 21,
                 MaHoaDon = "HD-CURR",
-                DonDatLichId = 1,
+                DonDatLichId = 2,
                 TaoBoiId = 1,
                 TrangThai = InvoiceState.PAID,
                 TongTien = 250_000m,
@@ -280,16 +308,21 @@ public class RevenueReportEndpointTests
         db.CaLamViecSet.Add(new CaLamViec { Id = 1, TenCa = "Ca sáng", GioBatDau = new(8, 0), GioKetThuc = new(12, 0) });
         db.KhachHangSet.Add(new KhachHang { Id = 1, HoTen = "Khách test" });
         db.KhungGioDatLichSet.Add(new KhungGioDatLich { Id = 1, Ngay = Day, CaLamViecId = 1 });
-        db.DonDatLichSet.Add(new DonDatLich
-        {
-            Id = 1,
-            KhachHangId = 1,
-            KhungGioId = 1,
-            MocCuoiCa = new DateTimeOffset(2026, 11, 20, 5, 0, 0, TimeSpan.Zero),
-            RequestId = Guid.NewGuid()
-        });
+        db.DonDatLichSet.Add(Booking(1));
         db.SaveChanges();
     }
+
+    // ix_hoa_don_don_dat_lich_id allows one non-REVOKED invoice per booking and
+    // ix_don_dat_lich_tracking_code is unique, so every booking gets its own code.
+    private static DonDatLich Booking(int id) => new()
+    {
+        Id = id,
+        KhachHangId = 1,
+        KhungGioId = 1,
+        TrackingCode = $"BK{id:D6}",
+        MocCuoiCa = new DateTimeOffset(2026, 11, 20, 5, 0, 0, TimeSpan.Zero),
+        RequestId = Guid.NewGuid()
+    };
 
     // 2026-11-20 17:30 UTC == 2026-11-21 00:30 VN (Saturday)
     private static void SeedTimezoneInvoice(PetSpaDbContext db)
@@ -322,7 +355,7 @@ public class RevenueReportEndpointTests
         db.HoaDonSet.Add(new HoaDon
         {
             Id = 1, MaHoaDon = "HD-A", DonDatLichId = 1, TaoBoiId = 1,
-            TrangThai = InvoiceState.PAID, TongTien = 350_000m, PaidAt = paidDay1,
+            TrangThai = InvoiceState.PAID, TongTien = 350_000m, ConPhaiTra = 350_000m, PaidAt = paidDay1,
             CtHoaDonHoaDonItems =
             [
                 new CtHoaDon { Id = 1, LoaiKhoan = "SPA", TenKhoanMuc = "Tắm", SoLuong = 1, DonGiaSnapshot = 100_000m, ThanhTien = 100_000m },
@@ -334,8 +367,8 @@ public class RevenueReportEndpointTests
         // Invoice B: REVOKED (excluded)
         db.HoaDonSet.Add(new HoaDon
         {
-            Id = 2, MaHoaDon = "HD-B", DonDatLichId = 1, TaoBoiId = 1,
-            TrangThai = InvoiceState.REVOKED, TongTien = 999_000m,
+            Id = 2, MaHoaDon = "HD-B", DonDatLichId = 3, TaoBoiId = 1,
+            TrangThai = InvoiceState.REVOKED, TongTien = 999_000m, ConPhaiTra = 999_000m,
             CtHoaDonHoaDonItems =
             [
                 new CtHoaDon { Id = 4, LoaiKhoan = "SPA", TenKhoanMuc = "Tắm", SoLuong = 1, DonGiaSnapshot = 999_000m, ThanhTien = 999_000m }
@@ -345,8 +378,8 @@ public class RevenueReportEndpointTests
         // Invoice B': replacement PAID
         db.HoaDonSet.Add(new HoaDon
         {
-            Id = 3, MaHoaDon = "HD-B2", DonDatLichId = 1, TaoBoiId = 1, ThayTheHoaDonId = 2,
-            TrangThai = InvoiceState.PAID, TongTien = 150_000m, PaidAt = paidDay2,
+            Id = 3, MaHoaDon = "HD-B2", DonDatLichId = 3, TaoBoiId = 1, ThayTheHoaDonId = 2,
+            TrangThai = InvoiceState.PAID, TongTien = 150_000m, ConPhaiTra = 150_000m, PaidAt = paidDay2,
             CtHoaDonHoaDonItems =
             [
                 new CtHoaDon { Id = 5, LoaiKhoan = "SPA", TenKhoanMuc = "Cắt tỉa", SoLuong = 1, DonGiaSnapshot = 150_000m, ThanhTien = 150_000m }
@@ -356,7 +389,7 @@ public class RevenueReportEndpointTests
         // Invoice C: UNPAID (counted in congNo snapshot, even outside date range)
         db.HoaDonSet.Add(new HoaDon
         {
-            Id = 4, MaHoaDon = "HD-C", DonDatLichId = 1, TaoBoiId = 1,
+            Id = 4, MaHoaDon = "HD-C", DonDatLichId = 4, TaoBoiId = 1,
             TrangThai = InvoiceState.UNPAID, TongTien = 120_000m, CocKhauTru = 30_000m, ConPhaiTra = 90_000m,
             CreatedAt = paidDay1.AddDays(-10)
         });
@@ -364,19 +397,14 @@ public class RevenueReportEndpointTests
         // Invoice D: 0đ PAID (deposit covered full)
         db.HoaDonSet.Add(new HoaDon
         {
-            Id = 5, MaHoaDon = "HD-D", DonDatLichId = 1, TaoBoiId = 1,
+            Id = 5, MaHoaDon = "HD-D", DonDatLichId = 5, TaoBoiId = 1,
             TrangThai = InvoiceState.PAID, TongTien = 0m, PaidAt = paidDay2
         });
 
-        // TienCoc <-> DonDatLich is 1-1 (WithOne), so the CHO_THU deposit needs its own booking.
-        db.DonDatLichSet.Add(new DonDatLich
-        {
-            Id = 2,
-            KhachHangId = 1,
-            KhungGioId = 1,
-            MocCuoiCa = new DateTimeOffset(2026, 11, 20, 5, 0, 0, TimeSpan.Zero),
-            RequestId = Guid.NewGuid()
-        });
+        // Booking 1: invoice A + deposit 1. Booking 2: CHO_THU deposit (TienCoc <-> DonDatLich is 1-1).
+        // Booking 3: revoked B and its replacement B' (the unique index ignores REVOKED rows).
+        // Bookings 4 and 5: invoices C and D. One non-REVOKED invoice per booking, as in PostgreSQL.
+        db.DonDatLichSet.AddRange(Booking(2), Booking(3), Booking(4), Booking(5));
 
         // Deposits: 1 paid (with GiaoDichThu), 1 CHO_THU (no GiaoDichThu)
         db.TienCocSet.AddRange(
