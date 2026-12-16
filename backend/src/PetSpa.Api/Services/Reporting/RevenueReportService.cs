@@ -8,7 +8,7 @@ using PetSpa.Core.Enums;
 
 namespace PetSpa.Api.Services.Reporting;
 
-public sealed class RevenueReportService(PetSpaDbContext db, CareOperation care)
+public sealed class RevenueReportService(PetSpaDbContext db, CareOperation care, TimeProvider clock)
 {
     public async Task<RevenueReportResult> GetAsync(int actorId, ReportPeriodQuery query, CancellationToken ct)
     {
@@ -111,7 +111,7 @@ public sealed class RevenueReportService(PetSpaDbContext db, CareOperation care)
 
         var currentSummary = Aggregate(period.TuNgay, period.DenNgay, paidInvoices, payments, refunds);
         var prevSummary = Aggregate(prevFrom, prevTo, paidInvoices, payments, refunds);
-        var unfinished = period.IsUnfinished(CareOperation.HcmDate(DateTimeOffset.UtcNow));
+        var unfinished = period.IsUnfinished(CareOperation.HcmDate(clock.GetUtcNow()));
 
         var comparisons = new RevenueComparisonSet(
             Compare(currentSummary.DoanhThu, prevSummary.DoanhThu, prevFrom, prevTo, unfinished),

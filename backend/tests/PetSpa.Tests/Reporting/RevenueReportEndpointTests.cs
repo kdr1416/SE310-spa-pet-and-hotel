@@ -5,13 +5,13 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using PetSpa.Api.Data;
-using PetSpa.Api.Services.Care;
 using PetSpa.Api.Services.Identity;
 using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Entities.Scheduling;
 using PetSpa.Core.Enums;
+using PetSpa.Tests.Care;
 using PetSpa.Tests.Infrastructure;
 using Xunit;
 
@@ -21,6 +21,9 @@ public class RevenueReportEndpointTests
 {
     private const string Revenue = "/api/admin/reports/revenue";
     private static readonly DateOnly Day = new(2026, 11, 20);
+
+    // 10:00 VN on 2026-11-25: fixed "now" so kyChuaKetThuc never depends on the wall clock.
+    private static readonly DateTimeOffset FixedNow = new(2026, 11, 25, 3, 0, 0, TimeSpan.Zero);
 
     [Fact]
     public async Task E70_ChecksAuthenticationAndPermissionBeforeDateValidation()
@@ -82,7 +85,7 @@ public class RevenueReportEndpointTests
     [Fact]
     public async Task E70_ComputesAc72RevenueCashflowRefundsAndDebtSnapshot()
     {
-        using var factory = AuthApplicationFactory.Create(SeedAc72Fixture);
+        using var factory = CreateFactory(SeedAc72Fixture);
         using var admin = AuthorizedClient(factory, 1);
         using var response = await admin.GetAsync(Revenue + "?tuNgay=2026-11-20&denNgay=2026-11-21&nhom=ngay");
 
@@ -114,26 +117,7 @@ public class RevenueReportEndpointTests
     [Fact]
     public async Task E70_GroupsByVietnameseDateAndClipsWeekBucketsFromWednesday()
     {
-        using var factory = AuthApplicationFactory.Create(db =>
-        {
-            SeedBase(db);
-            // 2026-11-20 17:30 UTC == 2026-11-21 00:30 VN (Saturday)
-            db.HoaDonSet.Add(new HoaDon
-            {
-                Id = 10,
-                MaHoaDon = "HD-TZ",
-                DonDatLichId = 1,
-                TaoBoiId = 1,
-                TrangThai = InvoiceState.PAID,
-                TongTien = 100_000m,
-                PaidAt = new DateTimeOffset(2026, 11, 20, 17, 30, 0, TimeSpan.Zero),
-                CtHoaDonHoaDonItems =
-                [
-                    new CtHoaDon { Id = 101, LoaiKhoan = "SPA", TenKhoanMuc = "Tắm", SoLuong = 1, DonGiaSnapshot = 100_000m, ThanhTien = 100_000m }
-                ]
-            });
-            db.SaveChanges();
-        });
+        using var factory = CreateFactory(SeedTimezoneInvoice);
 
         using var admin = AuthorizedClient(factory, 1);
         // 2026-11-18 is Wednesday; 2026-11-27 is Friday
@@ -158,9 +142,53 @@ public class RevenueReportEndpointTests
     }
 
     [Fact]
+    public async Task E70_AssignsInvoicePaidAt1730UtcToNextVietnameseDay()
+    {
+        using var factory = CreateFactory(SeedTimezoneInvoice);
+        using var admin = AuthorizedClient(factory, 1);
+        using var response = await admin.GetAsync(Revenue + "?tuNgay=2026-11-20&denNgay=2026-11-21&nhom=ngay");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        var data = json.RootElement.GetProperty("data");
+        var buckets = data.GetProperty("chuoi").EnumerateArray().ToArray();
+
+        // 2026-11-20 17:30 UTC is 2026-11-21 00:30 VN: UTC bucketing would put it on the 20th.
+        buckets.Should().HaveCount(2);
+        buckets[0].GetProperty("kyTuNgay").GetString().Should().Be("2026-11-20");
+        buckets[0].GetProperty("doanhThu").GetDecimal().Should().Be(0m);
+        buckets[0].GetProperty("soHoaDon").GetInt32().Should().Be(0);
+        buckets[0].GetProperty("giaTriTrungBinh").ValueKind.Should().Be(JsonValueKind.Null);
+        buckets[1].GetProperty("kyTuNgay").GetString().Should().Be("2026-11-21");
+        buckets[1].GetProperty("doanhThu").GetDecimal().Should().Be(100_000m);
+        buckets[1].GetProperty("soHoaDon").GetInt32().Should().Be(1);
+        data.GetProperty("tongQuan").GetProperty("doanhThu").GetDecimal().Should().Be(100_000m);
+    }
+
+    [Fact]
+    public async Task E70_UsesVietnameseDateOfInjectedClockForUnfinishedPeriodFlag()
+    {
+        // 2026-11-24 17:30 UTC is already 2026-11-25 00:30 in Vietnam.
+        using var factory = CreateFactory(SeedBase, new DateTimeOffset(2026, 11, 24, 17, 30, 0, TimeSpan.Zero));
+        using var admin = AuthorizedClient(factory, 1);
+
+        (await UnfinishedFlagAsync(admin, "2026-11-24")).Should().BeFalse();
+        (await UnfinishedFlagAsync(admin, "2026-11-25")).Should().BeTrue();
+
+        static async Task<bool> UnfinishedFlagAsync(HttpClient client, string day)
+        {
+            using var response = await client.GetAsync(Revenue + $"?tuNgay={day}&denNgay={day}");
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+            return json.RootElement.GetProperty("data").GetProperty("tongQuan")
+                .GetProperty("soSanhKyTruoc").GetProperty("doanhThu").GetProperty("kyChuaKetThuc").GetBoolean();
+        }
+    }
+
+    [Fact]
     public async Task E70_ComputesPreviousPeriodComparisonAndUnfinishedPeriodFlag()
     {
-        using var factory = AuthApplicationFactory.Create(db =>
+        using var factory = CreateFactory(db =>
         {
             SeedBase(db);
             // Previous period: 2026-11-18..2026-11-19 (2 days) -> 200,000
@@ -208,8 +236,8 @@ public class RevenueReportEndpointTests
         cmp.GetProperty("kyTruocDenNgay").GetString().Should().Be("2026-11-19");
         cmp.GetProperty("kyChuaKetThuc").GetBoolean().Should().BeFalse();
 
-        var today = CareOperation.HcmDate(DateTimeOffset.UtcNow);
-        using var openResp = await admin.GetAsync(Revenue + $"?tuNgay={today:yyyy-MM-dd}&denNgay={today:yyyy-MM-dd}");
+        // FixedNow is 2026-11-25 in Vietnam, so a period ending that day is still open.
+        using var openResp = await admin.GetAsync(Revenue + "?tuNgay=2026-11-25&denNgay=2026-11-25");
         openResp.StatusCode.Should().Be(HttpStatusCode.OK);
         using var openJson = await JsonDocument.ParseAsync(await openResp.Content.ReadAsStreamAsync());
         var openCmp = openJson.RootElement.GetProperty("data").GetProperty("tongQuan")
@@ -217,6 +245,9 @@ public class RevenueReportEndpointTests
         openCmp.GetProperty("kyChuaKetThuc").GetBoolean().Should().BeTrue();
         openCmp.GetProperty("phanTramThayDoi").ValueKind.Should().Be(JsonValueKind.Null);
     }
+
+    private static WebApplicationFactory<Program> CreateFactory(Action<PetSpaDbContext> seed, DateTimeOffset? now = null) =>
+        CareTestSupport.Create(seed, clock: new CareTestSupport.Clock(now ?? FixedNow));
 
     private static async Task AssertErrorAsync(HttpResponseMessage response, string code, string? field = null)
     {
@@ -256,6 +287,27 @@ public class RevenueReportEndpointTests
             KhungGioId = 1,
             MocCuoiCa = new DateTimeOffset(2026, 11, 20, 5, 0, 0, TimeSpan.Zero),
             RequestId = Guid.NewGuid()
+        });
+        db.SaveChanges();
+    }
+
+    // 2026-11-20 17:30 UTC == 2026-11-21 00:30 VN (Saturday)
+    private static void SeedTimezoneInvoice(PetSpaDbContext db)
+    {
+        SeedBase(db);
+        db.HoaDonSet.Add(new HoaDon
+        {
+            Id = 10,
+            MaHoaDon = "HD-TZ",
+            DonDatLichId = 1,
+            TaoBoiId = 1,
+            TrangThai = InvoiceState.PAID,
+            TongTien = 100_000m,
+            PaidAt = new DateTimeOffset(2026, 11, 20, 17, 30, 0, TimeSpan.Zero),
+            CtHoaDonHoaDonItems =
+            [
+                new CtHoaDon { Id = 101, LoaiKhoan = "SPA", TenKhoanMuc = "Tắm", SoLuong = 1, DonGiaSnapshot = 100_000m, ThanhTien = 100_000m }
+            ]
         });
         db.SaveChanges();
     }
@@ -316,10 +368,20 @@ public class RevenueReportEndpointTests
             TrangThai = InvoiceState.PAID, TongTien = 0m, PaidAt = paidDay2
         });
 
+        // TienCoc <-> DonDatLich is 1-1 (WithOne), so the CHO_THU deposit needs its own booking.
+        db.DonDatLichSet.Add(new DonDatLich
+        {
+            Id = 2,
+            KhachHangId = 1,
+            KhungGioId = 1,
+            MocCuoiCa = new DateTimeOffset(2026, 11, 20, 5, 0, 0, TimeSpan.Zero),
+            RequestId = Guid.NewGuid()
+        });
+
         // Deposits: 1 paid (with GiaoDichThu), 1 CHO_THU (no GiaoDichThu)
         db.TienCocSet.AddRange(
             new TienCoc { Id = 1, DonDatLichId = 1, SoTienYeuCau = 120_000m, TrangThaiYeuCau = DepositRequestState.DA_DAP_UNG, HetHanAt = paidDay1.AddHours(2) },
-            new TienCoc { Id = 2, DonDatLichId = 1, SoTienYeuCau = 80_000m, TrangThaiYeuCau = DepositRequestState.CHO_THU, HetHanAt = paidDay1.AddHours(2) });
+            new TienCoc { Id = 2, DonDatLichId = 2, SoTienYeuCau = 80_000m, TrangThaiYeuCau = DepositRequestState.CHO_THU, HetHanAt = paidDay1.AddHours(2) });
 
         // Cashflow: thuCoc = 120_000, thuHoaDon = 230_000
         db.GiaoDichThuSet.AddRange(
