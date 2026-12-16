@@ -194,7 +194,7 @@ const trendChartData = computed(() => ({
   labels: chuoi.value.map((b) => formatPeriod(b.kyTuNgay, b.kyDenNgay)),
   datasets: [
     {
-      label: "Doanh thu (VND)",
+      label: "Doanh thu",
       data: chuoi.value.map((b) => b.doanhThu ?? 0),
       borderColor: "#EA580C",
       backgroundColor: "rgba(234, 88, 12, 0.15)",
@@ -202,7 +202,7 @@ const trendChartData = computed(() => ({
       fill: true,
     },
     {
-      label: "Thực thu (VND)",
+      label: "Thực thu",
       data: chuoi.value.map((b) => b.thucThu ?? 0),
       borderColor: "#10B981",
       backgroundColor: "rgba(16, 185, 129, 0.12)",
@@ -232,16 +232,34 @@ const typeChartData = computed(() => ({
   ],
 }));
 
+// Trục và tooltip hiển thị tiền bằng formatCurrency như phần còn lại của màn (R7.5).
 const lineOptions = {
   responsive: true,
   maintainAspectRatio: false,
-  plugins: { legend: { position: "bottom" } },
+  plugins: {
+    legend: { position: "bottom" },
+    tooltip: {
+      callbacks: {
+        label: (ctx) => `${ctx.dataset.label}: ${formatCurrency(ctx.parsed.y)}`,
+      },
+    },
+  },
+  scales: {
+    y: { beginAtZero: true, ticks: { callback: (value) => formatCurrency(value) } },
+  },
 };
 
 const doughnutOptions = {
   responsive: true,
   maintainAspectRatio: false,
-  plugins: { legend: { position: "bottom" } },
+  plugins: {
+    legend: { position: "bottom" },
+    tooltip: {
+      callbacks: {
+        label: (ctx) => `${ctx.label}: ${formatCurrency(ctx.parsed)}`,
+      },
+    },
+  },
 };
 
 function exportCsv() {

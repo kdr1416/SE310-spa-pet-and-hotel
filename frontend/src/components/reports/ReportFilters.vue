@@ -8,6 +8,7 @@
         type="button"
         class="btn text-xs"
         :class="activePreset === preset.id ? 'border-primary-500 bg-primary-50 text-primary-700' : ''"
+        :aria-pressed="activePreset === preset.id"
         :disabled="loading"
         :data-testid="`preset-${preset.id}`"
         @click="applyPreset(preset)"

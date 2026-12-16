@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useAuthStore } from "../../src/stores/auth";
+import { formatCurrency } from "../../src/utils/formatters";
 import AdminReportsView from "../../src/views/admin/AdminReportsView.vue";
 import AdminFinanceView from "../../src/views/admin/AdminFinanceView.vue";
 
@@ -208,6 +211,27 @@ describe("AdminReportsView (AC7.7 & AC7.8)", () => {
     expect(tab.html()).toContain("Thu cọc + Thu hóa đơn");
   });
 
+  it("formats money on revenue chart axes and tooltips with formatCurrency (R7.5)", async () => {
+    getRevenue.mockResolvedValue({ success: true, data: revenueFixture });
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+
+    const charts = wrapper.findAllComponents({ name: "Chart" });
+    const line = charts.find((c) => c.props("type") === "line");
+    const doughnut = charts.find((c) => c.props("type") === "doughnut");
+
+    expect(line.props("options").scales.y.ticks.callback(1350000)).toBe(formatCurrency(1350000));
+    expect(
+      line.props("options").plugins.tooltip.callbacks.label({
+        dataset: { label: "Doanh thu" },
+        parsed: { y: 1350000 },
+      }),
+    ).toBe(`Doanh thu: ${formatCurrency(1350000)}`);
+    expect(
+      doughnut.props("options").plugins.tooltip.callbacks.label({ label: "Spa", parsed: 7350000 }),
+    ).toBe(`Spa: ${formatCurrency(7350000)}`);
+  });
+
   it("gives the revenue doughnut a data table and role=img on chart wrappers", async () => {
     getRevenue.mockResolvedValue({ success: true, data: revenueFixture });
     const wrapper = mount(AdminReportsView);
@@ -286,6 +310,29 @@ describe("AdminReportsView (AC7.7 & AC7.8)", () => {
     const operationsLabelled = wrapper.findAll("[aria-label^='Biểu đồ']");
     expect(operationsLabelled.length).toBe(2);
     for (const el of operationsLabelled) expect(el.attributes("role")).toBe("img");
+  });
+
+  it("lists every pet group, including Khác, under the Số pet phục vụ total", async () => {
+    getOperations.mockResolvedValue({
+      success: true,
+      data: { ...operationsFixture, tongQuan: { ...operationsFixture.tongQuan, soPet: { spa: 3, hotel: 2, combo: 1, khac: 4 } } },
+    });
+    routeState.query = { tab: "operations" };
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+
+    const card = wrapper.findAll('[data-testid="metric-card"]').find((c) => c.text().includes("Số pet phục vụ"));
+    expect(card.text()).toContain("10");
+    expect(card.text()).toContain("Khác: 4");
+  });
+
+  it("marks the active date preset with aria-pressed", async () => {
+    getRevenue.mockResolvedValue({ success: true, data: revenueFixture });
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+
+    expect(wrapper.get('[data-testid="preset-7d"]').attributes("aria-pressed")).toBe("true");
+    expect(wrapper.get('[data-testid="preset-30d"]').attributes("aria-pressed")).toBe("false");
   });
 
   it("shows a data table for the status chart using B2 camelCase keys (AC7.8)", async () => {
@@ -396,9 +443,13 @@ describe("AdminReportsView (AC7.7 & AC7.8)", () => {
 });
 
 describe("AdminFinanceView link to Revenue Report (AC7.8)", () => {
-  it("provides a link to /admin/reports?tab=revenue and removes mock invoice totals", async () => {
-    const wrapper = mount(AdminFinanceView, {
+  function mountFinance(quyen) {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    useAuthStore().user = { maNhanVien: 1, vaiTro: "ADMIN", quyen, dangHoatDong: true };
+    return mount(AdminFinanceView, {
       global: {
+        plugins: [pinia],
         stubs: {
           RouterLink: {
             props: ["to"],
@@ -408,6 +459,22 @@ describe("AdminFinanceView link to Revenue Report (AC7.8)", () => {
         },
       },
     });
+  }
+
+  it("hides report links for users without REPORT_VIEW", async () => {
+    const wrapper = mountFinance(["INVOICE_CREATE"]);
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="finance-revenue-report-link"]').exists()).toBe(false);
+    const invoicesTab = wrapper.findAll("nav button").find((b) => b.text() === "Hóa đơn");
+    await invoicesTab.trigger("click");
+    const redirect = wrapper.get('[data-testid="finance-invoices-redirect"]');
+    expect(redirect.find("a").exists()).toBe(false);
+    expect(redirect.text()).toContain("quyền xem báo cáo");
+  });
+
+  it("provides a link to /admin/reports?tab=revenue and removes mock invoice totals", async () => {
+    const wrapper = mountFinance(["INVOICE_CREATE", "REPORT_READ"]);
     await flushPromises();
 
     const link = wrapper.get('[data-testid="finance-revenue-report-link"]');

@@ -63,7 +63,7 @@
       <MetricCard
         label="Số pet phục vụ"
         :value="String(totalPets)"
-        :subtitle="`Spa: ${tongQuan.soPet?.spa ?? 0} · Hotel: ${tongQuan.soPet?.hotel ?? 0} · Combo: ${tongQuan.soPet?.combo ?? 0}`"
+        :subtitle="`Spa: ${tongQuan.soPet?.spa ?? 0} · Hotel: ${tongQuan.soPet?.hotel ?? 0} · Combo: ${tongQuan.soPet?.combo ?? 0} · Khác: ${tongQuan.soPet?.khac ?? 0}`"
         tooltip="Các pet khác CANCELLED thuộc booking trong kỳ, phân nhóm loại trừ nhau."
       />
     </div>
