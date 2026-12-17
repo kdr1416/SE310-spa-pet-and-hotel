@@ -32,7 +32,7 @@
                   <td class="p-2"><input v-model="shiftDrafts[shift.maCa].dangHoatDong" name="dangHoatDong" type="checkbox" :aria-label="`Ca ${shift.tenCa} đang hoạt động`" :disabled="shiftDisabled(shift.maCa)" /></td>
                   <td class="p-2">
                     <button v-if="lockedShift === shift.maCa" type="button" class="btn-primary" :disabled="shiftCmd.busy.value" @click="retryShift">Thử lại</button>
-                    <button v-else type="button" class="btn" :disabled="shiftDisabled(shift.maCa)" @click="saveShift(shift)">Lưu ca</button>
+                    <button v-else type="button" class="btn" :disabled="shiftDisabled(shift.maCa) || !shiftDirty(shift)" @click="saveShift(shift)">Lưu ca</button>
                     <p v-for="message in shiftMessages(shift.maCa)" :key="message" class="error mt-1 text-xs">{{ message }}</p>
                   </td>
                 </tr>
@@ -83,13 +83,13 @@
             Ngày nghỉ mới
             <input v-model="newHoliday" name="ngayNghiMoi" class="field" type="date" />
           </label>
-          <button type="button" class="btn-primary" :disabled="!newHoliday || holidayCmd.busy.value" @click="askHoliday(newHoliday, true)">Thêm ngày nghỉ</button>
+          <button type="button" class="btn-primary" :disabled="!newHoliday || holidayLocked" @click="askHoliday(newHoliday, true)">Thêm ngày nghỉ</button>
         </div>
         <EmptyState v-if="!holidays.length" title="Chưa có ngày nghỉ." />
         <ul v-else class="divide-y divide-app-border">
           <li v-for="item in holidays" :key="item.ngay" data-testid="holiday-row" class="flex items-center justify-between gap-3 py-2 text-sm">
             <span><strong>{{ displayDate(item.ngay) }}</strong> — {{ item.lyDo }}</span>
-            <button type="button" class="btn" :disabled="holidayCmd.busy.value" @click="askHoliday(item.ngay, false)">Bỏ ngày nghỉ</button>
+            <button type="button" class="btn" :disabled="holidayLocked" @click="askHoliday(item.ngay, false)">Bỏ ngày nghỉ</button>
           </li>
         </ul>
       </section>
@@ -163,23 +163,35 @@ const fieldMap = (error) => {
 };
 
 /* ---------- loading ---------- */
-async function loadSettings() {
+// `except` is the shift just saved: its draft is replaced by the server value. Unsaved
+// edits in every other shift row survive the reload.
+async function loadSettings({ except = null } = {}) {
   const response = await adminConfigService.getCapacitySettings();
+  const kept = {};
+  for (const shift of shifts.value) {
+    if (shift.maCa !== except && shiftDirty(shift)) kept[shift.maCa] = { ...shiftDrafts[shift.maCa] };
+  }
   settings.value = response.data;
   resetShiftDrafts();
+  for (const [id, draft] of Object.entries(kept)) if (shiftDrafts[id]) shiftDrafts[id] = draft;
 }
 
-async function loadSlots() {
-  slotsLoading.value = true;
-  slotsError.value = "";
+// A quiet reload (after a save) keeps SlotGrid mounted so unsaved drafts in other cells survive.
+async function loadSlots({ quiet = false } = {}) {
+  if (!quiet) {
+    slotsLoading.value = true;
+    slotsError.value = "";
+  }
   try {
     const { tuNgay, soNgay } = range.value;
     const response = await adminConfigService.getSlots({ tuNgay, denNgay: addDays(tuNgay, soNgay - 1) });
     slots.value = response.data ?? [];
   } catch (error) {
-    slotsError.value = error?.message || "Không tải được slot.";
+    const message = error?.message || "Không tải được slot.";
+    if (quiet) feedback.error = message;
+    else slotsError.value = message;
   } finally {
-    slotsLoading.value = false;
+    if (!quiet) slotsLoading.value = false;
   }
 }
 
@@ -195,9 +207,9 @@ async function loadAll() {
   }
 }
 
-async function reloadQuietly() {
+async function reloadQuietly(options) {
   try {
-    await Promise.all([loadSettings(), loadSlots()]);
+    await Promise.all([loadSettings(options), loadSlots({ quiet: true })]);
   } catch (error) {
     feedback.error = error?.message || "Không tải lại được dữ liệu.";
   }
@@ -277,7 +289,7 @@ async function runSlot({ date, shiftId, moNhanKhach, tongSlot, tranPhut }) {
     confirm.value = null;
     pendingSlot.value = null;
     feedback.message = response.message || "Đã lưu khung giờ.";
-    await loadSlots();
+    await loadSlots({ quiet: true });
   } catch (error) {
     if (slotCmd.uncertain.value) slotErrors.value = { ...slotErrors.value, [key]: { _: error?.message || "Chưa rõ kết quả, vui lòng thử lại." } };
     handleFailure(slotCmd, error, () => {
@@ -302,14 +314,21 @@ const shiftMessages = (id) => [...new Set(Object.values(shiftErrors.value[id] ??
 const toInputTime = (value) => (value || "").slice(0, 5);
 const toApiTime = (value) => (value.length === 5 ? `${value}:00` : value);
 
+const shiftToDraft = (shift) => ({
+  tenCa: shift.tenCa, gioBatDau: toInputTime(shift.gioBatDau), gioKetThuc: toInputTime(shift.gioKetThuc),
+  sucChuaPet: shift.sucChuaPet, tranPhut: shift.tranPhut, dangHoatDong: shift.dangHoatDong,
+});
+
+function shiftDirty(shift) {
+  const draft = shiftDrafts[shift.maCa];
+  if (!draft) return false;
+  const original = shiftToDraft(shift);
+  return Object.keys(original).some((key) => draft[key] !== original[key]);
+}
+
 function resetShiftDrafts() {
   for (const key of Object.keys(shiftDrafts)) delete shiftDrafts[key];
-  for (const shift of shifts.value) {
-    shiftDrafts[shift.maCa] = {
-      tenCa: shift.tenCa, gioBatDau: toInputTime(shift.gioBatDau), gioKetThuc: toInputTime(shift.gioKetThuc),
-      sucChuaPet: shift.sucChuaPet, tranPhut: shift.tranPhut, dangHoatDong: shift.dangHoatDong,
-    };
-  }
+  for (const shift of shifts.value) shiftDrafts[shift.maCa] = shiftToDraft(shift);
 }
 
 function saveShift(shift) {
@@ -328,7 +347,7 @@ function saveShift(shift) {
     id: shift.maCa, tenCa: draft.tenCa.trim(), gioBatDau: toApiTime(draft.gioBatDau), gioKetThuc: toApiTime(draft.gioKetThuc),
     sucChuaPet: draft.sucChuaPet, tranPhut: draft.tranPhut, dangHoatDong: draft.dangHoatDong,
   };
-  const isReduction = (shift.dangHoatDong && !draft.dangHoatDong) || draft.sucChuaPet < shift.sucChuaPet;
+  const isReduction = (shift.dangHoatDong && !draft.dangHoatDong) || draft.sucChuaPet < shift.sucChuaPet || draft.tranPhut < shift.tranPhut;
   if (isReduction) {
     confirmError.value = "";
     confirm.value = {
@@ -352,7 +371,7 @@ async function runShift(payload) {
     pendingShift.value = null;
     shiftErrors.value = { ...shiftErrors.value, [payload.id]: {} };
     feedback.message = response.message || "Đã lưu ca.";
-    await reloadQuietly();
+    await reloadQuietly({ except: payload.id });
   } catch (error) {
     if (shiftCmd.uncertain.value) shiftErrors.value = { ...shiftErrors.value, [payload.id]: { _: error?.message || "Chưa rõ kết quả, vui lòng thử lại." } };
     handleFailure(shiftCmd, error, () => {
@@ -368,6 +387,8 @@ function retryShift() {
 
 /* ---------- holidays ---------- */
 const newHoliday = ref("");
+// Uncertain too: useSpaCommand would resend the pending holiday write for any other date.
+const holidayLocked = computed(() => holidayCmd.busy.value || holidayCmd.uncertain.value);
 
 function askHoliday(date, nghiNhanKhach) {
   clearFeedback();

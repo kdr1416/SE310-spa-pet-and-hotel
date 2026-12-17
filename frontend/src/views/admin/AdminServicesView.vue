@@ -77,7 +77,7 @@
                     :disabled="toggleDisabled('service', item.maDichVu)"
                     @click="requestToggle('service', item)"
                   >
-                    {{ item.dangHoatDong ? "Tắt" : "Bật lại" }}
+                    {{ toggleLabel('service', item.maDichVu, item.dangHoatDong) }}
                   </button>
                 </div>
               </td>
@@ -140,7 +140,7 @@
                 <div class="flex justify-end gap-2">
                   <button type="button" class="btn" :disabled="formLocked" @click="openForm('combo', item)">Sửa</button>
                   <button type="button" class="btn" :disabled="toggleDisabled('combo', item.maCombo)" @click="requestToggle('combo', item)">
-                    {{ item.dangHoatDong ? "Tắt" : "Bật lại" }}
+                    {{ toggleLabel('combo', item.maCombo, item.dangHoatDong) }}
                   </button>
                 </div>
               </td>
@@ -349,6 +349,11 @@ const toggleTitle = computed(() => {
   return `Tắt ${target.kind === "combo" ? "combo" : "dịch vụ"} ${TOGGLE[target.kind].name(target.item)}`;
 });
 
+function toggleLabel(kind, id, active) {
+  if (toggleCmd.uncertain.value && pendingToggle.value === `${kind}:${id}`) return "Thử lại";
+  return active ? "Tắt" : "Bật lại";
+}
+
 function toggleDisabled(kind, id) {
   return toggleCmd.busy.value || (toggleCmd.uncertain.value && pendingToggle.value !== `${kind}:${id}`);
 }
@@ -378,7 +383,10 @@ async function runToggle(kind, item, dangHoatDong) {
     }
     if (!toggleCmd.uncertain.value) pendingToggle.value = null;
     toggleTarget.value = null;
-    feedback.error = message;
+    // Uncertain without a dialog (reactivate): the other rows stay locked, so say which row to retry.
+    feedback.error = toggleCmd.uncertain.value
+      ? `${message} Chưa rõ kết quả cho ${config.name(item)}: bấm "Thử lại" ở dòng đó.`
+      : message;
   }
 }
 

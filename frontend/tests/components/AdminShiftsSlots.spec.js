@@ -225,3 +225,74 @@ describe("AdminShiftsSlotsView — ca", () => {
     expect(wrapper.find('[data-testid="dialog"]').exists()).toBe(true);
   });
 });
+
+describe("AdminShiftsSlotsView — review nits", () => {
+  const shiftRow = (wrapper, index = 0) => wrapper.findAll('[data-testid="shift-row"]')[index];
+
+  it("lowering a shift's tranPhut asks confirmation", async () => {
+    svc.putShift.mockResolvedValue({ success: true, data: {}, message: "ok" });
+    const wrapper = await mountView();
+    await shiftRow(wrapper).get('input[name="tranPhut"]').setValue("300");
+    await byText(shiftRow(wrapper), "button", "Lưu ca").trigger("click");
+    expect(svc.putShift).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-testid="dialog"]').exists()).toBe(true);
+  });
+
+  it("saving one shift keeps unsaved edits in other shifts", async () => {
+    svc.putShift.mockResolvedValue({ success: true, data: {}, message: "ok" });
+    const wrapper = await mountView();
+    await shiftRow(wrapper, 1).get('input[name="tenCa"]').setValue("Chiều mới");
+    await shiftRow(wrapper, 0).get('input[name="tenCa"]').setValue("Ca sớm");
+    await byText(shiftRow(wrapper, 0), "button", "Lưu ca").trigger("click");
+    await flushPromises();
+    expect(svc.getCapacitySettings).toHaveBeenCalledTimes(2);
+    expect(shiftRow(wrapper, 1).get('input[name="tenCa"]').element.value).toBe("Chiều mới");
+    expect(shiftRow(wrapper, 0).get('input[name="tenCa"]').element.value).toBe("Ca sáng");
+  });
+
+  it("Lưu ca is disabled until the shift changes", async () => {
+    const wrapper = await mountView();
+    const save = () => byText(shiftRow(wrapper), "button", "Lưu ca");
+    expect(save().attributes("disabled")).toBeDefined();
+    await shiftRow(wrapper).get('input[name="tenCa"]').setValue("Ca sớm");
+    expect(save().attributes("disabled")).toBeUndefined();
+  });
+
+  it("saving one slot keeps unsaved edits in other cells", async () => {
+    svc.putSlot.mockResolvedValue({ success: true, data: {}, message: "ok" });
+    const wrapper = await mountView();
+    await cell(wrapper, "12/12/2026 – Ca sáng").get('input[name="tranPhut"]').setValue("700");
+    const target = cell(wrapper, "13/12/2026 – Ca sáng");
+    await byText(target, "button", "Tạo slot").trigger("click");
+    svc.getSlots.mockImplementation(() => {
+      const next = slots();
+      next.data.push({ maKhungGio: 52, ngay: "2026-12-13", maCa: 1, moNhanKhach: true, tongSlot: 10, slotDaDat: 0, phutDaGiu: 0, tranPhut: 600 });
+      return Promise.resolve(next);
+    });
+    await byText(target, "button", "Lưu").trigger("click");
+    await flushPromises();
+    expect(svc.getSlots).toHaveBeenCalledTimes(2);
+    expect(cell(wrapper, "12/12/2026 – Ca sáng").get('input[name="tranPhut"]').element.value).toBe("700");
+    expect(cell(wrapper, "13/12/2026 – Ca sáng").text()).toContain("0/10");
+  });
+
+  it("holiday buttons stay locked while a holiday write is uncertain", async () => {
+    svc.putHoliday.mockRejectedValueOnce({ errorCode: "TEMPORARY_FAILURE", message: "Hệ thống đang bận." });
+    const wrapper = await mountView();
+    await wrapper.get('input[name="ngayNghiMoi"]').setValue("2026-12-24");
+    await byText(wrapper, "button", "Thêm ngày nghỉ").trigger("click");
+    await dialog(wrapper).get("textarea").setValue("Noel");
+    await dialog(wrapper).get("form").trigger("submit");
+    await flushPromises();
+    expect(byText(wrapper, "button", "Thêm ngày nghỉ").attributes("disabled")).toBeDefined();
+    expect(byText(wrapper.get('[data-testid="holiday-row"]'), "button", "Bỏ ngày nghỉ").attributes("disabled")).toBeDefined();
+  });
+
+  it("slot cell group is an inner element, not the table cell", async () => {
+    const wrapper = await mountView();
+    const group = cell(wrapper, "12/12/2026 – Ca sáng");
+    expect(group.element.tagName).not.toBe("TD");
+    expect(group.attributes("role")).toBe("group");
+    expect(wrapper.findAll("td[role]")).toHaveLength(0);
+  });
+});

@@ -15,13 +15,8 @@
             {{ displayDate(day) }}
             <span v-if="isHoliday(day)" class="mt-1 block w-fit rounded-full border border-amber-300 bg-amber-50 px-2 text-xs text-amber-900">Ngày nghỉ</span>
           </th>
-          <td
-            v-for="shift in shifts"
-            :key="shift.maCa"
-            role="group"
-            :aria-label="`${displayDate(day)} – ${shift.tenCa}`"
-            class="min-w-48 p-3"
-          >
+          <td v-for="shift in shifts" :key="shift.maCa" class="min-w-48 p-3">
+            <div role="group" :aria-label="`${displayDate(day)} – ${shift.tenCa}`">
             <template v-for="key in [cellKey(day, shift.maCa)]" :key="key">
               <p v-if="isHoliday(day)" class="mb-1 text-xs text-amber-900">Ngày nghỉ</p>
               <div v-if="drafts[key]" class="space-y-2">
@@ -76,6 +71,7 @@
               </div>
               <button v-else type="button" class="btn" :disabled="busy || !!lockedKey" @click="startCreate(day, shift)">Tạo slot</button>
             </template>
+            </div>
           </td>
         </tr>
       </tbody>
@@ -110,14 +106,25 @@ const cellDisabled = (key) => props.busy || !!props.lockedKey;
 const errorOf = (key, field) => localErrors[key]?.[field] || props.errors[key]?.[field] || "";
 const messagesOf = (key) => [...new Set([...Object.values(localErrors[key] ?? {}), ...Object.values(props.errors[key] ?? {})])];
 
-function resetDrafts() {
-  for (const key of Object.keys(drafts)) delete drafts[key];
-  for (const key of Object.keys(localErrors)) delete localErrors[key];
-  for (const slot of props.slots) {
-    drafts[cellKey(slot.ngay, slot.maCa)] = { moNhanKhach: slot.moNhanKhach, tongSlot: slot.tongSlot, tranPhut: slot.tranPhut };
+const slotToDraft = (slot) => (slot ? { moNhanKhach: slot.moNhanKhach, tongSlot: slot.tongSlot, tranPhut: slot.tranPhut } : null);
+const sameDraft = (a, b) => (!a && !b) || (!!a && !!b && a.moNhanKhach === b.moNhanKhach && a.tongSlot === b.tongSlot && a.tranPhut === b.tranPhut);
+
+// On reload, a cell takes the server value only when the server changed it (e.g. the cell
+// just saved). A cell the server left alone keeps its unsaved draft and local errors.
+function resetDrafts(next, previous = []) {
+  const byKey = (list) => new Map(list.map((slot) => [cellKey(slot.ngay, slot.maCa), slotToDraft(slot)]));
+  const before = byKey(previous), after = byKey(next);
+  for (const key of Object.keys(drafts)) {
+    const unchanged = sameDraft(before.get(key), after.get(key));
+    const dirty = !sameDraft(drafts[key], before.get(key));
+    if (!(unchanged && dirty)) {
+      delete drafts[key];
+      delete localErrors[key];
+    }
   }
+  for (const [key, draft] of after) if (!drafts[key]) drafts[key] = draft;
 }
-watch(() => props.slots, resetDrafts, { immediate: true });
+watch(() => props.slots, (next, previous) => resetDrafts(next, previous ?? []), { immediate: true });
 
 function startCreate(day, shift) {
   drafts[cellKey(day, shift.maCa)] = { moNhanKhach: !isHoliday(day), tongSlot: shift.sucChuaPet, tranPhut: shift.tranPhut };

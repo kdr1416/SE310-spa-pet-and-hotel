@@ -365,3 +365,20 @@ describe("AdminServicesView — lỗi field không hiển thị trong form", () 
     expect(wrapper.findAll('[role="alert"]').map((a) => a.text())).toContain("Không được đổi loại dịch vụ.");
   });
 });
+
+describe("AdminServicesView — toggle chưa rõ kết quả", () => {
+  it("pending row shows Thử lại and the message names it", async () => {
+    svc.patchService
+      .mockRejectedValueOnce({ errorCode: "TEMPORARY_FAILURE", message: "Hệ thống đang bận." })
+      .mockResolvedValueOnce({ success: true, data: {}, message: "ok" });
+    const wrapper = await mountView();
+    await byText(rows(wrapper)[1], "button", "Bật lại").trigger("click");
+    await flushPromises();
+    expect(byText(rows(wrapper)[1], "button", "Thử lại")).toBeDefined();
+    expect(byText(rows(wrapper)[0], "button", "Tắt").attributes("disabled")).toBeDefined();
+    expect(wrapper.get('[role="alert"]').text()).toContain("Cắt tỉa cũ");
+    await byText(rows(wrapper)[1], "button", "Thử lại").trigger("click");
+    await flushPromises();
+    expect(svc.patchService.mock.calls.map((c) => c[1].requestId)).toEqual(["id-1", "id-1"]);
+  });
+});
