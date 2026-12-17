@@ -139,8 +139,16 @@ const routes = [
         component: () => import("@/views/admin/AdminCustomerRiskView.vue"),
         meta: { capability: "CUSTOMER_RISK_MANAGE", title: "Khách cần lưu ý" },
       },
-      { path: "services", redirect: "/admin/finance" },
-      { path: "shifts-slots", redirect: "/admin/settings" },
+      {
+        path: "services",
+        component: () => import("@/views/admin/AdminServicesView.vue"),
+        meta: { capability: "SYSTEM_MANAGE", title: "Dịch vụ & combo" },
+      },
+      {
+        path: "shifts-slots",
+        component: () => import("@/views/admin/AdminShiftsSlotsView.vue"),
+        meta: { capability: "SYSTEM_MANAGE", title: "Ca & slot" },
+      },
     ],
   },
   {
