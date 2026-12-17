@@ -190,6 +190,8 @@ const menuGroups = computed(() => {
           { to: "/admin/staff", label: "Quản lý nhân viên", icon: Users },
           { to: "/admin/settings", label: "Cài đặt hệ thống", icon: Settings },
           { to: "/admin/account", label: "Tài khoản", icon: User },
+          { to: "/admin/services", label: "Dịch vụ & combo", icon: HeartHandshake },
+          { to: "/admin/shifts-slots", label: "Ca & slot", icon: CalendarDays },
         ],
       },
     ];
