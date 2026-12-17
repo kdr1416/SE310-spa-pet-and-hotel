@@ -27,6 +27,14 @@ using PetSpa.Core.Services;
 
 JwtSecurityTokenHandler.DefaultInboundClaimTypeMap.Clear();
 
+if (args is ["prepare-demo", .. var demoArgs])
+{
+    var demo = WebApplication.CreateBuilder(Array.Empty<string>());
+    Environment.ExitCode = await DemoScheduleCommand.RunAsync(demo.Configuration, demo.Environment.EnvironmentName,
+        demoArgs, DateTimeOffset.UtcNow, Console.Out);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
