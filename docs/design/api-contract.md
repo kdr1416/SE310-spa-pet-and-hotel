@@ -114,14 +114,14 @@ E03 đổi GET draft thành POST cùng /api/availability để truyền nhu cầ
 
 ### Sprint 3 — operation registry (S3-00 và bàn giao task)
 
-Các dòng planned chưa xác nhận implementation. E69 đã có code A2; trạng thái code không thay nghiệm thu/gate test. DTO planned do task sở hữu hoàn thiện theo shape đã chốt bên dưới. **Riêng E65/E66: method/path/quyền/DTO là đề xuất chưa chốt, Wave 3 (S3-O1); không dùng làm yêu cầu đã duyệt.** E67–E69 Wave 1, E70–E71 Wave 2, E72 Wave 3.
+Các dòng planned chưa xác nhận implementation. E67–E68 đã có code R1 và E69 đã có code A2; trạng thái code không thay nghiệm thu/gate test. DTO planned do task sở hữu hoàn thiện theo shape đã chốt bên dưới. **Riêng E65/E66: method/path/quyền/DTO là đề xuất chưa chốt, Wave 3 (S3-O1); không dùng làm yêu cầu đã duyệt.** E67–E69 Wave 1, E70–E71 Wave 2, E72 Wave 3.
 
 | ID | Method | Path | Permission/actor | Request | Response data | HTTP dự kiến | Trạng thái |
 |---|---|---|---|---|---|---|---|
 | E65 | GET | /api/admin/email-outbox | SYSTEM_CONFIG | EmailOutboxQuery | PageEmailOutboxItem | 200 | planned |
 | E66 | POST | /api/admin/email-outbox/{id}/retry | SYSTEM_CONFIG | EmailOutboxRetry | EmailOutboxItem | 200 | planned |
-| E67 | GET | /api/admin/customers/risk | CUSTOMER_RISK_MANAGE | CustomerRiskQuery | PageCustomerRiskItem | 200 | planned |
-| E68 | PUT | /api/admin/customers/{id}/risk-flag | CUSTOMER_RISK_MANAGE | CustomerRiskFlagUpdate | CustomerRiskItem | 200 | planned |
+| E67 | GET | /api/admin/customers/risk | CUSTOMER_RISK_MANAGE | CustomerRiskQuery | PageCustomerRiskItem | 200 | implemented (R1) |
+| E68 | PUT | /api/admin/customers/{id}/risk-flag | CUSTOMER_RISK_MANAGE | CustomerRiskFlagUpdate | CustomerRiskItem | 200 | implemented (R1) |
 | E69 | GET | /api/admin/reports/staff-kpi | REPORT_READ | ReportPeriodQuery | StaffKpiReport | 200 | implemented (A2) |
 | E70 | GET | /api/admin/reports/revenue | REPORT_READ | ReportPeriodQuery | RevenueReport | 200 | implemented (B1) |
 | E71 | GET | /api/admin/reports/operations | REPORT_READ | ReportPeriodQuery | OperationsReport | 200 | implemented (B2) |
@@ -240,7 +240,7 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | BookingOptions | ngay:date; ca:BookingShiftOption[] |
 | BookingShiftOption | maCa:id; tenCa:text; gioBatDau:time; gioKetThuc:time; maKhungGio:id hoặc null; moNhanKhach:bool |
 | PageBookingPet | items:CareTaskBookingPet[]; trang:int; kichThuocTrang:int; tongSo:int |
-| ShiftRegistration | maDangKy:id; maNhanVien:id; ngay:date; maCa:id; trangThai:PENDING/APPROVED/REJECTED; lyDoDieuChuyen:text hoặc null; soPetDuocGan:int (chỉ E27, đếm pet khác CANCELLED gán cho nhân viên trong ngày và ca của đăng ký) |
+| ShiftRegistration | maDangKy:id; maNhanVien:id; ngay:date; maCa:id; trangThai:PENDING/APPROVED/REJECTED; lyDoDieuChuyen:text hoặc null; tenNhanVien:text hoặc null (E27 điền tên nhân viên; các command khác trả null); soPetDuocGan:int (chỉ E27, đếm pet khác CANCELLED gán cho nhân viên trong ngày và ca của đăng ký) |
 | StaffKpiReport | items:StaffKpiItem[] (nhân viên đang hoạt động, theo maNhanVien tăng dần) |
 | StaffKpiItem | maNhanVien:id; tenNhanVien:text; soCaApproved:int; soPetHoanTat:int; phutDichVu:int; petTrenCa:number hoặc null (2 chữ số thập phân, null khi 0 ca); tyLeDungHan:number[0,1] hoặc null (ReadyAt ≤ MocCuoiCa trên pet có phút dịch vụ > 0, null khi mẫu số 0). Pet hoàn tất tính theo ReadyAt ngày Việt Nam và người phụ trách hiện tại. |
 | RevenueReport | tongQuan:RevenueOverview; chuoi:RevenueBucket[] |
@@ -343,7 +343,7 @@ QR chỉ invoice UNPAID hiệu lực và conPhaiTra>0; nội dung mã đơn/mã 
 
 ## 7. Cửa khóa
 
-**Theo dõi amendment Sprint 3:** E69 có implementation A2; E65/E66/E67/E68/E70/E71/E72 còn planned. S3-N2 sở hữu thay M2-14 (SMTP đồng bộ → outbox) và các dòng `emailDelivery` thành `QUEUED|SENT|FAILED` theo D21. Tổng operation do TV1 cập nhật bằng commit riêng trên nhánh tích hợp sau mỗi đợt merge theo Quy ước của Plan: 71 → 74 trong Wave 1, +2 khi có E70/E71, +1 khi có E72, +2 khi có E65/E66. S3-00 không cộng route planned vào số operation đã bàn giao.
+**Theo dõi amendment Sprint 3:** E67–E68 có implementation R1 và E69 có implementation A2 (đã triển khai đủ 3 operation Wave 1); E65/E66/E70/E71/E72 còn planned. S3-N2 đã thay M2-14 (SMTP đồng bộ → outbox) và các dòng `emailDelivery` thành `QUEUED|SENT|FAILED` theo D21. Tổng operation do TV1 cập nhật bằng commit riêng trên nhánh tích hợp sau mỗi đợt merge theo Quy ước của Plan: 71 → 74 trong Wave 1, +2 khi có E70/E71, +1 khi có E72, +2 khi có E65/E66. S3-00 không cộng route planned vào số operation đã bàn giao.
 
 **Amendment được người dùng duyệt 2026-11-23 — Phase 2 Spa UI:** E64 Public đọc ca/slot, không ghi DB; active ca left join slot đúng ngày, nghỉ/đóng/missing slot không nhận khách. Không trả counters/employee/private data; E03/E04 vẫn quyết định sức chứa. Ngày ngoài khoảng hoặc sai format: 400 VALIDATION_FAILED; hạ tầng: 503 TEMPORARY_FAILURE. Sort gioBatDau rồi maCa.
 
@@ -351,7 +351,7 @@ QR chỉ invoice UNPAID hiệu lực và conPhaiTra>0; nội dung mã đơn/mã 
 
 E62 đưa lên Sprint 2, chỉ trả FUR_CONDITIONS active theo schema FurConditionItem; không seed khi GET; thiếu/hỏng config: 503 TEMPORARY_FAILURE. E38 đưa lên Sprint 2, CARE_UPDATE; STAFF chỉ current assignment, ADMIN theo scope. Chỉ booking IN_PROGRESS và pet WAITING/IN_PROGRESS/PAUSED/READY. E38 dùng BookingQuery nhưng trangThai là PetState trong bốn mã này; date filters là ngày nhận booking, absent không lọc ngày; from<=to và khoảng tối đa 90 ngày. Count sau authorization, page default 20/max100; sort batDauDuKien rồi maChiTietDon. Media private ký sau filter/page. Không nhận maNhanVien để STAFF tự mở scope; permission/state errors theo mục1.
 
-Ledger bàn giao amendment tại 79f7b67: 71 baseline + E69 = **72**; chỉ thành 74 sau bàn giao E67/E68 thật. 79 hàng gồm8 placeholder không phải79 operation runtime. E30a/b, E31a/b, E32 nằm trong baseline, không cộng lại 5. Runtime cần đối chiếu source/evidence, không suy từ ledger.
+Ledger bàn giao amendment tại S3-W1 (từ 9f98304): 71 baseline + E67 + E68 + E69 = **74** (đạt mốc Wave 1; 79 hàng gồm 5 placeholder Wave 2/3 E65, E66, E70, E71, E72 không phải 79 operation runtime). E30a/b, E31a/b, E32 nằm trong baseline, không cộng lại 5. Runtime cần đối chiếu source/evidence, không suy từ ledger.
 
 Registry baseline có **71 operation riêng biệt** sau E64: Sprint1=15, Sprint2=32, Sprint3=24. Con số68 bên dưới là baseline lịch sử M2-15; E62/E63 đã có trong registry nhưng bị bỏ sót ở tổng cũ (registry trước E64 có70). Amendment này chuẩn hóa số đếm và không đổi schema33bảng. Spec: `docs/superpowers/specs/2026-11-23-issue-26-phase2-spa-ui-design.md` đã duyệt.
 

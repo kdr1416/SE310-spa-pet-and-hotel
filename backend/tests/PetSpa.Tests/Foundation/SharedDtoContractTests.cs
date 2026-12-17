@@ -106,7 +106,7 @@ public sealed class SharedDtoContractTests
     [InlineData("Booking.CustomerDto", "maKhachHang,hoTen,soDienThoai,email,thuCung,canhBao")]
     [InlineData("Booking.PetDto", "maThuCung,tenThuCung,loaiPet,giong,canNang,ngaySinh,loaiLong,ghiChuDiUng")]
     [InlineData("Booking.AcknowledgedResponse", "daTiepNhan,thongBao")]
-    [InlineData("Scheduling.ShiftRegistrationDto", "maDangKy,maNhanVien,ngay,maCa,trangThai,lyDoDieuChuyen")]
+    [InlineData("Scheduling.ShiftRegistrationDto", "maDangKy,maNhanVien,ngay,maCa,trangThai,lyDoDieuChuyen,tenNhanVien,soPetDuocGan")]
     [InlineData("Scheduling.ShiftWindowDto", "maDot,tuNgay,denNgay,moAt,dongAt")]
     public void Response_OnlyExposesContractProperties(string name, string expected)
     {
