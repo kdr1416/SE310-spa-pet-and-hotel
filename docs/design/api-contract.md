@@ -126,6 +126,8 @@ Các dòng planned chưa xác nhận implementation. E69 đã có code A2; trạ
 | E70 | GET | /api/admin/reports/revenue | REPORT_READ | ReportPeriodQuery | RevenueReport | 200 | implemented (B1) |
 | E71 | GET | /api/admin/reports/operations | REPORT_READ | ReportPeriodQuery | OperationsReport | 200 | implemented (B2) |
 | E72 | GET | /api/admin/reports/customers | REPORT_READ | CustomerReportQuery | CustomersReport | 200 | planned |
+| E30r | GET | /api/admin/catalog | SYSTEM_CONFIG | None | Catalog (gồm cả mục dangHoatDong=false) | 200 | implemented (C4a) |
+| E34d | GET | /api/admin/slots | SYSTEM_CONFIG | AdminSlotQuery | Slot[] | 200 | implemented (C4a) |
 
 ## 3. Dictionary DTO
 
@@ -140,6 +142,7 @@ Các dòng planned chưa xác nhận implementation. E69 đã có code A2; trạ
 | PageQuery | trang?:int>=1=1; kichThuocTrang?:int[1,100]=20 |
 | DateQuery | tuNgay:date; denNgay:date |
 | OverviewQuery (E37) | tuNgay?:date; denNgay?:date. Vắng cả hai key = hôm nay Asia/Ho_Chi_Minh; có một key thì phải đủ hai giá trị hợp lệ (thiếu, rỗng, sai yyyy-MM-dd → VALIDATION_FAILED). 1–90 ngày bao gồm hai đầu; đảo ngày, vượt 90 ngày hoặc ngoài phạm vi biểu diễn → INVALID_DATE_RANGE. Kiểm tra quyền trước validation. Khoảng ngày chỉ lọc doanhThu. |
+| AdminSlotQuery (E34d) | tuNgay:date; denNgay:date, cả hai bắt buộc, `yyyy-MM-dd`, 1–31 ngày bao gồm hai đầu. Kiểm tra quyền trước validation. Thiếu, rỗng, sai format ⇒ VALIDATION_FAILED; `denNgay < tuNgay` hoặc vượt 31 ngày ⇒ INVALID_DATE_RANGE (field `denNgay`). Chỉ trả slot đã tồn tại, sắp `ngay`, `gioBatDau` của ca, `maCa`. |
 | ReportPeriodQuery | tuNgay:date; denNgay:date; nhom?:ngay/tuan/thang=ngay (bao gồm hai đầu; tối đa 92 ngày cho ngay, 366 ngày cho tuan/thang). E69 Wave 1 chưa dùng nhom (bổ sung Wave 3). |
 | BookingQuery | trang?:int>=1=1; kichThuocTrang?:int[1,100]=20; tuNgay?:date; denNgay?:date; trangThai?:code |
 | CustomerQuery | soDienThoai:text(10 chữ số) |
@@ -355,3 +358,5 @@ Registry baseline có **71 operation riêng biệt** sau E64: Sprint1=15, Sprint
 68 operations thuộc baseline được nhóm trưởng duyệt, không chứng minh endpoints đã tồn tại. Route bổ sung E39–61, E03 POST và ngữ nghĩa E32 đã được chấp nhận trong M2-15. Các tên DTO mới là quyết định thiết kế đã duyệt, không phải tên được suy diễn là có sẵn trong SRS.
 
 Tracking khóa từ lần sai thứ 5 theo checklist mới nhất. NFR <500ms đo xử lý API/DB sau khi nhận đủ request; truyền file đo riêng và gửi email qua outbox theo D21 (thay thế M2-14), `emailDelivery` bắt đầu ở `QUEUED` và được worker cập nhật sang `SENT`/`FAILED`. Gói đã được duyệt và khóa theo M2-15; kiểm chứng OpenAPI/contract tests khi triển khai, không tự thay đổi route/DTO/status. Không chạy xUnit/Vitest cho bản tài liệu, không tuyên bố concurrency/latency đã kiểm chứng.
+
+**Amendment S3-C4a — E30r/E34d (chờ Tech Lead duyệt):** hai endpoint chỉ đọc cho màn Admin C4, không đổi schema. E30r cùng shape Catalog của E02 nhưng trả cả dịch vụ/combo/loại phòng `dangHoatDong=false`; `combo[].thanhPhan` giữ cả thành phần đã tắt; sắp theo id; E02 giữ nguyên chỉ trả mục đang hoạt động. E34d trả Slot[] theo AdminSlotQuery. Lỗi hạ tầng: 503 TEMPORARY_FAILURE. Spec: `docs/superpowers/specs/2026-12-17-sprint3-c4-admin-ui-design.md`.
