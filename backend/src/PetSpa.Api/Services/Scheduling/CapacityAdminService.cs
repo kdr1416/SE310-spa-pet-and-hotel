@@ -72,6 +72,45 @@ public sealed class CapacityAdminService(PetSpaDbContext db, TimeProvider clock)
         }
     }
 
+    // E34d (S3-C4a): existing slots in [tuNgay, denNgay] (1..31 days). null = key missing, "" = key empty.
+    public async Task<CapacityMutationResult<IReadOnlyList<SlotDto>>> GetSlotsAsync(
+        int actorId, string? tuNgay, string? denNgay, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await FindActorAsync(actorId, cancellationToken) is null)
+                return Forbidden<IReadOnlyList<SlotDto>>();
+
+            if (!TryParseDay(tuNgay, out var from))
+                return QueryError<IReadOnlyList<SlotDto>>("VALIDATION_FAILED", "tuNgay", "tuNgay phải có định dạng yyyy-MM-dd.");
+            if (!TryParseDay(denNgay, out var to))
+                return QueryError<IReadOnlyList<SlotDto>>("VALIDATION_FAILED", "denNgay", "denNgay phải có định dạng yyyy-MM-dd.");
+
+            var days = to.DayNumber - from.DayNumber + 1;
+            if (days < 1 || days > 31)
+                return QueryError<IReadOnlyList<SlotDto>>("INVALID_DATE_RANGE", "denNgay",
+                    "Khoảng ngày phải từ 1 đến 31 ngày và denNgay không được trước tuNgay.");
+
+            var slots = await db.KhungGioDatLichSet.AsNoTracking()
+                .Where(s => s.Ngay >= from && s.Ngay <= to)
+                .OrderBy(s => s.Ngay).ThenBy(s => s.CaLamViec.GioBatDau).ThenBy(s => s.CaLamViecId)
+                .Select(s => new SlotDto(s.Id, s.Ngay, s.CaLamViecId, s.MoNhanKhach, s.TongSlot, s.SlotDaDat, s.PhutDaGiu, s.TranPhut))
+                .ToListAsync(cancellationToken);
+
+            return new(200, slots, "Lấy danh sách khung giờ thành công.");
+        }
+        catch (Exception error) when (IsTransient(error))
+        {
+            return TemporaryFailure<IReadOnlyList<SlotDto>>();
+        }
+    }
+
+    private static bool TryParseDay(string? value, out DateOnly day) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
+
+    private static CapacityMutationResult<T> QueryError<T>(string errorCode, string field, string message) =>
+        new(400, Message: message, ErrorCode: errorCode, Errors: [new ApiErrorItem { Field = field, Message = message }]);
+
     public Task<CapacityMutationResult<CatalogRoomTypeDto>> PatchRoomTypeAsync(
         int actorId, int id, RoomPatchRequest request, string traceId, CancellationToken cancellationToken)
     {
