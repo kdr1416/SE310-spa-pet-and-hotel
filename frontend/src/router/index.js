@@ -130,12 +130,25 @@ const routes = [
         meta: { capability: "REPORT_VIEW", title: "KPI nhân viên" },
       },
       {
+        path: "reports",
+        component: () => import("@/views/admin/AdminReportsView.vue"),
+        meta: { capability: "REPORT_VIEW", title: "Báo cáo" },
+      },
+      {
         path: "customer-risk",
         component: () => import("@/views/admin/AdminCustomerRiskView.vue"),
         meta: { capability: "CUSTOMER_RISK_MANAGE", title: "Khách cần lưu ý" },
       },
-      { path: "services", redirect: "/admin/finance" },
-      { path: "shifts-slots", redirect: "/admin/settings" },
+      {
+        path: "services",
+        component: () => import("@/views/admin/AdminServicesView.vue"),
+        meta: { capability: "SYSTEM_MANAGE", title: "Dịch vụ & combo" },
+      },
+      {
+        path: "shifts-slots",
+        component: () => import("@/views/admin/AdminShiftsSlotsView.vue"),
+        meta: { capability: "SYSTEM_MANAGE", title: "Ca & slot" },
+      },
     ],
   },
   {

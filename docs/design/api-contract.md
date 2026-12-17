@@ -83,7 +83,7 @@ E03 đổi GET draft thành POST cùng /api/availability để truyền nhu cầ
 | E34c | PUT | /api/admin/slots/{date}/{shiftId} | SYSTEM_CONFIG | UC64.2 | SlotWrite | Slot | 200 |
 | E35 | POST | /api/tracking/reviews | Public pair | UC56 | ReviewCreate | Review | 201 |
 | E36 | GET | /api/admin/reviews | REVIEW_READ | UC56 | PageQuery | PageReview | 200 |
-| E37 | GET | /api/internal/overview | BOOKING_APPROVE | UC16/35 | DateQuery | Overview | 200 |
+| E37 | GET | /api/internal/overview | BOOKING_APPROVE | UC16/35 | OverviewQuery | Overview | 200 |
 | E38 | GET | /api/internal/care-tasks | CARE_UPDATE | UC53 | BookingQuery | PageBookingPet | 200 |
 | E39 | POST | /api/otp/challenges | Public | UC14/OTP | OtpSend | OtpChallenge | 202 |
 | E40 | POST | /api/otp/verify | Public | UC14/OTP | OtpVerify | OtpProof | 200 |
@@ -123,9 +123,11 @@ Các dòng planned chưa xác nhận implementation. E67–E68 đã có code R1 
 | E67 | GET | /api/admin/customers/risk | CUSTOMER_RISK_MANAGE | CustomerRiskQuery | PageCustomerRiskItem | 200 | implemented (R1) |
 | E68 | PUT | /api/admin/customers/{id}/risk-flag | CUSTOMER_RISK_MANAGE | CustomerRiskFlagUpdate | CustomerRiskItem | 200 | implemented (R1) |
 | E69 | GET | /api/admin/reports/staff-kpi | REPORT_READ | ReportPeriodQuery | StaffKpiReport | 200 | implemented (A2) |
-| E70 | GET | /api/admin/reports/revenue | REPORT_READ | ReportPeriodQuery | RevenueReport | 200 | planned |
-| E71 | GET | /api/admin/reports/operations | REPORT_READ | ReportPeriodQuery | OperationsReport | 200 | planned |
+| E70 | GET | /api/admin/reports/revenue | REPORT_READ | ReportPeriodQuery | RevenueReport | 200 | implemented (B1) |
+| E71 | GET | /api/admin/reports/operations | REPORT_READ | ReportPeriodQuery | OperationsReport | 200 | implemented (B2) |
 | E72 | GET | /api/admin/reports/customers | REPORT_READ | CustomerReportQuery | CustomersReport | 200 | planned |
+| E30r | GET | /api/admin/catalog | SYSTEM_CONFIG | None | Catalog (gồm cả mục dangHoatDong=false) | 200 | implemented (C4a) |
+| E34d | GET | /api/admin/slots | SYSTEM_CONFIG | AdminSlotQuery | Slot[] | 200 | implemented (C4a) |
 
 ## 3. Dictionary DTO
 
@@ -139,7 +141,9 @@ Các dòng planned chưa xác nhận implementation. E67–E68 đã có code R1 
 | Login | tenDangNhap:text(1..50); matKhau:text(1..128) |
 | PageQuery | trang?:int>=1=1; kichThuocTrang?:int[1,100]=20 |
 | DateQuery | tuNgay:date; denNgay:date |
-| ReportPeriodQuery (E69 Wave 1) | tuNgay:date; denNgay:date (bao gồm hai đầu; tối đa 92 ngày). E69 bổ sung nhom ở Wave 3. |
+| OverviewQuery (E37) | tuNgay?:date; denNgay?:date. Vắng cả hai key = hôm nay Asia/Ho_Chi_Minh; có một key thì phải đủ hai giá trị hợp lệ (thiếu, rỗng, sai yyyy-MM-dd → VALIDATION_FAILED). 1–90 ngày bao gồm hai đầu; đảo ngày, vượt 90 ngày hoặc ngoài phạm vi biểu diễn → INVALID_DATE_RANGE. Kiểm tra quyền trước validation. Khoảng ngày chỉ lọc doanhThu. |
+| AdminSlotQuery (E34d) | tuNgay:date; denNgay:date, cả hai bắt buộc, `yyyy-MM-dd`, 1–31 ngày bao gồm hai đầu. Kiểm tra quyền trước validation. Thiếu, rỗng, sai format ⇒ VALIDATION_FAILED; `denNgay < tuNgay` hoặc vượt 31 ngày ⇒ INVALID_DATE_RANGE (field `denNgay`). Chỉ trả slot đã tồn tại, sắp `ngay`, `gioBatDau` của ca, `maCa`. |
+| ReportPeriodQuery | tuNgay:date; denNgay:date; nhom?:ngay/tuan/thang=ngay (bao gồm hai đầu; tối đa 92 ngày cho ngay, 366 ngày cho tuan/thang). E69 Wave 1 chưa dùng nhom (bổ sung Wave 3). |
 | BookingQuery | trang?:int>=1=1; kichThuocTrang?:int[1,100]=20; tuNgay?:date; denNgay?:date; trangThai?:code |
 | CustomerQuery | soDienThoai:text(10 chữ số) |
 | ShiftQuery | ngay:date; maCa:id; maChiTietDon?:id (loại dòng pet này khỏi soPetTrongCa) |
@@ -239,6 +243,24 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | ShiftRegistration | maDangKy:id; maNhanVien:id; ngay:date; maCa:id; trangThai:PENDING/APPROVED/REJECTED; lyDoDieuChuyen:text hoặc null; tenNhanVien:text hoặc null (E27 điền tên nhân viên; các command khác trả null); soPetDuocGan:int (chỉ E27, đếm pet khác CANCELLED gán cho nhân viên trong ngày và ca của đăng ký) |
 | StaffKpiReport | items:StaffKpiItem[] (nhân viên đang hoạt động, theo maNhanVien tăng dần) |
 | StaffKpiItem | maNhanVien:id; tenNhanVien:text; soCaApproved:int; soPetHoanTat:int; phutDichVu:int; petTrenCa:number hoặc null (2 chữ số thập phân, null khi 0 ca); tyLeDungHan:number[0,1] hoặc null (ReadyAt ≤ MocCuoiCa trên pet có phút dịch vụ > 0, null khi mẫu số 0). Pet hoàn tất tính theo ReadyAt ngày Việt Nam và người phụ trách hiện tại. |
+| RevenueReport | tongQuan:RevenueOverview; chuoi:RevenueBucket[] |
+| RevenueOverview | doanhThu:money; doanhThuTheoLoai:RevenueByType; thucThu:money; thuCoc:money; thuHoaDon:money; hoanCoc:money; congNo:RevenueDebtSnapshot; soHoaDon:int; giaTriTrungBinh:money hoặc null; soSanhKyTruoc:RevenueComparisonSet |
+| RevenueByType | spa:money; hotel:money; phuPhi:money |
+| RevenueDebtSnapshot | tong:money; soHoaDon:int (ảnh chụp hóa đơn UNPAID lúc gọi) |
+| RevenueComparisonSet | doanhThu:PeriodComparison; thucThu:PeriodComparison; thuCoc:PeriodComparison; thuHoaDon:PeriodComparison; hoanCoc:PeriodComparison; soHoaDon:PeriodComparison; giaTriTrungBinh:PeriodComparison |
+| PeriodComparison | giaTriKyTruoc:number hoặc null; phanTramThayDoi:number hoặc null (4 chữ số thập phân); kyTruocTuNgay:date; kyTruocDenNgay:date; kyChuaKetThuc:bool |
+| RevenueBucket | kyTuNgay:date; kyDenNgay:date; doanhThu:money; doanhThuTheoLoai:RevenueByType; thucThu:money; thuCoc:money; thuHoaDon:money; hoanCoc:money; soHoaDon:int; giaTriTrungBinh:money hoặc null |
+| OperationsReport | tongQuan:OperationsOverview; chuoi:OperationsBucket[]; heatmap:OperationsHeatmapCell[] |
+| OperationsOverview | bookingMoi:OperationsNewBookings; soBooking:int; theoTrangThai:OperationsStatusBreakdown; huyTheoLoai:OperationsCancellationBreakdown; tyLeNoShow:number hoặc null; tyLeHuy:number hoặc null; lapDaySlot:OperationsSlotFill; soPet:OperationsPetBreakdown; soSanhKyTruoc:OperationsComparisonSet |
+| OperationsNewBookings | public:int; quay:int; tong:int (gom theo ngày Việt Nam của CreatedAt) |
+| OperationsStatusBreakdown | pending:int; confirmed:int; inProgress:int; completed:int; cancelled:int |
+| OperationsCancellationBreakdown | customerCancelled:int; staffRejected:int; noShow:int; staffCancelled:int; khac:int (loai_huy null) |
+| OperationsSlotFill | theoSlot:number hoặc null; theoPhut:number hoặc null |
+| OperationsPetBreakdown | spa:int; hotel:int; combo:int; khac:int (đếm chi_tiet_don khác CANCELLED, dịch vụ khác HUY) |
+| OperationsComparisonSet | bookingMoi:OperationsPeriodComparison; soBooking:OperationsPeriodComparison; tyLeNoShow:OperationsPeriodComparison; tyLeHuy:OperationsPeriodComparison |
+| OperationsPeriodComparison | giaTriKyTruoc:number hoặc null; phanTramThayDoi:number hoặc null (4 chữ số thập phân); kyTruocTuNgay:date; kyTruocDenNgay:date; kyChuaKetThuc:bool |
+| OperationsBucket | kyTuNgay:date; kyDenNgay:date; bookingMoi:OperationsNewBookings; soBooking:int; soNoShow:int; soHuy:int; soPet:OperationsPetBreakdown; tyLeNoShow:number hoặc null; lapDaySlot:OperationsSlotFill |
+| OperationsHeatmapCell | thu:int(1..7); maCa:id; tenCa:text; soPet:int |
 | ShiftWindow | maDot:id; tuNgay:date; denNgay:date; moAt:instant; dongAt:instant |
 | Holiday | ngay:date; nghiNhanKhach:bool; lyDo:text |
 | ExtensionSettings | otpEmail:bool; cocHotel:bool; giuCho:bool; phienBan:int |
@@ -247,7 +269,7 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | OtpChallenge | challengeId:uuid; hetHanAt:instant; guiLaiSau:int |
 | OtpProof | proof:secret; mucDich:BOOKING/EXISTING_PETS; hetHanAt:instant |
 | Review | maDanhGia:id; maDon:id; soSao:int; binhLuan:text hoặc null; anhUrl:url[]; maChiTietDon:id hoặc null; maDichVuTrongDon:id hoặc null; taoAt:instant |
-| Overview | ngay:date; soDonCho:int; soPetTrongTiem:int; soPetSanSang:int; doanhThu:money hoặc null |
+| Overview | ngay:date (hôm nay tại tiệm, không theo kỳ); soDonCho:int; soPetTrongTiem:int; soPetSanSang:int (ba số đếm là trạng thái hiện tại); doanhThu:money hoặc null (Admin: tổng TongTien hóa đơn PAID có paidAt trong kỳ; người khác luôn null) |
 ### 3.3 Risk contract đã chốt — R1 còn planned
 
 | DTO | Trường và kiểu |
@@ -325,6 +347,8 @@ QR chỉ invoice UNPAID hiệu lực và conPhaiTra>0; nội dung mã đơn/mã 
 
 **Amendment được người dùng duyệt 2026-11-23 — Phase 2 Spa UI:** E64 Public đọc ca/slot, không ghi DB; active ca left join slot đúng ngày, nghỉ/đóng/missing slot không nhận khách. Không trả counters/employee/private data; E03/E04 vẫn quyết định sức chứa. Ngày ngoài khoảng hoặc sai format: 400 VALIDATION_FAILED; hạ tầng: 503 TEMPORARY_FAILURE. Sort gioBatDau rồi maCa.
 
+**Amendment được nhóm duyệt 2026-12-16 — S3-C3 E37:** E37 dùng OverviewQuery thay DateQuery, cho phép vắng đồng thời hai key để mặc định hôm nay; route, quyền BOOKING_APPROVE và field Overview giữ nguyên. Không gọi KPI, không cần REPORT_READ, không áp quy tắc 92 ngày của ReportPeriodQuery. Admin thiếu grant vẫn 403; role và grant đọc lại từ DB mỗi request. Lỗi hạ tầng: 503 TEMPORARY_FAILURE. Spec: `docs/superpowers/specs/2026-12-16-sprint3-c3-overview-design.md`.
+
 E62 đưa lên Sprint 2, chỉ trả FUR_CONDITIONS active theo schema FurConditionItem; không seed khi GET; thiếu/hỏng config: 503 TEMPORARY_FAILURE. E38 đưa lên Sprint 2, CARE_UPDATE; STAFF chỉ current assignment, ADMIN theo scope. Chỉ booking IN_PROGRESS và pet WAITING/IN_PROGRESS/PAUSED/READY. E38 dùng BookingQuery nhưng trangThai là PetState trong bốn mã này; date filters là ngày nhận booking, absent không lọc ngày; from<=to và khoảng tối đa 90 ngày. Count sau authorization, page default 20/max100; sort batDauDuKien rồi maChiTietDon. Media private ký sau filter/page. Không nhận maNhanVien để STAFF tự mở scope; permission/state errors theo mục1.
 
 Ledger bàn giao amendment tại S3-W1 (từ 9f98304): 71 baseline + E67 + E68 + E69 = **74** (đạt mốc Wave 1; 79 hàng gồm 5 placeholder Wave 2/3 E65, E66, E70, E71, E72 không phải 79 operation runtime). E30a/b, E31a/b, E32 nằm trong baseline, không cộng lại 5. Runtime cần đối chiếu source/evidence, không suy từ ledger.
@@ -334,3 +358,5 @@ Registry baseline có **71 operation riêng biệt** sau E64: Sprint1=15, Sprint
 68 operations thuộc baseline được nhóm trưởng duyệt, không chứng minh endpoints đã tồn tại. Route bổ sung E39–61, E03 POST và ngữ nghĩa E32 đã được chấp nhận trong M2-15. Các tên DTO mới là quyết định thiết kế đã duyệt, không phải tên được suy diễn là có sẵn trong SRS.
 
 Tracking khóa từ lần sai thứ 5 theo checklist mới nhất. NFR <500ms đo xử lý API/DB sau khi nhận đủ request; truyền file đo riêng và gửi email qua outbox theo D21 (thay thế M2-14), `emailDelivery` bắt đầu ở `QUEUED` và được worker cập nhật sang `SENT`/`FAILED`. Gói đã được duyệt và khóa theo M2-15; kiểm chứng OpenAPI/contract tests khi triển khai, không tự thay đổi route/DTO/status. Không chạy xUnit/Vitest cho bản tài liệu, không tuyên bố concurrency/latency đã kiểm chứng.
+
+**Amendment S3-C4a — E30r/E34d (chờ Tech Lead duyệt):** hai endpoint chỉ đọc cho màn Admin C4, không đổi schema. E30r cùng shape Catalog của E02 nhưng trả cả dịch vụ/combo/loại phòng `dangHoatDong=false`; `combo[].thanhPhan` giữ cả thành phần đã tắt; sắp theo id; E02 giữ nguyên chỉ trả mục đang hoạt động. E34d trả Slot[] theo AdminSlotQuery. Lỗi hạ tầng: 503 TEMPORARY_FAILURE. Spec: `docs/superpowers/specs/2026-12-17-sprint3-c4-admin-ui-design.md`.

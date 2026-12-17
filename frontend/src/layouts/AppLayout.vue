@@ -170,6 +170,9 @@ const menuGroups = computed(() => {
         items: [
           { to: "/admin/overview", label: "Tổng quan", icon: LayoutDashboard },
           { to: "/admin/dashboard", label: "Thống kê", icon: BarChart3 },
+          ...(auth.can("REPORT_VIEW")
+            ? [{ to: "/admin/reports", label: "Báo cáo", icon: BarChart3 }]
+            : []),
           { to: "/admin/bookings", label: "Lịch booking", icon: CalendarDays },
           { to: "/admin/staff-schedule", label: "Lịch nhân viên", icon: CalendarDays },
           ...(auth.can("REPORT_VIEW")
@@ -187,6 +190,8 @@ const menuGroups = computed(() => {
           { to: "/admin/staff", label: "Quản lý nhân viên", icon: Users },
           { to: "/admin/settings", label: "Cài đặt hệ thống", icon: Settings },
           { to: "/admin/account", label: "Tài khoản", icon: User },
+          { to: "/admin/services", label: "Dịch vụ & combo", icon: HeartHandshake },
+          { to: "/admin/shifts-slots", label: "Ca & slot", icon: CalendarDays },
         ],
       },
     ];

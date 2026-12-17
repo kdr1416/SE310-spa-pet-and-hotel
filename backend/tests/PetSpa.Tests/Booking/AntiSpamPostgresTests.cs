@@ -583,6 +583,13 @@ public sealed class AntiSpamPostgresTests
         const string blockedPhone = "0905557777";
         var scenario = await PrepareScenarioAsync(fixture, blockedPhone, CustomerRiskLevel.BLOCKED);
 
+        // Keep all 11 successful bookings within the seeded staff member's 240-minute shift.
+        await using (var db = fixture.Database.CreateContext())
+        {
+            await db.DichVuSet.Where(service => service.Id == scenario.ServiceId)
+                .ExecuteUpdateAsync(update => update.SetProperty(service => service.ThoiLuongPhut, 15));
+        }
+
         // 1. RateLimiting:Enabled = false + Login:PermitLimit = 2 -> login still rate-limited, E04/E50 bypass, R1 BLOCKED still 403
         await using (var disabledHost = BuildHost(fixture, configOverrides: new Dictionary<string, string?>
         {

@@ -24,6 +24,8 @@ public interface ICatalogService
 {
     Task<CatalogDto> GetActiveCatalogAsync(CancellationToken cancellationToken = default);
 
+    Task<CatalogMutationResult<CatalogDto>> GetAdminCatalogAsync(int actorId, CancellationToken cancellationToken = default);
+
     Task<CatalogMutationResult<CatalogServiceItemDto>> CreateServiceAsync(
         int actorId, ServiceWriteRequest request, string traceId, CancellationToken cancellationToken = default);
 
@@ -45,7 +47,27 @@ public sealed class CatalogService(PetSpaDbContext context, TimeProvider? clock 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
-    public async Task<CatalogDto> GetActiveCatalogAsync(CancellationToken cancellationToken = default)
+    public Task<CatalogDto> GetActiveCatalogAsync(CancellationToken cancellationToken = default) =>
+        LoadCatalogAsync(includeInactive: false, cancellationToken);
+
+    // E30r (S3-C4a): admin view includes inactive services/combos/rooms; legacy combos keep inactive components.
+    public async Task<CatalogMutationResult<CatalogDto>> GetAdminCatalogAsync(int actorId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            if (await FindActorAsync(actorId, cancellationToken) is null)
+                return Forbidden<CatalogDto>();
+
+            var catalog = await LoadCatalogAsync(includeInactive: true, cancellationToken);
+            return new CatalogMutationResult<CatalogDto>(200, catalog, "Lấy catalog quản trị thành công.");
+        }
+        catch (Exception error) when (IsTransient(error))
+        {
+            return TemporaryFailure<CatalogDto>();
+        }
+    }
+
+    private async Task<CatalogDto> LoadCatalogAsync(bool includeInactive, CancellationToken cancellationToken)
     {
         var sizes = await context.HeSoCanNangSet.AsNoTracking().OrderBy(size => size.CanNangTu)
             .Select(size => new CatalogSizeBandDto
@@ -53,17 +75,17 @@ public sealed class CatalogService(PetSpaDbContext context, TimeProvider? clock 
                 MaSize = size.MaSize.ToString(), TuKg = size.CanNangTu, DenKg = size.CanNangDen
             }).ToListAsync(cancellationToken);
 
-        var services = await context.DichVuSet.AsNoTracking().Where(service => service.IsActive).OrderBy(service => service.Id)
+        var services = await context.DichVuSet.AsNoTracking().Where(service => includeInactive || service.IsActive).OrderBy(service => service.Id)
             .Include(service => service.BangGiaSizeDichVuItems).ThenInclude(price => price.KhoangSize)
             .ToListAsync(cancellationToken);
 
-        var combos = await context.ComboSet.AsNoTracking().Where(combo => combo.IsActive).OrderBy(combo => combo.Id)
+        var combos = await context.ComboSet.AsNoTracking().Where(combo => includeInactive || combo.IsActive).OrderBy(combo => combo.Id)
             .Include(combo => combo.BangGiaSizeComboItems).ThenInclude(price => price.KhoangSize)
             .Include(combo => combo.ChiTietComboComboItems).ThenInclude(item => item.DichVu)
                 .ThenInclude(service => service.BangGiaSizeDichVuItems).ThenInclude(price => price.KhoangSize)
             .AsSplitQuery().ToListAsync(cancellationToken);
 
-        var rooms = await context.LoaiPhongSet.AsNoTracking().Where(room => room.IsActive).OrderBy(room => room.Id)
+        var rooms = await context.LoaiPhongSet.AsNoTracking().Where(room => includeInactive || room.IsActive).OrderBy(room => room.Id)
             .Select(room => new CatalogRoomTypeDto
             {
                 MaLoaiPhong = room.Id, TenPhong = room.TenPhong, GiaMoiDem = room.GiaMoiDem,
