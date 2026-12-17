@@ -29,7 +29,9 @@
     <p v-if="err('bangGia')" class="error text-sm">{{ err("bangGia") }}</p>
     <div class="space-y-1">
       <label :for="ids.moTa" class="label">Mô tả</label>
-      <textarea :id="ids.moTa" v-model="form.moTa" class="field w-full" rows="2" :disabled="locked" />
+      <textarea :id="ids.moTa" v-model="form.moTa" class="field w-full" rows="2" maxlength="2000" :disabled="locked"
+        :aria-invalid="err('moTa') ? 'true' : undefined" :aria-describedby="err('moTa') ? `${ids.moTa}-err` : undefined" />
+      <p v-if="err('moTa')" :id="`${ids.moTa}-err`" class="error text-sm">{{ err("moTa") }}</p>
     </div>
     <p v-if="notice" role="status" class="muted text-sm">{{ notice }}</p>
     <div class="flex justify-end gap-2">

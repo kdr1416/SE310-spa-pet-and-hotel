@@ -307,3 +307,61 @@ describe("AdminServicesView — lỗi trạng thái", () => {
     expect(wrapper.get('[role="alert"]').text()).toBe("Dịch vụ đang thuộc combo đang bán.");
   });
 });
+
+describe("AdminServicesView — tách command theo tab", () => {
+  it("uncertain service save does not lock or hijack the weight-bands form", async () => {
+    svc.patchService.mockRejectedValueOnce({ errorCode: "TEMPORARY_FAILURE", message: "Hệ thống đang bận, vui lòng thử lại." });
+    svc.putWeightBands.mockResolvedValue({ success: true, data: [], message: "ok" });
+    const wrapper = await mountView();
+    await byText(rows(wrapper)[0], "button", "Sửa").trigger("click");
+    await field(wrapper, "Tên dịch vụ").setValue("Mới");
+    await wrapper.get('form[aria-label="Form dịch vụ"]').trigger("submit");
+    await flushPromises();
+
+    await openTab(wrapper, "Khoảng cân nặng");
+    const bands = wrapper.get('form[aria-label="Form khoảng cân nặng"]');
+    expect(byText(bands, "button", "Thử lại")).toBeUndefined();
+    expect(field(wrapper, "Từ kg size M").attributes("disabled")).toBeUndefined();
+    await bands.trigger("submit");
+    await flushPromises();
+    expect(svc.putWeightBands).toHaveBeenCalledTimes(1);
+    expect(svc.patchService).toHaveBeenCalledTimes(1);
+
+    await openTab(wrapper, "Dịch vụ");
+    expect(wrapper.find('form[aria-label="Form dịch vụ"]').exists()).toBe(true);
+    expect(byText(wrapper, "button", "Thử lại")).toBeDefined();
+  });
+});
+
+describe("AdminServicesView — lỗi field không hiển thị trong form", () => {
+  it("moTa textarea is capped at 2000 characters", async () => {
+    const wrapper = await mountView();
+    await byText(wrapper, "button", "+ Thêm dịch vụ").trigger("click");
+    expect(field(wrapper, "Mô tả").attributes("maxlength")).toBe("2000");
+    await openTab(wrapper, "Combo");
+    await byText(wrapper, "button", "+ Thêm combo").trigger("click");
+    expect(field(wrapper, "Mô tả").attributes("maxlength")).toBe("2000");
+  });
+
+  it("server error on moTa is shown next to the field", async () => {
+    svc.patchService.mockRejectedValueOnce({ errorCode: "VALIDATION_FAILED", message: "Dữ liệu không hợp lệ.", errors: [{ field: "moTa", message: "Mô tả tối đa 2000 ký tự." }] });
+    const wrapper = await mountView();
+    await byText(rows(wrapper)[0], "button", "Sửa").trigger("click");
+    await field(wrapper, "Mô tả").setValue("Khác");
+    await wrapper.get('form[aria-label="Form dịch vụ"]').trigger("submit");
+    await flushPromises();
+    const moTa = field(wrapper, "Mô tả");
+    expect(moTa.attributes("aria-invalid")).toBe("true");
+    expect(wrapper.get(`[id="${moTa.attributes("aria-describedby")}"]`).text()).toBe("Mô tả tối đa 2000 ký tự.");
+  });
+
+  it("server error on a field the form does not render falls back to general feedback", async () => {
+    svc.patchService.mockRejectedValueOnce({ errorCode: "VALIDATION_FAILED", message: "Dữ liệu không hợp lệ.", errors: [{ field: "loaiDichVu", message: "Không được đổi loại dịch vụ." }] });
+    const wrapper = await mountView();
+    await byText(rows(wrapper)[0], "button", "Sửa").trigger("click");
+    await field(wrapper, "Tên dịch vụ").setValue("Mới");
+    await wrapper.get('form[aria-label="Form dịch vụ"]').trigger("submit");
+    await flushPromises();
+    expect(wrapper.findAll('[role="alert"]').map((a) => a.text())).toContain("Không được đổi loại dịch vụ.");
+  });
+});

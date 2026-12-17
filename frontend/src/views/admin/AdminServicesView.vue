@@ -154,11 +154,11 @@
       <WeightBandsForm
         :key="bandsKey"
         :bands="catalog?.khoangSize ?? []"
-        :busy="formCmd.busy.value"
-        :locked="formCmd.uncertain.value"
-        :errors="fieldErrors"
+        :busy="bandsCmd.busy.value"
+        :locked="bandsCmd.uncertain.value"
+        :errors="bandsErrors"
         @submit="submitBands"
-        @retry="retryForm"
+        @retry="retryBands"
       />
     </div>
 
@@ -209,11 +209,15 @@ const editing = ref(null);
 const fieldErrors = ref({});
 const feedback = reactive({ error: "", message: "" });
 
-// One command per surface: the form (create/edit) and the row toggle. Each keeps its
-// requestId across a retry while the outcome is uncertain (useSpaCommand).
+// One command per surface: the service/combo form, the weight-bands form and the row
+// toggle. Each keeps its requestId across a retry while the outcome is uncertain
+// (useSpaCommand), so a retry on one surface can never resend another surface's request.
 const formCmd = useSpaCommand();
+const bandsCmd = useSpaCommand();
 const toggleCmd = useSpaCommand();
 let lastForm = null;
+let lastBands = null;
+const bandsErrors = ref({});
 const toggleTarget = ref(null);
 const toggleError = ref("");
 const pendingToggle = ref(null);
@@ -265,19 +269,28 @@ function closeForm() {
   if (wasUncertain) load({ quiet: true });
 }
 
-function applyError(error) {
+// Fields each form shows inline. A server error on any other field goes to general
+// feedback, so a failed save is never silent.
+const SHOWN_FIELDS = {
+  serviceCreate: ["tenDichVu", "loaiDichVu", "thoiLuongPhut", "bangGia", "moTa"],
+  serviceEdit: ["tenDichVu", "thoiLuongPhut", "bangGia", "moTa"],
+  combo: ["tenCombo", "maDichVu", "bangGia", "moTa"],
+  bands: ["khoangSize"],
+};
+
+function splitErrors(error, shown) {
   const mapped = {};
   const general = [];
   for (const item of error?.errors ?? []) {
-    if (item.field) mapped[item.field] = item.message;
+    if (item.field && shown.includes(item.field)) mapped[item.field] = item.message;
     else general.push(item.message);
   }
-  fieldErrors.value = mapped;
-  feedback.error = general.join(" ") || (Object.keys(mapped).length ? "" : error?.message || "Không lưu được thay đổi.");
+  const message = general.join(" ") || (Object.keys(mapped).length ? "" : error?.message || "Không lưu được thay đổi.");
+  return { mapped, message };
 }
 
-async function runForm(fields, send, onDone) {
-  lastForm = { fields, send, onDone };
+async function runForm(fields, send, shown) {
+  lastForm = { fields, send, shown };
   fieldErrors.value = {};
   feedback.error = "";
   feedback.message = "";
@@ -287,20 +300,43 @@ async function runForm(fields, send, onDone) {
     editing.value = null;
     feedback.message = response.message || "Đã lưu.";
     await load({ quiet: true });
-    onDone?.();
   } catch (error) {
-    applyError(error);
+    const { mapped, message } = splitErrors(error, shown);
+    fieldErrors.value = mapped;
+    feedback.error = message;
   }
 }
 
 function retryForm() {
-  if (lastForm) runForm(lastForm.fields, lastForm.send, lastForm.onDone);
+  if (lastForm) runForm(lastForm.fields, lastForm.send, lastForm.shown);
+}
+
+async function runBands(fields) {
+  lastBands = fields;
+  bandsErrors.value = {};
+  feedback.error = "";
+  feedback.message = "";
+  try {
+    const response = await bandsCmd.run(fields, (body) => adminConfigService.putWeightBands(body));
+    if (!response) return;
+    feedback.message = response.message || "Đã lưu.";
+    await load({ quiet: true });
+    bandsKey.value++;
+  } catch (error) {
+    const { mapped, message } = splitErrors(error, SHOWN_FIELDS.bands);
+    bandsErrors.value = mapped;
+    feedback.error = message;
+  }
+}
+
+function retryBands() {
+  if (lastBands) runBands(lastBands);
 }
 
 function submitService(fields) {
   const item = editing.value?.item;
-  if (item) runForm({ id: item.maDichVu, ...fields }, ({ id, ...body }) => adminConfigService.patchService(id, body));
-  else runForm(fields, (body) => adminConfigService.createService(body));
+  if (item) runForm({ id: item.maDichVu, ...fields }, ({ id, ...body }) => adminConfigService.patchService(id, body), SHOWN_FIELDS.serviceEdit);
+  else runForm(fields, (body) => adminConfigService.createService(body), SHOWN_FIELDS.serviceCreate);
 }
 
 const TOGGLE = {
@@ -366,12 +402,12 @@ function hasInactiveComponent(combo) {
 
 function submitCombo(fields) {
   const item = editing.value?.item;
-  if (item) runForm({ id: item.maCombo, ...fields }, ({ id, ...body }) => adminConfigService.patchCombo(id, body));
-  else runForm(fields, (body) => adminConfigService.createCombo(body));
+  if (item) runForm({ id: item.maCombo, ...fields }, ({ id, ...body }) => adminConfigService.patchCombo(id, body), SHOWN_FIELDS.combo);
+  else runForm(fields, (body) => adminConfigService.createCombo(body), SHOWN_FIELDS.combo);
 }
 
 function submitBands(fields) {
-  runForm({ kind: "bands", ...fields }, ({ kind: _kind, ...body }) => adminConfigService.putWeightBands(body), () => { bandsKey.value++; });
+  runBands(fields);
 }
 
 onMounted(load);
