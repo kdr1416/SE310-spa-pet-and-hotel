@@ -17,6 +17,17 @@ public sealed class AdminCapacityController(CapacityAdminService capacityAdmin) 
         return Respond(await capacityAdmin.GetSettingsAsync(actorId, cancellationToken));
     }
 
+    /// <summary>E34d (S3-C4a): danh sách slot hiện có trong khoảng 1–31 ngày</summary>
+    [HttpGet("/api/admin/slots")]
+    public async Task<IActionResult> GetSlots(
+        [FromQuery] string? tuNgay, [FromQuery] string? denNgay, CancellationToken cancellationToken)
+    {
+        if (!TryActor(out var actorId)) return Unauthenticated();
+        var rawTuNgay = Request.Query.ContainsKey("tuNgay") ? tuNgay ?? string.Empty : null;
+        var rawDenNgay = Request.Query.ContainsKey("denNgay") ? denNgay ?? string.Empty : null;
+        return Respond(await capacityAdmin.GetSlotsAsync(actorId, rawTuNgay, rawDenNgay, cancellationToken));
+    }
+
     [HttpPatch("/api/admin/room-types/{id:int}")]
     public async Task<IActionResult> PatchRoomType(
         [FromRoute] int id, [FromBody] RoomPatchRequest request, CancellationToken cancellationToken)
