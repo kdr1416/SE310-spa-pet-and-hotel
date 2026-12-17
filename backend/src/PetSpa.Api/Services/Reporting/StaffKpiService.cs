@@ -17,11 +17,11 @@ public sealed class StaffKpiService(PetSpaDbContext db, CareOperation care)
             if (await care.FindEmployeeWithGrantAsync(actorId, "REPORT_READ", ct) is null)
                 return new(403, Message: "Bạn không có quyền xem báo cáo.", ErrorCode: "FORBIDDEN");
 
-            var (period, errorCode, error) = ReportPeriod.Parse(query.TuNgay, query.DenNgay);
+            var (period, errorCode, error) = ReportPeriod.Parse(query.TuNgay, query.DenNgay, query.Nhom);
             if (period is null)
                 return new(400, Message: "Khoảng ngày báo cáo không hợp lệ.", ErrorCode: errorCode, Errors: [error!]);
 
-            var report = await ComputeAsync(period.TuNgay, period.DenNgay, ct);
+            var report = await ComputeAsync(period.TuNgay, period.DenNgay, query.Nhom is null ? null : period, ct);
             return new(200, report, "Lấy KPI nhân viên thành công.");
         }
         catch (Exception ex) when (ex is TimeoutException or NpgsqlException { IsTransient: true })
@@ -30,7 +30,11 @@ public sealed class StaffKpiService(PetSpaDbContext db, CareOperation care)
         }
     }
 
-    public async Task<StaffKpiReport> ComputeAsync(DateOnly tuNgay, DateOnly denNgay, CancellationToken ct = default)
+    public Task<StaffKpiReport> ComputeAsync(DateOnly tuNgay, DateOnly denNgay, CancellationToken ct = default) =>
+        ComputeAsync(tuNgay, denNgay, null, ct);
+
+    private async Task<StaffKpiReport> ComputeAsync(
+        DateOnly tuNgay, DateOnly denNgay, ReportPeriod? grouping, CancellationToken ct)
     {
         var employees = await db.NhanVienSet.AsNoTracking()
             .Where(employee => employee.IsActive)
@@ -63,32 +67,51 @@ public sealed class StaffKpiService(PetSpaDbContext db, CareOperation care)
             })
             .ToListAsync(ct);
 
-        var completedByEmployee = completed.Where(pet =>
-        {
-            var localDay = CareOperation.HcmDate(pet.ReadyAt);
-            return localDay >= tuNgay && localDay <= denNgay;
-        }).ToLookup(pet => pet.EmployeeId);
+        var completedByEmployee = completed
+            .Select(pet => new { Pet = pet, Day = CareOperation.HcmDate(pet.ReadyAt) })
+            .Where(row => row.Day >= tuNgay && row.Day <= denNgay)
+            .ToLookup(row => row.Pet.EmployeeId);
+
+        var shiftsByEmployee = grouping is null ? null : (await db.DangKyCaSet.AsNoTracking()
+            .Where(shift => shift.NhanVien.IsActive && shift.TrangThai == ShiftRegistrationState.APPROVED &&
+                shift.Ngay >= tuNgay && shift.Ngay <= denNgay)
+            .Select(shift => new { shift.NhanVienId, shift.Ngay })
+            .ToListAsync(ct)).ToLookup(shift => shift.NhanVienId, shift => shift.Ngay);
+        var buckets = grouping?.Buckets().ToArray();
 
         var items = employees.Select(employee =>
         {
             var pets = completedByEmployee[employee.Id];
             var completedCount = pets.Count();
-            var servicePetCount = pets.Count(pet => pet.ServiceMinutes > 0);
-            var onTimeCount = pets.Count(pet => pet.ServiceMinutes > 0 && pet.ReadyAt <= pet.MocCuoiCa);
-            return new StaffKpiItem(
-                employee.Id,
-                employee.TenNhanVien,
-                employee.ApprovedShifts,
-                completedCount,
-                pets.Sum(pet => pet.ServiceMinutes),
-                employee.ApprovedShifts > 0
-                    ? Math.Round((decimal)completedCount / employee.ApprovedShifts, 2, MidpointRounding.AwayFromZero)
-                    : null,
-                servicePetCount > 0 ? (decimal)onTimeCount / servicePetCount : null);
+            var servicePetCount = pets.Count(row => row.Pet.ServiceMinutes > 0);
+            var onTimeCount = pets.Count(row => row.Pet.ServiceMinutes > 0 && row.Pet.ReadyAt <= row.Pet.MocCuoiCa);
+            var minutes = pets.Sum(row => row.Pet.ServiceMinutes);
+            var shifts = shiftsByEmployee?[employee.Id];
+            var shiftCount = shifts?.Count() ?? employee.ApprovedShifts;
+            var petsPerShift = PetsPerShift(completedCount, shiftCount);
+            var onTimeRate = servicePetCount > 0 ? (decimal?)onTimeCount / servicePetCount : null;
+
+            if (buckets is null || shifts is null)
+                return new StaffKpiItem(employee.Id, employee.TenNhanVien, shiftCount, completedCount,
+                    minutes, petsPerShift, onTimeRate);
+
+            var series = buckets.Select(bucket =>
+            {
+                var (from, to) = bucket;
+                var periodPets = pets.Where(row => row.Day >= from && row.Day <= to).ToArray();
+                var periodShifts = shifts.Count(day => day >= from && day <= to);
+                return new StaffKpiBucket(from, to, periodShifts, periodPets.Length,
+                    periodPets.Sum(row => row.Pet.ServiceMinutes), PetsPerShift(periodPets.Length, periodShifts));
+            }).ToArray();
+            return new StaffKpiGroupedItem(employee.Id, employee.TenNhanVien, shiftCount, completedCount,
+                minutes, petsPerShift, onTimeRate, series);
         }).ToArray();
 
         return new StaffKpiReport(items);
     }
+
+    private static decimal? PetsPerShift(int pets, int shifts) =>
+        shifts > 0 ? Math.Round((decimal)pets / shifts, 2, MidpointRounding.AwayFromZero) : null;
 }
 
 public sealed record StaffKpiResult(

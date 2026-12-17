@@ -26,6 +26,93 @@ public class RevenueReportEndpointTests
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 25, 3, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public async Task E72_ClassifiesPaidCustomersAndMatchesRevenueAtVietnameseMidnight()
+    {
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            SeedBase(db);
+            var existing = db.KhachHangSet.Find(1)!;
+            existing.SoDienThoai = "0901234567";
+            db.KhachHangSet.Add(new KhachHang { Id = 2, HoTen = "Khách mới", SoDienThoai = "+84906123456" });
+            var newCustomerBooking = Booking(3);
+            newCustomerBooking.KhachHangId = 2;
+            db.DonDatLichSet.AddRange(Booking(2), newCustomerBooking);
+            var before = new DateTimeOffset(2026, 11, 20, 16, 59, 59, TimeSpan.Zero);
+            var start = before.AddSeconds(1);
+
+            db.ChiTietDonSet.Add(new ChiTietDon { Id = 1, DonDatLichId = 2 });
+            db.DichVuTrongDonSet.AddRange(
+                new DichVuTrongDon { Id = 1, ChiTietDonId = 1, ComboId = 9, TenSnapshot = "Combo tắm" },
+                new DichVuTrongDon { Id = 2, ChiTietDonId = 1, DichVuId = 9, TenSnapshot = "Tắm lẻ" },
+                new DichVuTrongDon
+                {
+                    Id = 3, ChiTietDonId = 1, DichVuId = 10, TenSnapshot = "Dịch vụ đã hủy",
+                    TrangThai = OrderServiceState.HUY
+                });
+            db.HoaDonSet.AddRange(Invoice(1, before, 10), Invoice(2, start, 80), Invoice(3, start, 20));
+            db.CtHoaDonSet.AddRange(Line(1, 30), Line(2, 30), Line(3, 20));
+            db.SaveChanges();
+        });
+        using var admin = AuthorizedClient(factory, 1);
+        const string range = "?tuNgay=2026-11-21&denNgay=2026-11-21";
+        using var response = await admin.GetAsync("/api/admin/reports/customers" + range + "&nhom=nam");
+        using var revenue = await admin.GetAsync(Revenue + range);
+        response.EnsureSuccessStatusCode();
+        revenue.EnsureSuccessStatusCode();
+
+        var body = await response.Content.ReadAsStringAsync();
+        body.Should().NotContain("\"email\"").And.NotContain("@").And.NotContain("0901234567");
+        using var json = JsonDocument.Parse(body);
+        using var revenueJson = JsonDocument.Parse(await revenue.Content.ReadAsStringAsync());
+        var data = json.RootElement.GetProperty("data");
+        data.GetProperty("khachMoi").GetInt32().Should().Be(1);
+        data.GetProperty("khachQuayLai").GetInt32().Should().Be(1);
+        var customers = data.GetProperty("topKhach").EnumerateArray().ToArray();
+        customers.Select(item => item.GetProperty("soDienThoai").GetString()).Should().Equal("090****567", "090****456");
+        var revenueTotal = revenueJson.RootElement.GetProperty("data").GetProperty("tongQuan").GetProperty("doanhThu").GetDecimal();
+        customers.Sum(item => item.GetProperty("tongTien").GetDecimal()).Should().Be(revenueTotal).And.Be(100);
+        var services = data.GetProperty("topDichVu").EnumerateArray().ToArray();
+        services.Select(item => item.GetProperty("loai").GetString()).Should().Equal("COMBO", "DICH_VU");
+        services.Select(item => item.GetProperty("soLuot").GetInt32()).Should().Equal(1, 1);
+        services.Select(item => item.GetProperty("doanhThu").GetDecimal()).Should().Equal(30m, 30m);
+
+        static HoaDon Invoice(int id, DateTimeOffset at, decimal amount) => new()
+        {
+            Id = id, MaHoaDon = $"HD{id}", DonDatLichId = id, TaoBoiId = 1, TrangThai = InvoiceState.PAID,
+            PaidAt = at, TongTien = amount, ConPhaiTra = amount
+        };
+        static CtHoaDon Line(int serviceId, decimal amount) => new()
+        {
+            Id = serviceId, HoaDonId = 2, DichVuTrongDonId = serviceId, LoaiKhoan = "SPA", SoLuong = 1, ThanhTien = amount
+        };
+    }
+
+    [Fact]
+    public async Task E72_ChecksPermissionAndUsesTheUngroupedRangeLimit()
+    {
+        using var factory = AuthApplicationFactory.Create(SeedBase);
+        using var guest = factory.CreateClient();
+        using var staff = AuthorizedClient(factory, 2);
+        using var admin = AuthorizedClient(factory, 1);
+        const string path = "/api/admin/reports/customers";
+        using var unauthenticated = await guest.GetAsync(path);
+        using var forbidden = await staff.GetAsync(path);
+        using var missing = await admin.GetAsync(path);
+        using var tooLong = await admin.GetAsync(path + "?tuNgay=2026-07-01&denNgay=2026-10-01&nhom=tuan");
+        using var empty = await admin.GetAsync(path + "?tuNgay=2026-07-01&denNgay=2026-09-30&nhom=nam");
+        unauthenticated.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        forbidden.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        missing.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        tooLong.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        empty.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await empty.Content.ReadAsStringAsync());
+        var data = json.RootElement.GetProperty("data");
+        data.GetProperty("topKhach").GetArrayLength().Should().Be(0);
+        data.GetProperty("topDichVu").GetArrayLength().Should().Be(0);
+        data.GetProperty("ruiRo").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
     public async Task E70_ChecksAuthenticationAndPermissionBeforeDateValidation()
     {
         using var factory = AuthApplicationFactory.Create(SeedBase);

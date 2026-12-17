@@ -9,6 +9,8 @@ import AdminFinanceView from "../../src/views/admin/AdminFinanceView.vue";
 
 const getRevenue = vi.hoisted(() => vi.fn());
 const getOperations = vi.hoisted(() => vi.fn());
+const getStaffKpi = vi.hoisted(() => vi.fn());
+const getCustomers = vi.hoisted(() => vi.fn());
 const downloadCsvMock = vi.hoisted(() => vi.fn());
 const routeState = vi.hoisted(() => ({ query: {} }));
 
@@ -18,7 +20,7 @@ vi.mock("vue-router", async (importOriginal) => {
 });
 
 vi.mock("../../src/services/api/reportService", () => ({
-  reportService: { getRevenue, getOperations },
+  reportService: { getRevenue, getOperations, getStaffKpi, getCustomers },
 }));
 
 vi.mock("../../src/services/api/financeService", () => ({
@@ -439,6 +441,45 @@ describe("AdminReportsView (AC7.7 & AC7.8)", () => {
     expect(getOperations).toHaveBeenCalledTimes(1);
     expect(getRevenue).not.toHaveBeenCalled();
     expect(wrapper.find('[data-testid="operations-report-tab"]').exists()).toBe(true);
+  });
+});
+
+describe("Wave 3 reports", () => {
+  it("loads grouped KPI, renders nulls as dashes, and exports the selected staff member's series", async () => {
+    routeState.query = { tab: "kpi" };
+    getStaffKpi.mockResolvedValue({ success: true, data: { items: [{
+      maNhanVien: 1, tenNhanVien: "Nhân viên A", soCaApproved: 0, soPetHoanTat: 1,
+      phutDichVu: 30, petTrenCa: null, tyLeDungHan: null, diemDanhGiaTb: null,
+      chuoi: [{ kyTuNgay: "2026-12-12", kyDenNgay: "2026-12-12", soCaApproved: 0,
+        soPetHoanTat: 1, phutDichVu: 30, petTrenCa: null }],
+    }] } });
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+    expect(wrapper.get('[aria-label^="Xu hướng số pet"]').exists()).toBe(true);
+    expect(wrapper.get("table").text()).toContain("Nhân viên A");
+    expect(wrapper.get("table").text()).toContain("—");
+    await wrapper.get('[data-testid="filter-nhom"]').setValue("tuan");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(getStaffKpi).toHaveBeenLastCalledWith(expect.objectContaining({ nhom: "tuan" }));
+    await wrapper.findAll("button").find((button) => button.text() === "Xuất CSV theo kỳ").trigger("click");
+    expect(downloadCsvMock).toHaveBeenLastCalledWith("bao-cao-kpi-nhan-vien-1.csv",
+      expect.any(Array), [expect.objectContaining({ tenNhanVien: "Nhân viên A", petTrenCa: null })]);
+  });
+
+  it("sends only dates for Customers and renders the masked data and risk state", async () => {
+    routeState.query = { tab: "customers" };
+    getCustomers.mockResolvedValue({ success: true, data: {
+      khachMoi: 1, khachQuayLai: 0, topDichVu: [], ruiRo: null,
+      topKhach: [{ maKhachHang: 1, hoTen: "Khách A", soDienThoai: "090****567", soLuot: 1, tongTien: 30 }],
+    } });
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+    expect(getCustomers).toHaveBeenLastCalledWith({ tuNgay: "2026-12-06", denNgay: "2026-12-12" });
+    expect(wrapper.find('[data-testid="filter-nhom"]').exists()).toBe(false);
+    expect(wrapper.get('[aria-label="Số khách mới và khách quay lại"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain("090****567");
+    expect(wrapper.text()).toContain("Chưa có số liệu cảnh báo.");
   });
 });
 

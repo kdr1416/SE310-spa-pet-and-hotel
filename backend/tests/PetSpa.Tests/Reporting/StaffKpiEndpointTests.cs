@@ -71,6 +71,31 @@ public class StaffKpiEndpointTests
     }
 
     [Fact]
+    public async Task E69_ReturnsClippedBucketsOnlyWhenGroupingIsRequested()
+    {
+        using var factory = AuthApplicationFactory.Create(Seed);
+        using var admin = AuthorizedClient(factory, 1);
+        const string range = "?tuNgay=2026-11-18&denNgay=2026-11-24";
+        using var legacy = await admin.GetAsync(Kpi + range);
+        using var grouped = await admin.GetAsync(Kpi + range + "&nhom=tuan");
+        legacy.EnsureSuccessStatusCode();
+        grouped.EnsureSuccessStatusCode();
+        using var legacyJson = JsonDocument.Parse(await legacy.Content.ReadAsStringAsync());
+        using var groupedJson = JsonDocument.Parse(await grouped.Content.ReadAsStringAsync());
+        var original = legacyJson.RootElement.GetProperty("data").GetProperty("items")[0];
+        var item = groupedJson.RootElement.GetProperty("data").GetProperty("items")[0];
+        original.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(
+            "maNhanVien", "tenNhanVien", "soCaApproved", "soPetHoanTat", "phutDichVu", "petTrenCa", "tyLeDungHan");
+        var buckets = item.GetProperty("chuoi").EnumerateArray().ToArray();
+        buckets.Select(bucket => bucket.GetProperty("kyTuNgay").GetString()).Should().Equal("2026-11-18", "2026-11-23");
+        buckets.Select(bucket => bucket.GetProperty("kyDenNgay").GetString()).Should().Equal("2026-11-22", "2026-11-24");
+        buckets.Sum(bucket => bucket.GetProperty("soPetHoanTat").GetInt32()).Should().Be(item.GetProperty("soPetHoanTat").GetInt32());
+        buckets.Sum(bucket => bucket.GetProperty("soCaApproved").GetInt32()).Should().Be(item.GetProperty("soCaApproved").GetInt32());
+        buckets[1].GetProperty("petTrenCa").ValueKind.Should().Be(JsonValueKind.Null);
+        item.GetProperty("diemDanhGiaTb").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
     public async Task E69_ChecksAuthenticationAndPermissionBeforeDateValidation()
     {
         using var factory = AuthApplicationFactory.Create(Seed);
@@ -101,6 +126,19 @@ public class StaffKpiEndpointTests
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         await AssertErrorAsync(response, code, field);
+    }
+
+    [Theory]
+    [InlineData("nhom=", "2026-01-02", HttpStatusCode.BadRequest)]
+    [InlineData("nhom=nam", "2026-01-02", HttpStatusCode.BadRequest)]
+    [InlineData("nhom=tuan", "2027-01-01", HttpStatusCode.OK)]
+    [InlineData("nhom=thang", "2027-01-02", HttpStatusCode.BadRequest)]
+    public async Task E69_ValidatesExplicitGroupingAndGroupedRange(string grouping, string to, HttpStatusCode status)
+    {
+        using var factory = AuthApplicationFactory.Create(Seed);
+        using var admin = AuthorizedClient(factory, 1);
+        using var response = await admin.GetAsync(Kpi + $"?tuNgay=2026-01-01&denNgay={to}&{grouping}");
+        Assert.Equal(status, response.StatusCode);
     }
 
     [Theory]

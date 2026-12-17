@@ -4,7 +4,7 @@
       <div>
         <h1>Báo cáo quản trị</h1>
         <p class="muted mt-1">
-          Theo dõi doanh thu, dòng tiền thực thu và hiệu suất vận hành theo ngày Việt Nam.
+          Theo dõi doanh thu, vận hành, KPI nhân viên và khách hàng theo ngày Việt Nam.
         </p>
       </div>
     </header>
@@ -29,18 +29,16 @@
       :den-ngay="filters.denNgay"
       :nhom="filters.nhom"
       :loading="loading"
+      :show-grouping="activeTab !== 'customers'"
       @apply="onApplyFilters"
     />
 
     <ActionFeedback v-if="loading || error" :busy="loading" :error="error" />
 
-    <RevenueReportTab
-      v-if="activeTab === 'revenue' && !error"
-      :report="revenueReport"
-    />
-    <OperationsReportTab
-      v-else-if="activeTab === 'operations' && !error"
-      :report="operationsReport"
+    <component
+      :is="tabComponents[activeTab]"
+      v-if="!error"
+      :report="reports[activeTab]"
     />
   </section>
 </template>
@@ -52,16 +50,26 @@ import ActionFeedback from "@/components/shared/ActionFeedback.vue";
 import ReportFilters from "@/components/reports/ReportFilters.vue";
 import RevenueReportTab from "@/components/reports/RevenueReportTab.vue";
 import OperationsReportTab from "@/components/reports/OperationsReportTab.vue";
+import StaffKpiReportTab from "@/components/reports/StaffKpiReportTab.vue";
+import CustomersReportTab from "@/components/reports/CustomersReportTab.vue";
 import { reportService } from "@/services/api/reportService";
 import { addDays, localDate } from "@/utils/dates";
 
 const tabs = [
   { id: "revenue", label: "Doanh thu" },
   { id: "operations", label: "Vận hành" },
+  { id: "kpi", label: "KPI" },
+  { id: "customers", label: "Khách hàng" },
 ];
+const tabComponents = {
+  revenue: RevenueReportTab,
+  operations: OperationsReportTab,
+  kpi: StaffKpiReportTab,
+  customers: CustomersReportTab,
+};
 
 const route = useRoute();
-const activeTab = ref(route.query?.tab === "operations" ? "operations" : "revenue");
+const activeTab = ref(tabs.find((tab) => tab.id === route.query?.tab)?.id ?? "revenue");
 const today = localDate();
 const filters = reactive({
   tuNgay: addDays(today, -6),
@@ -71,8 +79,13 @@ const filters = reactive({
 
 const loading = ref(false);
 const error = ref("");
-const revenueReport = ref(null);
-const operationsReport = ref(null);
+const reports = reactive({});
+const fetchReport = {
+  revenue: (params) => reportService.getRevenue(params),
+  operations: (params) => reportService.getOperations(params),
+  kpi: (params) => reportService.getStaffKpi(params),
+  customers: ({ tuNgay, denNgay }) => reportService.getCustomers({ tuNgay, denNgay }),
+};
 
 // Mỗi lần tải tăng id; phản hồi của lần tải cũ (đổi tab/lọc nhanh) bị bỏ qua.
 let latestRequestId = 0;
@@ -87,17 +100,11 @@ async function loadCurrentTab() {
       denNgay: filters.denNgay,
       nhom: filters.nhom,
     };
-    if (activeTab.value === "revenue") {
-      const res = await reportService.getRevenue(params);
-      if (requestId !== latestRequestId) return;
-      if (!res?.success) throw res;
-      revenueReport.value = res.data;
-    } else {
-      const res = await reportService.getOperations(params);
-      if (requestId !== latestRequestId) return;
-      if (!res?.success) throw res;
-      operationsReport.value = res.data;
-    }
+    const tab = activeTab.value;
+    const res = await fetchReport[tab](params);
+    if (requestId !== latestRequestId) return;
+    if (!res?.success) throw res;
+    reports[tab] = res.data;
   } catch (err) {
     if (requestId !== latestRequestId) return;
     const fieldMessage = err?.errors?.[0]?.message;

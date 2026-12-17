@@ -8,5 +8,6 @@ public static class ReportingExtensions
         services
             .AddScoped<StaffKpiService>()
             .AddScoped<RevenueReportService>()
-            .AddScoped<OperationsReportService>();
+            .AddScoped<OperationsReportService>()
+            .AddScoped<CustomerReportService>();
 }
