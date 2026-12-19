@@ -149,6 +149,12 @@ const routes = [
         component: () => import("@/views/admin/AdminShiftsSlotsView.vue"),
         meta: { capability: "SYSTEM_MANAGE", title: "Ca & slot" },
       },
+      {
+        path: "email-outbox",
+        name: "admin-email-outbox",
+        component: () => import("@/views/admin/AdminEmailOutboxView.vue"),
+        meta: { capability: "EMAIL_OUTBOX_MANAGE", title: "Hàng đợi email" },
+      },
     ],
   },
   {

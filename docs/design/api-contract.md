@@ -116,12 +116,12 @@ E03 đổi GET draft thành POST cùng /api/availability để truyền nhu cầ
 
 ### Sprint 3 — operation registry (S3-00 và bàn giao task)
 
-Các dòng planned chưa xác nhận implementation. E67–E68 đã có code R1 và E69 đã có code A2; trạng thái code không thay nghiệm thu/gate test. DTO planned do task sở hữu hoàn thiện theo shape đã chốt bên dưới. **Riêng E65/E66: method/path/quyền/DTO là đề xuất chưa chốt, Wave 3 (S3-O1); không dùng làm yêu cầu đã duyệt.** E67–E69 Wave 1, E70–E71 Wave 2, E72 Wave 3.
+Các dòng planned chưa xác nhận implementation. E67–E68 đã có code R1 và E69 đã có code A2; trạng thái code không thay nghiệm thu/gate test. DTO planned do task sở hữu hoàn thiện theo shape đã chốt bên dưới. **E65/E66 (Wave 3, S3-O1) đã chốt ở mục 3.4 và đã có code.** E67–E69 Wave 1, E70–E71 Wave 2, E72 Wave 3.
 
 | ID | Method | Path | Permission/actor | Request | Response data | HTTP dự kiến | Trạng thái |
 |---|---|---|---|---|---|---|---|
-| E65 | GET | /api/admin/email-outbox | SYSTEM_CONFIG | EmailOutboxQuery | PageEmailOutboxItem | 200 | planned |
-| E66 | POST | /api/admin/email-outbox/{id}/retry | SYSTEM_CONFIG | EmailOutboxRetry | EmailOutboxItem | 200 | planned |
+| E65 | GET | /api/admin/email-outbox | SYSTEM_CONFIG | EmailOutboxQuery | PageEmailOutboxItem | 200 | implemented (O1) |
+| E66 | POST | /api/admin/email-outbox/{id}/retry | SYSTEM_CONFIG | EmailOutboxRetry | EmailOutboxItem | 200 | implemented (O1) |
 | E67 | GET | /api/admin/customers/risk | CUSTOMER_RISK_MANAGE | CustomerRiskQuery | PageCustomerRiskItem | 200 | implemented (R1) |
 | E68 | PUT | /api/admin/customers/{id}/risk-flag | CUSTOMER_RISK_MANAGE | CustomerRiskFlagUpdate | CustomerRiskItem | 200 | implemented (R1) |
 | E69 | GET | /api/admin/reports/staff-kpi | REPORT_READ | ReportPeriodQuery | StaffKpiReport | 200 | implemented (A2) |
@@ -302,6 +302,27 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 
 `lyDo`/`canhBaoAt` là metadata lần SET/CLEAR gần nhất, null nếu chưa từng đặt/gỡ; NONE vẫn giữ lý do/thời điểm lần gỡ trong CustomerRiskItem. Replay giữ nguyên metadata/audit. Theo D10 (1 SĐT = 1 danh tính rủi ro): E67 trả 1 dòng đại diện/SĐT (FLAGGED ưu tiên `BLOCKED > WARNING` -> `canhBaoAt` có giá trị và mới nhất -> `id` nhỏ nhất; SUGGESTED gom vi phạm 90 ngày theo `soDienThoai` của hồ sơ chưa xóa, loại mọi SĐT đang có ít nhất 1 dòng khác `NONE`, đại diện `id` nhỏ nhất; SĐT rỗng fallback theo `id` đơn lẻ; threshold mặc định 2 nếu thiếu config). E68 đồng bộ toàn bộ dòng `khach_hang` chưa xóa cùng `soDienThoai` dưới khóa cấp transaction và ghi đúng 1 `AuditLog` (`Truoc` là trạng thái hiệu lực theo SĐT trước khi đổi).
 
+### 3.4 Email outbox admin (S3-O1) — E65/E66
+
+| DTO | Trường và kiểu |
+|---|---|
+| EmailOutboxQuery | trangThai?:PENDING/SENDING/SENT/FAILED/DEAD; loai?:BOOKING_CREATED/BOOKING_CONFIRMED/BOOKING_RESCHEDULED/BOOKING_CANCELLED/SERVICES_CHANGED/REMINDER_24H/REFUND_CONFIRMED/TRACKING_RESEND; maDon?:int>=1; tuNgay?:date; denNgay?:date (ngày theo giờ Việt Nam, lọc theo `createdAt`; phải đi cùng nhau, `tuNgay`<=`denNgay`, tối đa 90 ngày tính cả hai đầu; mọi ngày hợp lệ `0001-01-01`…`9999-12-31` đều xử lý được, không ⇒500); page?:int>=1 (default 1; page vượt trang cuối, kể cả `2147483647`, ⇒200 với `items` rỗng và `tongSo` thật); size?:int[1..100] (default 20). `trangThai` phải đúng một tên trạng thái, khớp chính xác hoa/thường (không nhận số, danh sách ngăn cách bằng dấu phẩy, chuỗi rỗng/khoảng trắng, hoặc key `trangThai` lặp lại). Sai giá trị hoặc query key lạ ⇒400 VALIDATION_FAILED, errors.field đúng tên query; thiếu một đầu ngày, đảo ngược hoặc quá 90 ngày ⇒400 INVALID_DATE_RANGE. |
+| PageEmailOutboxItem | items:EmailOutboxItem[]; trang:int; kichThuocTrang:int; tongSo:int. Sort `createdAt` giảm dần rồi `id` giảm dần. |
+| EmailOutboxItem | id:id; loai:text; maDon:id hoặc null; nguoiNhan:text đã mask server; trangThai:PENDING/SENDING/SENT/FAILED/DEAD; soLanThu:int>=0; guiLucSomNhat:instant; loiCuoi:text hoặc null; sentAt:instant hoặc null; createdAt:instant; choPhepGuiLai:bool; lyDoKhongChoGuiLai:text-code hoặc null (xem dưới). Không bao giờ trả payload, dedupeKey, khóa lease, nội dung email hay địa chỉ đầy đủ. |
+| EmailOutboxRetry | requestId:uuid (body duy nhất; field lạ ⇒400). E66 trả EmailOutboxItem sau khi cập nhật. |
+
+**Quyền:** actor phải đang hoạt động và có grant `SYSTEM_CONFIG` tường minh trong DB (không suy từ role ADMIN); thiếu ⇒403 FORBIDDEN, kiểm trước validation tham số/route. Riêng E66, body sai kiểu bị `[ApiController]` model-binding trả 400 trước khi tới action (hành vi chung của repo).
+
+**Mask email:** `nguoiNhan` hợp lệ ⇒ ký tự đầu của local part + `***` + `@` + ký tự đầu của domain + `***` + phần domain từ dấu chấm đầu tiên (`khach@example.com` ⇒ `k***@e***.com`); không phải email hợp lệ ⇒ `***`.
+
+**`choPhepGuiLai`:** `true` khi `trangThai=DEAD`, `createdAt` trong vòng 90 ngày và không có dòng outbox mới hơn (id lớn hơn) của cùng đơn. Với `loai=REMINDER_24H`, thêm điều kiện còn phù hợp (O1-05): lịch hẹn còn ở tương lai (`batDauDuKien` > hiện tại, đúng bằng thời điểm bắt đầu là không còn), đơn đang `CONFIRMED` (trạng thái duy nhất S3-N3 gửi nhắc) và `dedupeKey` còn khớp ngày + ca hiện tại của đơn (nhắc cũ trước khi đổi lịch sang ngày/ca khác bị coi là hết hiệu lực); các loại email khác không bị ảnh hưởng. UI chỉ hiện nút "Gửi lại" khi `true`.
+
+**`lyDoKhongChoGuiLai`:** mã lý do (không phải câu chữ) cho biết vì sao một dòng `DEAD` không được gửi lại; `null` khi `choPhepGuiLai=true` hoặc dòng không phải `DEAD` (nên khác `null` ⇒ `trangThai=DEAD` và `choPhepGuiLai=false`). Cùng một quy tắc với E66, kiểm theo thứ tự: `NEWER_EMAIL_EXISTS` (có dòng outbox mới hơn của cùng đơn) → `EMAIL_EXPIRED` (`createdAt` quá 90 ngày) → chỉ với `REMINDER_24H`: `BOOKING_STATE_INVALID` (thiếu đơn hoặc đơn không ở `CONFIRMED`, trừ `CANCELLED`) / `BOOKING_CANCELLED` (đơn `CANCELLED`) / `APPOINTMENT_CHANGED` (`dedupeKey` null hoặc không còn khớp ngày + ca hiện tại) / `APPOINTMENT_PASSED` (`batDauDuKien` <= hiện tại). Mã không lấy từ `loiCuoi` (`DELIVERY_FAILED` chỉ là lỗi gửi, không phải lý do chặn). Client gặp mã lạ phải hiển thị thông báo chung. Field thêm vào response, không đổi E66, phân quyền, idempotency, audit, retention hay schema DB; E66 không đổi message hiện có.
+
+**E66 retry:** chỉ gửi lại bản `DEAD`. 404 NOT_FOUND nếu không có `id`; `id` không phải số nguyên dương hợp lệ (<=0, chữ, số thập phân hoặc vượt Int32) ⇒400 VALIDATION_FAILED field `id` (sau kiểm quyền; route `id` không bị model binding chặn trước 403). 409 INVALID_TRANSITION với bốn message: "Chỉ gửi lại được email ở trạng thái DEAD." (không phải DEAD), "Đơn đã có email mới hơn…" (có dòng mới hơn của cùng đơn), "Bản email quá cũ…" (>90 ngày), "Không thể gửi lại email nhắc lịch vì lịch hẹn đã qua hoặc không còn phù hợp." (chỉ `REMINDER_24H`, quy tắc `choPhepGuiLai` ở trên được kiểm lại lúc ghi, sau khi khóa dòng đơn rồi dòng outbox; khi từ chối không đổi dòng, `emailDelivery`, audit hay `soLanThu`, và `requestId` không bị tiêu thụ). Replay `requestId` đã thành công vẫn ⇒200 dù lịch hẹn sau đó đã qua. Thành công: dòng về `PENDING`, `soLanThu=0`, `guiLucSomNhat=now`, xóa `khoaDen`/`loiCuoi`; đơn liên quan `emailDelivery=QUEUED`; ghi `audit_log` (`EMAIL_OUTBOX_RETRY`, đối tượng `EMAIL_OUTBOX`). Message 200: "Đã đưa email vào hàng đợi gửi lại."; replay cùng `requestId` và cùng `id` ⇒200 "Yêu cầu đã được thực hiện." không đổi thêm gì; cùng `requestId` khác `id` ⇒409 IDEMPOTENCY_CONFLICT. Lỗi tạm thời ⇒503 TEMPORARY_FAILURE.
+
+**Retention (không có endpoint):** job nền `EmailOutboxRetentionService` xóa dòng `SENT` có `sentAt` cũ hơn 90 ngày theo lô 500; không đụng `PENDING/SENDING/FAILED/DEAD`. Bật bằng `EmailOutbox:RetentionEnabled` (mặc định tắt khi môi trường Testing). Spec: `docs/superpowers/specs/2026-12-17-sprint3-o1-outbox-admin-design.md`.
+
 ## 4. Multipart, ownership và projection
 
 **Risk & `mocCuoiCa` projection đã chốt:** E05/E10b `data.canhBao`, E06 `data[i].canhBao`, E10a/E38 `data.items[i].canhBao` là `{ muc, lyDo }` hoặc null, giải theo `soDienThoai` theo D10 (`BLOCKED > WARNING` -> `canhBaoAt` mới nhất -> `id` nhỏ nhất trên các dòng chưa xóa; E06 vẫn giữ tách `Customer[]` theo `maKhachHang` để bảo toàn thú cưng). E05/E10a/E10b nội bộ trả thêm trường tùy chọn `mocCuoiCa?: instant` (mốc cuối ca để kiểm tra ngưỡng `NO_SHOW` + 30 phút); E11/E12/E13 tiếp tục trả `Booking` không chứa `canhBao`/`mocCuoiCa`. Với NONE, property `canhBao` nội bộ vẫn hiện diện và bằng null, dù item quản trị còn metadata lần gỡ. E04/E08/E09 Public không có property `canhBao` ở bất kỳ tầng nào, kể cả null, và không có lý do risk riêng tư. Kiểm JSON serialize thực tế: E04 WARNING 201, E04 BLOCKED 403 BOOKING_NOT_ALLOWED message chung “Vui lòng liên hệ quầy để đặt lịch”, E08 pair hợp lệ 200, E09 đủ điều kiện hủy 200. Assert HTTP/envelope/nghiệp vụ trước privacy; không dùng omit-null toàn cục thay projection.
@@ -365,7 +386,7 @@ QR chỉ invoice UNPAID hiệu lực và conPhaiTra>0; nội dung mã đơn/mã 
 
 ## 7. Cửa khóa
 
-**Theo dõi amendment Sprint 3:** E67–E68 có implementation R1 và E69 có implementation A2 (đã triển khai đủ 3 operation Wave 1); E65/E66/E70/E71/E72 còn planned. S3-N2 đã thay M2-14 (SMTP đồng bộ → outbox) và các dòng `emailDelivery` thành `QUEUED|SENT|FAILED` theo D21. Tổng operation do TV1 cập nhật bằng commit riêng trên nhánh tích hợp sau mỗi đợt merge theo Quy ước của Plan: 71 → 74 trong Wave 1, +2 khi có E70/E71, +1 khi có E72, +2 khi có E65/E66. S3-00 không cộng route planned vào số operation đã bàn giao.
+**Theo dõi amendment Sprint 3:** E67–E68 có implementation R1 và E69 có implementation A2 (đã triển khai đủ 3 operation Wave 1); E65/E66 có implementation S3-O1 (mục 3.4); E70/E71/E72 còn planned. S3-N2 đã thay M2-14 (SMTP đồng bộ → outbox) và các dòng `emailDelivery` thành `QUEUED|SENT|FAILED` theo D21. Tổng operation do TV1 cập nhật bằng commit riêng trên nhánh tích hợp sau mỗi đợt merge theo Quy ước của Plan: 71 → 74 trong Wave 1, +2 khi có E70/E71, +1 khi có E72, +2 khi có E65/E66. S3-00 không cộng route planned vào số operation đã bàn giao.
 
 **Amendment được người dùng duyệt 2026-11-23 — Phase 2 Spa UI:** E64 Public đọc ca/slot, không ghi DB; active ca left join slot đúng ngày, nghỉ/đóng/missing slot không nhận khách. Không trả counters/employee/private data; E03/E04 vẫn quyết định sức chứa. Ngày ngoài khoảng hoặc sai format: 400 VALIDATION_FAILED; hạ tầng: 503 TEMPORARY_FAILURE. Sort gioBatDau rồi maCa.
 
