@@ -255,6 +255,11 @@ export const ENUM_BADGES = {
   },
 
   // SizeBand
+  ActiveState: {
+    ACTIVE: { label: "Đang hoạt động", colorClass: "bg-emerald-50 text-emerald-800 border-emerald-200", dotClass: "bg-emerald-500" },
+    INACTIVE: { label: "Đã tắt", colorClass: "bg-slate-100 text-slate-600 border-slate-200", dotClass: "bg-slate-400" },
+  },
+
   SizeBand: {
     S: { label: "Size S", colorClass: "bg-slate-100 text-slate-700 border-slate-200", dotClass: "bg-slate-500" },
     M: { label: "Size M", colorClass: "bg-slate-100 text-slate-700 border-slate-200", dotClass: "bg-slate-500" },

@@ -213,6 +213,21 @@ describe("live session and permissions", () => {
     });
   }
 
+  // Live auth/me is authoritative: serve the canonical Employee that matches the restored cache.
+  function respondToMe(user) {
+    const me = {
+      maNhanVien: user.maNhanVien ?? user.id,
+      tenNhanVien: user.tenNhanVien ?? "Nhân viên thử nghiệm",
+      tenDangNhap: user.tenDangNhap ?? "staff-test",
+      vaiTro: user.vaiTro ?? user.role,
+      quyen: user.quyen ?? [],
+      dangHoatDong: user.dangHoatDong ?? user.isActive,
+    };
+    liveHttpClient.defaults.adapter = async (config) => ({
+      config, data: { success: true, data: me }, status: 200, statusText: "", headers: {},
+    });
+  }
+
   function persistUser(user) {
     localStorage.setItem("petspa_auth_token", "test-access-token");
     localStorage.setItem("petspa_auth_user", JSON.stringify(user));
@@ -310,12 +325,14 @@ describe("live session and permissions", () => {
   it("recreates demo storage when a restored live role changes", async () => {
     sessionStorage.setItem("petspa_mock_session", "{invalid demo JSON");
     persistUser({ id: 9, role: "ADMIN", isActive: true });
+    respondToMe({ id: 9, role: "ADMIN", isActive: true });
     await auth.initAuth();
 
     expect(auth.user).toMatchObject({ maNhanVien: 9, id: 9, vaiTro: "ADMIN" });
     expect(JSON.parse(sessionStorage.getItem("petspa_mock_session"))).toEqual({ id: 1 });
 
     persistUser(employee);
+    respondToMe(employee);
     await auth.initAuth();
 
     expect(auth.user).toMatchObject({ maNhanVien: 1, id: 1, vaiTro: "STAFF" });
@@ -431,6 +448,7 @@ describe("live session and permissions", () => {
     ["CHECKIN_PERFORM", "CHECKIN_PERFORM"],
   ])("uses %s for the live %s capability", async (permission, capability) => {
     persistUser({ ...employee, quyen: [permission] });
+    respondToMe({ ...employee, quyen: [permission] });
     await auth.initAuth();
 
     expect(auth.can(permission)).toBe(true);
@@ -439,6 +457,7 @@ describe("live session and permissions", () => {
 
   it("denies live staff without explicit permissions despite a legacy workGroup", async () => {
     persistUser({ ...employee, quyen: undefined, workGroup: "RECEPTION" });
+    respondToMe({ ...employee, quyen: [] });
     await auth.initAuth();
 
     expect(auth.user).toMatchObject({ quyen: [], permissions: [] });
@@ -449,6 +468,7 @@ describe("live session and permissions", () => {
 
   it("grants active live admins all UI capabilities without requiring grants", async () => {
     persistUser({ ...employee, vaiTro: "ADMIN", quyen: [] });
+    respondToMe({ ...employee, vaiTro: "ADMIN", quyen: [] });
     await auth.initAuth();
 
     expect([

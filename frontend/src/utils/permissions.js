@@ -7,6 +7,7 @@ const grants = {
     "FINANCE_MANAGE",
     "STAFF_MANAGE",
     "SYSTEM_MANAGE",
+    "EMAIL_OUTBOX_MANAGE",
   ],
   RECEPTION: ["BOOKING_READ", "BOOKING_MANAGE", "SCHEDULE_SELF"],
   SPA: ["BOOKING_READ", "CARE_UPDATE", "SCHEDULE_SELF"],
@@ -57,6 +58,11 @@ export function canAccess(user, capability) {
   if (user.maNhanVien != null) {
     if ((user.dangHoatDong ?? user.isActive) === false) return false;
     const permissions = Array.isArray(user.quyen) ? user.quyen : [];
+    // Mirrors backend E65/E66: Admin role AND an explicit SYSTEM_CONFIG grant. No Admin override, no implicit grant.
+    if (capability === "EMAIL_OUTBOX_MANAGE")
+      return user.vaiTro === "ADMIN" && permissions.includes("SYSTEM_CONFIG");
+    if (capability === "EMPLOYEE_PERMISSIONS_MANAGE")
+      return (user.dangHoatDong ?? user.isActive) === true && user.vaiTro === "ADMIN" && permissions.includes("PERMISSION_MANAGE");
     const required = liveUiPermissions.get(capability);
     if (capability === "REPORT_READ" || required?.includes("REPORT_READ"))
       return permissions.includes("REPORT_READ");
@@ -75,6 +81,7 @@ export function canAccess(user, capability) {
   }
 
   if (user.isActive === false) return false;
+  if (capability === "EMPLOYEE_PERMISSIONS_MANAGE") return user.vaiTro === "ADMIN";
   const group =
     user.vaiTro === "ADMIN"
       ? "ADMIN"

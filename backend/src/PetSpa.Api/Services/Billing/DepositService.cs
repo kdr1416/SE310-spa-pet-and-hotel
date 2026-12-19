@@ -8,12 +8,14 @@ using PetSpa.Api.Services.Storage;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Billing;
 using PetSpa.Core.DTOs.Booking;
+using PetSpa.Core.DTOs.Notification;
 using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Entities.Scheduling;
 using PetSpa.Core.Enums;
 using PetSpa.Core.Interfaces.Billing;
+using PetSpa.Core.Interfaces.Notification;
 
 namespace PetSpa.Api.Services.Billing;
 
@@ -38,7 +40,7 @@ public sealed class DepositService(
     IDepositExpiryService depositExpiry,
     IBillingSettlementHelper billingSettlement,
     IFileStorageService fileStorage,
-    IEmailSender emailSender,
+    IEmailOutbox emailOutbox,
     TimeProvider clock) : IDepositService
 {
     private const string ConfirmPermission = "DEPOSIT_CONFIRM";
@@ -123,8 +125,10 @@ public sealed class DepositService(
         var now = clock.GetUtcNow();
 
         // Kiểm tra quá hạn 30 phút dưới khóa (M2-11 / M2-L06)
+        var expiredOnConfirm = false;
         if (deposit.TrangThaiYeuCau == DepositRequestState.CHO_THU && now >= deposit.HetHanAt)
         {
+            expiredOnConfirm = true;
             if (context.Database.IsRelational())
             {
                 await depositExpiry.ExpireLockedBookingDepositAsync(booking, now, ct);
@@ -133,6 +137,8 @@ public sealed class DepositService(
             {
                 ExpireInMemoryBookingDeposit(booking, deposit, now);
             }
+            if (!string.IsNullOrWhiteSpace(booking.EmailSnapshot))
+                booking.EmailDelivery = "QUEUED";
         }
 
         var paymentMethod = Enum.Parse<PaymentMethod>(request.PhuongThuc);
@@ -204,6 +210,8 @@ public sealed class DepositService(
             var dto = MapDepositDto(booking, deposit);
             RecordAudit(actorId, role.Value, ConfirmPermission, "TienCoc", deposit.Id, request.RequestId, fingerprint, traceId, now, dto);
             await context.SaveChangesAsync(ct);
+            if (expiredOnConfirm)
+                await emailOutbox.EnqueueAsync(new EnqueueEmailRequest("BOOKING_CANCELLED", booking.Id), ct);
             if (tx is not null) await tx.CommitAsync(ct);
 
             return new CommandResult<DepositDto>(ApiResponse<DepositDto>.Ok(dto, "Ghi nhận thu cọc thành công."), IsReplay: false);
@@ -455,24 +463,16 @@ public sealed class DepositService(
 
             billingSettlement.TryTransitionBookingTerminalState(booking, now);
 
+            if (!string.IsNullOrWhiteSpace(booking.EmailSnapshot))
+                booking.EmailDelivery = "QUEUED";
+
             var dto = MapRefundDto(refund, includeInternalDetails: true);
             RecordAudit(actorId, role.Value, "DEPOSIT_REFUND_CONFIRM", "HoanCoc", refund.Id, request.RequestId, fingerprint, traceId, now, dto);
 
             await context.SaveChangesAsync(ct);
+            await emailOutbox.EnqueueAsync(
+                new EnqueueEmailRequest("REFUND_CONFIRMED", booking.Id) { HoanCocId = refund.Id }, ct);
             if (tx is not null) await tx.CommitAsync(ct);
-
-            if (!string.IsNullOrWhiteSpace(booking.EmailSnapshot))
-            {
-                try
-                {
-                    await emailSender.SendRefundConfirmedAsync(
-                        booking.EmailSnapshot, booking.TrackingCode, refund.Id, refund.SoTien, refund.HoanAt.Value, ct);
-                }
-                catch
-                {
-                    // Bỏ qua lỗi SMTP tạm thời sau khi đã commit giao dịch hoàn tiền
-                }
-            }
 
             return new CommandResult<RefundDto>(ApiResponse<RefundDto>.Ok(dto, "Xác nhận đã hoàn tiền cọc thành công."), IsReplay: false);
         }

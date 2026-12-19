@@ -8,11 +8,13 @@ using PetSpa.Api.Data;
 using PetSpa.Api.Services.Billing;
 using PetSpa.Api.Services.Storage;
 using PetSpa.Core.DTOs.Booking;
+using PetSpa.Core.DTOs.Notification;
 using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Scheduling;
 using PetSpa.Core.Enums;
 using PetSpa.Core.Interfaces.Billing;
+using PetSpa.Core.Interfaces.Notification;
 
 namespace PetSpa.Api.Services.Booking;
 
@@ -32,7 +34,7 @@ public sealed class BookingCreateService(
     TimeProvider clock,
     BookingProofService proofs,
     IFileStorageService storage,
-    IEmailSender email,
+    IEmailOutbox emailOutbox,
     ILogger<BookingCreateService> logger)
 {
     private const int MaximumPhotoBytes = 5 * 1024 * 1024;
@@ -298,16 +300,16 @@ public sealed class BookingCreateService(
                 {
                     demand.Slot.SlotDaDat += demand.Pets;
                     demand.Slot.PhutDaGiu += (int)demand.Minutes;
-                    if (SpaCapacityCalculator.TemporaryDemoBypassCapacity)
-                    {
-                        if (demand.Slot.SlotDaDat > demand.Slot.TongSlot) demand.Slot.TongSlot = demand.Slot.SlotDaDat;
-                        if (demand.Slot.PhutDaGiu > demand.Slot.TranPhut) demand.Slot.TranPhut = demand.Slot.PhutDaGiu;
-                    }
                     demand.Slot.UpdatedAt = now;
                 }
 
                 if (!await SaveWithUniqueTrackingCodeAsync(booking, cancellationToken))
                     return TemporaryFailure();
+
+                if (!string.IsNullOrWhiteSpace(booking.EmailSnapshot))
+                {
+                    booking.EmailDelivery = "QUEUED";
+                }
 
                 response = BookingProjection.Project(booking);
                 mocCuoiCa = isInternal ? booking.MocCuoiCa : null;
@@ -331,15 +333,14 @@ public sealed class BookingCreateService(
                             .SetProperty(challenge => challenge.UpdatedAt, now), cancellationToken);
                 }
 
+                await emailOutbox.EnqueueAsync(new EnqueueEmailRequest("BOOKING_CREATED", booking.Id), cancellationToken);
+
                 preserveUploads = true;
                 if (transaction is not null)
                     await transaction.CommitAsync(CancellationToken.None);
             }
 
-            return new BookingCreateResult(
-                response with { EmailDelivery = await DeliverEmailAsync(response) },
-                RiskBadge: riskBadge,
-                MocCuoiCa: mocCuoiCa);
+            return new BookingCreateResult(response, RiskBadge: riskBadge, MocCuoiCa: mocCuoiCa);
         }
         catch (DbUpdateException exception) when (IsUniqueViolation(exception, RequestIndex))
         {
@@ -659,37 +660,6 @@ public sealed class BookingCreateService(
             }
         }
         return false;
-    }
-
-    private async Task<string> DeliverEmailAsync(BookingResponse response)
-    {
-        var attemptedAt = DateTimeOffset.UtcNow;
-        var result = "FAILED";
-        try
-        {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            await email.SendTrackingCodeAsync(response.LienHe.Email, response.TrackingCode, timeout.Token);
-            result = "SENT";
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning("Tracking email failed for booking {BookingId}. Failure type: {FailureType}.",
-                response.MaDon, exception.GetType().Name);
-        }
-
-        try
-        {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await db.DonDatLichSet.Where(booking => booking.Id == response.MaDon)
-                .ExecuteUpdateAsync(update => update.SetProperty(booking => booking.EmailDelivery, result)
-                    .SetProperty(booking => booking.EmailAttemptAt, attemptedAt), timeout.Token);
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning("Could not record tracking email result for booking {BookingId}. Failure type: {FailureType}.",
-                response.MaDon, exception.GetType().Name);
-        }
-        return result;
     }
 
     private async Task DeleteOrphanAsync(string path)

@@ -352,7 +352,14 @@ public sealed class DepositsRefundsEndpointTests
         confirmedRefund.TrangThai.Should().Be("DA_HOAN");
         confirmedRefund.ThamChieu.Should().Be("***8888");
         storage.UploadedCount.Should().Be(1);
-        email.RefundEmailsSent.Should().Be(1);
+        email.RefundEmailsSent.Should().Be(0);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var verifyDb = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            (await verifyDb.EmailOutboxSet.Where(x => x.DonDatLichId == seed.BookingId && x.Loai == "REFUND_CONFIRMED").ToListAsync())
+                .Should().ContainSingle();
+        }
 
         // 4. E43 & E46: Kiểm tra phân trang danh sách cọc và hoàn cọc
         using var pageDepResp = await client.GetAsync("/api/internal/deposits?trang=1&kichThuocTrang=10&trangThai=DA_DAP_UNG");

@@ -4,6 +4,7 @@ using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Billing;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Care;
+using PetSpa.Core.DTOs.Notification;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Care;
 using PetSpa.Core.Entities.Identity;
@@ -497,6 +498,8 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
 
         booking.TongTamTinh = Math.Max(0m, booking.TongTamTinh - (line.GiaChot ?? 0m));
         booking.UpdatedAt = now;
+        if (!string.IsNullOrWhiteSpace(booking.EmailSnapshot))
+            booking.EmailDelivery = "QUEUED";
 
         line.TrangThai = OrderServiceState.HUY;
         line.HuyAt = now;
@@ -510,7 +513,8 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
 
         await dbContext.SaveChangesAsync(cancellationToken);
         return new CareResult<OrderService>(200, CareProjection.OrderService(line),
-            AssigneeId: pet.NhanVienId, Action: "EXTRA_SERVICE_CANCEL");
+            AssigneeId: pet.NhanVienId, Action: "EXTRA_SERVICE_CANCEL",
+            EmailEvent: new EnqueueEmailRequest("SERVICES_CHANGED", booking.Id));
     }
 
     private async Task<(bool Allowed, string? OverrideReason)> AuthorizeAssignmentAsync(

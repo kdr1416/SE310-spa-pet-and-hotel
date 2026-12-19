@@ -13,7 +13,10 @@ public static class NotificationExtensions
         services.TryAddScoped<IEmailOutbox, EmailOutboxService>();
         services.TryAddScoped<EmailTemplateRenderer>();
         services.TryAddScoped<IOutboxEmailSender, SmtpEmailSender>();
+        services.TryAddScoped<EmailOutboxAdminService>();
         services.AddHostedService<EmailOutboxWorker>();
+        services.AddHostedService<EmailOutboxRetentionService>();
+        services.AddHostedService<ReminderScheduler>();
         return services;
     }
 }
