@@ -11,6 +11,7 @@ public static class NotificationExtensions
     {
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<IEmailOutbox, EmailOutboxService>();
+        services.TryAddSingleton<OtpCodeDeriver>();
         services.TryAddScoped<EmailTemplateRenderer>();
         services.TryAddScoped<IOutboxEmailSender, SmtpEmailSender>();
         services.TryAddScoped<EmailOutboxAdminService>();

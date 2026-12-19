@@ -32,6 +32,12 @@ public sealed class EmailOutboxService(PetSpaDbContext db, TimeProvider clock) :
                 throw new ArgumentException("Tracking bookings must share one email snapshot.");
             recipient = bookings[0].EmailSnapshot;
         }
+        else if (request.Loai == "OTP_CHALLENGE")
+        {
+            if (id is not null || request.ChallengeId is null || string.IsNullOrWhiteSpace(request.MucDich) || request.Recipient is null)
+                throw new ArgumentException("OTP_CHALLENGE requires ChallengeId, MucDich and Recipient without a booking association.");
+            recipient = request.Recipient;
+        }
         else
         {
             recipient = await db.DonDatLichSet.AsNoTracking().Where(x => x.Id == id)
@@ -46,6 +52,7 @@ public sealed class EmailOutboxService(PetSpaDbContext db, TimeProvider clock) :
                 && request.BatDauMoi is not null && request.KetThucMoi is not null => $"BOOKING_RESCHEDULED:{id}:{request.RequestId}",
             "REMINDER_24H" when request.NgayNhac is not null && request.CaId is not null => $"REMINDER_24H:{id}:{request.NgayNhac:yyyy-MM-dd}:{request.CaId}",
             "REFUND_CONFIRMED" when request.HoanCocId is not null => $"REFUND_CONFIRMED:{request.HoanCocId}",
+            "OTP_CHALLENGE" => $"OTP_CHALLENGE:{request.ChallengeId:N}",
             "SERVICES_CHANGED" or "TRACKING_RESEND" => null,
             _ => throw new ArgumentException("Unsupported email event or missing event parameters.")
         };
@@ -56,7 +63,8 @@ public sealed class EmailOutboxService(PetSpaDbContext db, TimeProvider clock) :
         {
             HoanCocId = request.HoanCocId, BatDauCu = request.BatDauCu, KetThucCu = request.KetThucCu,
             BatDauMoi = request.BatDauMoi, KetThucMoi = request.KetThucMoi,
-            DanhSachMaDon = request.DanhSachMaDon?.Distinct().Order().ToArray()
+            DanhSachMaDon = request.DanhSachMaDon?.Distinct().Order().ToArray(),
+            ChallengeId = request.ChallengeId, MucDich = request.MucDich
         }, Json);
         var now = clock.GetUtcNow();
         var earliest = request.Loai == "SERVICES_CHANGED" ? now.AddMinutes(10) : now;
