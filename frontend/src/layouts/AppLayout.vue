@@ -166,14 +166,15 @@ const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
 const deniedNotice = ref(false);
-watch(() => route.query.denied, value => {
-  if (value !== "1") return;
-  deniedNotice.value = true;
-  const query = { ...route.query };
-  delete query.denied;
-  router.replace({ query });
+// One watcher: a denied redirect changes path and query in the same tick, so two watchers raced (W2-R03).
+watch(() => [route.path, route.query.denied], ([path, denied], old) => {
+  if (denied === "1") {
+    deniedNotice.value = true;
+    const query = { ...route.query };
+    delete query.denied;
+    router.replace({ query });
+  } else if (old && path !== old[0]) deniedNotice.value = false;
 }, { immediate: true });
-watch(() => route.path, () => { deniedNotice.value = false; });
 
 const menuGroups = computed(() => {
   if (auth.isAdmin) {

@@ -35,7 +35,7 @@
               {{ pet.tenThuCung }} · {{ pet.loaiPet === "MEO" ? "Mèo" : "Chó" }} · Hồ sơ đã lưu
             </span>
           </legend>
-          <button v-if="pets.length > 1" type="button" class="btn !py-1 text-xs" @click="pets.splice(i, 1)">Xóa thú cưng {{ i + 1 }}</button>
+          <button v-if="pets.length > 1" type="button" class="btn !py-1 text-xs" @click="requestRemovePet(pet)">Xóa thú cưng {{ i + 1 }}</button>
         </div>
 
         <div class="grid gap-3 sm:grid-cols-3">
@@ -355,7 +355,7 @@
       @update:visible="v => { if (!v) pendingRemoval = null; }"
     >
       <div v-if="pendingRemoval" data-testid="remove-pet-dialog" class="space-y-4">
-        <p class="text-sm">Bỏ <strong>{{ pendingRemoval.tenThuCung }}</strong> khỏi đơn? Các dịch vụ và phòng đã chọn cho bé sẽ mất.</p>
+        <p class="text-sm">Bỏ <strong>{{ pendingRemoval.tenThuCung || `thú cưng ${pets.indexOf(pendingRemoval) + 1}` }}</strong> khỏi đơn? Thông tin, dịch vụ, phòng và ảnh đã nhập cho bé sẽ mất.</p>
         <div class="flex flex-wrap justify-end gap-2">
           <button type="button" class="btn" data-testid="remove-pet-cancel" @click="pendingRemoval = null">Giữ lại</button>
           <button type="button" class="btn-danger" data-testid="remove-pet-confirm" @click="confirmRemoval">Bỏ khỏi đơn</button>
@@ -404,6 +404,7 @@ const newPet = (preset = null) => ({
   comboId: "",
   roomId: "",
   ghiChuDiUng: preset?.ghiChuDiUng ?? "",
+  savedAllergyNote: preset?.ghiChuDiUng ?? "",
   vaccinationFile: null,
 });
 const pets = ref([newPet()]), error = ref(""), errors = ref([]), errorSummary = ref(null), pendingRemoval = ref(null);
@@ -520,10 +521,7 @@ function isBlankPet(pet) {
 function toggleSuggestedPet(suggested) {
   const existingIndex = pets.value.findIndex(pet => pet.maThuCung === suggested.maThuCung);
   if (existingIndex !== -1) {
-    const existing = pets.value[existingIndex];
-    const hasSelections = Boolean(existing.comboId || existing.serviceIds?.length || existing.roomId);
-    if (hasSelections) pendingRemoval.value = existing;
-    else removePet(existing);
+    requestRemovePet(pets.value[existingIndex]);
     return;
   }
   const entry = newPet(suggested);
@@ -534,6 +532,15 @@ function toggleSuggestedPet(suggested) {
   }
 }
 
+// W2-R02: anything the user typed or picked asks first; a saved profile alone is restorable with one click.
+function hasPetData(pet) {
+  return Boolean((!pet.maThuCung && (pet.tenThuCung || pet.giong)) || pet.canNangKhaiBao > 0 || pet.serviceIds?.length
+    || pet.comboId || pet.roomId || pet.vaccinationFile || pet.ghiChuDiUng !== pet.savedAllergyNote);
+}
+function requestRemovePet(pet) {
+  if (hasPetData(pet)) pendingRemoval.value = pet;
+  else removePet(pet);
+}
 function removePet(pet) {
   const index = pets.value.indexOf(pet);
   if (index !== -1) pets.value.splice(index, 1);
@@ -548,7 +555,8 @@ function confirmRemoval() {
 let preselectApplied = false;
 function applyPreselect() {
   const q = props.preselect;
-  if (preselectApplied || props.internalMode || !q || !catalog.value.services.length) return;
+  // Called only after a successful catalog load; each id is matched against its own active list (W2-R04).
+  if (preselectApplied || props.internalMode || !q) return;
   preselectApplied = true;
   const pet = pets.value[0];
   if (!pet || !isBlankPet(pet)) return;

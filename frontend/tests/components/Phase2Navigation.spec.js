@@ -111,6 +111,32 @@ it("Wave2 T12 denied route goes to the role home with denied=1, and the layout e
   expect(router.currentRoute.value.path).toBe("/staff/care-tasks");
   wrapper.unmount();
 });
+it("W2-R03 a mounted layout keeps the denied notice across a different-path redirect, clears it on the next navigation", async () => {
+  const pinia = signIn(careOnlyStaff);
+  await router.push("/staff/settings");
+  const wrapper = mount(AppLayout, { global: { plugins: [pinia, router], stubs: { RouterView: true, BookingNotifications: true } } });
+  const tick = () => new Promise(resolve => setTimeout(resolve));
+  await router.push("/admin/overview"); // different path: settings -> care-tasks?denied=1
+  await tick();
+  expect(router.currentRoute.value.fullPath).toBe("/staff/care-tasks");
+  expect(wrapper.find('[data-testid="access-denied"]').exists()).toBe(true);
+
+  await router.push("/staff/bookings"); // same path: care-tasks -> care-tasks?denied=1
+  await tick();
+  expect(router.currentRoute.value.fullPath).toBe("/staff/care-tasks");
+  expect(wrapper.find('[data-testid="access-denied"]').exists()).toBe(true);
+
+  await router.push("/staff/settings");
+  await tick();
+  expect(wrapper.find('[data-testid="access-denied"]').exists()).toBe(false);
+  wrapper.unmount();
+
+  await router.push("/staff/care-tasks"); // "refresh" on the stripped URL shows nothing
+  const again = mount(AppLayout, { global: { plugins: [pinia, router], stubs: { RouterView: true, BookingNotifications: true } } });
+  await tick();
+  expect(again.find('[data-testid="access-denied"]').exists()).toBe(false);
+  again.unmount();
+});
 it("Wave2 T12 an unauthenticated visitor still goes to login, not the denied notice", async () => {
   const pinia = signIn(careOnlyStaff);
   useAuthStore(pinia).token = null; useAuthStore(pinia).user = null;

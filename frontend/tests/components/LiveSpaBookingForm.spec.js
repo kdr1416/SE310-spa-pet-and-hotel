@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { mount, flushPromises } from "@vue/test-utils";
-import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   catalog: vi.fn(),
@@ -341,7 +341,8 @@ it("service not selected shows inline error per pet", async () => {
 });
 
 it("pet 2 error uses stable key after removing pet 1", async () => {
-  const wrapper = mount(LiveSpaBookingForm);
+  const DialogStub = { props: ["visible"], template: '<section v-if="visible" role="dialog"><slot /></section>' };
+  const wrapper = mount(LiveSpaBookingForm, { global: { stubs: { Dialog: DialogStub } } });
   await flushPromises();
   await wrapper.findAll("button").find((b) => b.text().includes("Thêm thú cưng")).trigger("click");
   await wrapper.findAll('[data-testid="pet-name"]')[0].setValue("Milo");
@@ -355,6 +356,7 @@ it("pet 2 error uses stable key after removing pet 1", async () => {
   expect(wrapper.get('[role="alert"]').text()).toContain("Thú cưng 2: Nhập cân nặng");
 
   await wrapper.findAll("button").find((b) => b.text() === "Xóa thú cưng 1").trigger("click");
+  await wrapper.get('[data-testid="remove-pet-confirm"]').trigger("click"); // pet 1 has data (W2-R02)
   await flushPromises();
   const remaining = wrapper.findAll('[data-testid="weight"]');
   expect(remaining).toHaveLength(1);
@@ -618,6 +620,24 @@ it("applies preselect only to pet 1, once, and never over user edits", async () 
   expect(wrapper.findAll('[data-testid="service-card-8"]')[1].attributes("aria-pressed")).toBe("false");
 });
 
+it("W2-R04 preselects a Hotel room even when the Spa list is empty", async () => {
+  catalogWith({ services: [] });
+  const wrapper = mount(LiveSpaBookingForm, { props: { preselect: { phong: "2" } } });
+  await flushPromises();
+  expect(pressed(wrapper, "room-card-2")).toBe("true");
+});
+
+it("W2-R04 never preselects an inactive room or combo", async () => {
+  catalogWith({ rooms: [{ id: 2, tenPhong: "VIP", isActive: false, giaTheoNgay: 200000 }], combos: [{ id: 3, tenCombo: "Cũ", isActive: false, giaCombo: 1, thanhPhan: [] }] });
+  for (const preselect of [{ phong: "2" }, { combo: "3" }]) {
+    const wrapper = mount(LiveSpaBookingForm, { props: { preselect } });
+    await flushPromises();
+    const picked = wrapper.findAll('[aria-pressed="true"]').map(b => b.attributes("data-testid"));
+    expect(picked.filter(id => id !== "room-card-none")).toEqual([]);
+    wrapper.unmount();
+  }
+});
+
 it("ignores preselect in internal counter mode", async () => {
   catalogWith();
   const wrapper = mount(LiveSpaBookingForm, { props: { internalMode: true, preselect: { dichVu: "8" } } });
@@ -647,4 +667,49 @@ it("labels the vaccination upload in Vietnamese", async () => {
   await flushPromises();
   expect(wrapper.get('[data-testid="vaccination-upload"]').text()).toContain("Chọn ảnh");
   expect(wrapper.get('[data-testid="vaccination-upload"]').text()).toContain("Chưa chọn ảnh");
+});
+
+// W2-R02: the "Xóa thú cưng N" button shares the suggested-pet removal path
+describe("W2-R02 pet removal confirmation", () => {
+  const DialogStub = { props: ["visible", "header"], emits: ["update:visible"], template: '<section v-if="visible" role="dialog" :aria-label="header"><slot /></section>' };
+  const mountForm = async () => {
+    const w = mount(LiveSpaBookingForm, { global: { stubs: { Dialog: DialogStub } } });
+    await flushPromises();
+    await w.findAll("button").find((b) => b.text().includes("Thêm thú cưng")).trigger("click");
+    return w;
+  };
+  const removeBtn = (w, n) => w.findAll("button").find((b) => b.text() === `Xóa thú cưng ${n}`);
+
+  it("removes a fully empty pet immediately", async () => {
+    const w = await mountForm();
+    await w.findAll('[data-testid="pet-name"]')[0].setValue("Milo");
+    await removeBtn(w, 2).trigger("click");
+    expect(w.find('[data-testid="remove-pet-dialog"]').exists()).toBe(false);
+    expect(w.findAll('[data-testid="pet-name"]')).toHaveLength(1);
+    expect(w.get('[data-testid="pet-name"]').element.value).toBe("Milo");
+  });
+
+  it("asks before removing a pet with data; cancel keeps it, confirm removes only that pet", async () => {
+    const w = await mountForm();
+    await w.findAll('[data-testid="pet-name"]')[0].setValue("Milo");
+    await w.findAll('[data-testid="pet-name"]')[1].setValue("Su");
+    await w.findAll('[data-testid="weight"]')[1].setValue("6");
+    await removeBtn(w, 1).trigger("click");
+    expect(w.get('[data-testid="remove-pet-dialog"]').text()).toContain("Milo");
+    await w.get('[data-testid="remove-pet-cancel"]').trigger("click");
+    expect(w.findAll('[data-testid="pet-name"]').map((i) => i.element.value)).toEqual(["Milo", "Su"]);
+
+    await removeBtn(w, 1).trigger("click");
+    await w.get('[data-testid="remove-pet-confirm"]').trigger("click");
+    expect(w.findAll('[data-testid="pet-name"]').map((i) => i.element.value)).toEqual(["Su"]);
+    expect(w.get('[data-testid="weight"]').element.value).toBe("6");
+    expect(removeBtn(w, 1)).toBeUndefined();
+  });
+
+  it("treats a selected service alone as data", async () => {
+    const w = await mountForm();
+    await w.findAll('[data-testid="service-card-8"]')[1].trigger("click");
+    await removeBtn(w, 2).trigger("click");
+    expect(w.get('[data-testid="remove-pet-dialog"]').text()).toContain("thú cưng 2");
+  });
 });

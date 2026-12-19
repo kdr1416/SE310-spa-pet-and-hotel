@@ -302,6 +302,23 @@ describe("LiveSpaBookingForm — remove suggested pet confirmation (T11)", () =>
     confirmSpy.mockRestore();
   });
 
+  it("W2-R02 untouched suggested pet leaves at once; one with a weight asks first", async () => {
+    const wrapper = mount(LiveSpaBookingForm, { props: { internalMode: true }, global: { stubs: { Dialog: DialogStub } } });
+    await flushPromises();
+    await wrapper.get('[data-testid="phone"]').setValue("0912345678");
+    await vi.advanceTimersByTimeAsync(300);
+    await flushPromises();
+    await wrapper.get('[data-testid="pet-suggestion-11"]').trigger("click");
+    await wrapper.get('[data-testid="pet-suggestion-11"]').trigger("click");
+    expect(wrapper.find('[data-testid="remove-pet-dialog"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("Milo · Chó · Hồ sơ đã lưu");
+
+    await wrapper.get('[data-testid="pet-suggestion-11"]').trigger("click");
+    await wrapper.get('[data-testid="weight"]').setValue("4");
+    await wrapper.get('[data-testid="pet-suggestion-11"]').trigger("click");
+    expect(wrapper.get('[data-testid="remove-pet-dialog"]').text()).toContain("Milo");
+  });
+
   it("removes the pet after confirming in the dialog", async () => {
     const { wrapper, confirmSpy } = await withSelectedMilo();
     await wrapper.get('[data-testid="remove-pet-confirm"]').trigger("click");
