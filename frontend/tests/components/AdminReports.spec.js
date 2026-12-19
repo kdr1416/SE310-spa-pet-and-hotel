@@ -498,6 +498,168 @@ describe("Wave 3 reports", () => {
       expect(term.element.nextElementSibling?.textContent.trim()).toBe(count);
     }
   });
+
+  it.each([
+    [{ warning: 0, blocked: 0, datNguongDeXuat: 0 }],
+    [{ warning: 2, blocked: 1, datNguongDeXuat: 4 }],
+  ])("renders the real E72 ruiRo counts %j instead of the empty-state text", async (ruiRo) => {
+    routeState.query = { tab: "customers" };
+    getCustomers.mockResolvedValue({ success: true, data: {
+      khachMoi: 0, khachQuayLai: 0, topDichVu: [], topKhach: [], ruiRo,
+    } });
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("Chưa có số liệu cảnh báo.");
+    const text = wrapper.text().replace(/\s+/g, " ");
+    expect(text).toContain(String(ruiRo.warning));
+    expect(text).toContain(String(ruiRo.blocked));
+    expect(text).toContain(String(ruiRo.datNguongDeXuat));
+  });
+});
+
+describe("Report export locking and Customers range limit", () => {
+  const kpiItem = (id, name) => ({
+    maNhanVien: id, tenNhanVien: name, soCaApproved: 1, soPetHoanTat: 2, phutDichVu: 30,
+    petTrenCa: 2, tyLeDungHan: null, diemDanhGiaTb: null,
+    chuoi: [{ kyTuNgay: "2026-12-12", kyDenNgay: "2026-12-12", soCaApproved: 1, soPetHoanTat: 2, phutDichVu: 30, petTrenCa: 2 }],
+  });
+  const kpiData = (...items) => ({ success: true, data: { items } });
+  const exportButtons = (wrapper) => wrapper.findAll("button").filter((b) => b.text().startsWith("Xuất CSV"));
+  const applyFrom = async (wrapper, tuNgay) => {
+    await wrapper.get('[data-testid="filter-tu-ngay"]').setValue(tuNgay);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+  };
+
+  beforeEach(() => {
+    getStaffKpi.mockReset();
+    getCustomers.mockReset();
+  });
+
+  it("locks KPI export while the next period loads, then exports only the new data", async () => {
+    routeState.query = { tab: "kpi" };
+    getStaffKpi.mockResolvedValueOnce(kpiData(kpiItem(1, "Nhân viên A")));
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+    expect(exportButtons(wrapper).length).toBeGreaterThan(0);
+
+    let resolveNext;
+    getStaffKpi.mockReturnValueOnce(new Promise((resolve) => { resolveNext = resolve; }));
+    await wrapper.get('[data-testid="filter-tu-ngay"]').setValue("2026-12-01");
+    await wrapper.get("form").trigger("submit");
+    expect(wrapper.get("section").attributes("aria-busy")).toBe("true");
+    expect(wrapper.text()).not.toContain("Nhân viên A");
+    for (const button of exportButtons(wrapper)) {
+      expect(button.attributes("disabled")).toBeDefined();
+      await button.trigger("click");
+    }
+    expect(downloadCsvMock).not.toHaveBeenCalled();
+
+    resolveNext(kpiData(kpiItem(1, "Nhân viên B")));
+    await flushPromises();
+    await exportButtons(wrapper)[0].trigger("click");
+    expect(downloadCsvMock).toHaveBeenCalledTimes(1);
+    expect(downloadCsvMock.mock.calls[0][2]).toEqual([expect.objectContaining({ tenNhanVien: "Nhân viên B" })]);
+  });
+
+  it("keeps export locked and shows no previous data after a failed reload", async () => {
+    routeState.query = { tab: "kpi" };
+    getStaffKpi.mockResolvedValueOnce(kpiData(kpiItem(1, "Nhân viên A")));
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+
+    getStaffKpi.mockResolvedValueOnce({ success: false, message: "Máy chủ bận" });
+    await applyFrom(wrapper, "2026-12-01");
+    expect(wrapper.get('[role="alert"]').text()).toContain("Máy chủ bận");
+    expect(wrapper.text()).not.toContain("Nhân viên A");
+    expect(exportButtons(wrapper)).toHaveLength(0);
+    expect(downloadCsvMock).not.toHaveBeenCalled();
+  });
+
+  it("does not show or export KPI data after a fast switch to another tab", async () => {
+    routeState.query = { tab: "kpi" };
+    let resolveKpi;
+    getStaffKpi.mockReturnValueOnce(new Promise((resolve) => { resolveKpi = resolve; }));
+    let resolveCustomers;
+    getCustomers.mockReturnValueOnce(new Promise((resolve) => { resolveCustomers = resolve; }));
+    const wrapper = mount(AdminReportsView);
+    await wrapper.get('[data-testid="report-tab-customers"]').trigger("click");
+
+    resolveKpi(kpiData(kpiItem(1, "Nhân viên A")));
+    await flushPromises();
+    expect(wrapper.get("section").attributes("aria-busy")).toBe("true");
+    expect(wrapper.text()).not.toContain("Nhân viên A");
+    expect(exportButtons(wrapper)).toHaveLength(0);
+
+    resolveCustomers({ success: true, data: { khachMoi: 1, khachQuayLai: 0, topDichVu: [], topKhach: [], ruiRo: { warning: 0, blocked: 0, datNguongDeXuat: 0 } } });
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("Nhân viên A");
+    expect(wrapper.get("section").attributes("aria-busy")).toBe("false");
+  });
+
+  it("keeps the selected KPI employee when still present and resets only when missing", async () => {
+    routeState.query = { tab: "kpi" };
+    getStaffKpi.mockResolvedValueOnce(kpiData(kpiItem(1, "Nhân viên A"), kpiItem(2, "Nhân viên B")));
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+    const picker = () => wrapper.findAll("select").find((select) => !select.attributes("data-testid"));
+    await picker().setValue(2);
+
+    getStaffKpi.mockResolvedValueOnce(kpiData(kpiItem(1, "Nhân viên A"), kpiItem(2, "Nhân viên B")));
+    await applyFrom(wrapper, "2026-12-02");
+    expect(picker().element.value).toBe("2");
+
+    getStaffKpi.mockResolvedValueOnce(kpiData(kpiItem(1, "Nhân viên A")));
+    await applyFrom(wrapper, "2026-12-03");
+    expect(picker().element.value).toBe("1");
+  });
+
+  describe("Customers 92-day limit (R7.5)", () => {
+    const customers = { khachMoi: 0, khachQuayLai: 0, topDichVu: [], topKhach: [], ruiRo: { warning: 0, blocked: 0, datNguongDeXuat: 0 } };
+
+    it("warns instead of requesting more than 92 days and leaves the date filters unchanged", async () => {
+      routeState.query = { tab: "kpi" };
+      getStaffKpi.mockResolvedValue(kpiData(kpiItem(1, "Nhân viên A")));
+      const wrapper = mount(AdminReportsView);
+      await flushPromises();
+      await wrapper.get('[data-testid="filter-nhom"]').setValue("tuan");
+      await applyFrom(wrapper, "2026-08-15");
+
+      await wrapper.get('[data-testid="report-tab-customers"]').trigger("click");
+      await flushPromises();
+      expect(getCustomers).not.toHaveBeenCalled();
+      expect(wrapper.get('[role="alert"]').text()).toContain("92");
+      expect(wrapper.get('[data-testid="filter-tu-ngay"]').element.value).toBe("2026-08-15");
+      expect(wrapper.get('[data-testid="filter-den-ngay"]').element.value).toBe("2026-12-12");
+      expect(exportButtons(wrapper)).toHaveLength(0);
+    });
+
+    it.each([
+      ["2026-09-12", true], // 92 days inclusive
+      ["2026-09-11", false], // 93 days inclusive
+    ])("from %s: API called = %s", async (tuNgay, called) => {
+      routeState.query = { tab: "customers" };
+      getCustomers.mockResolvedValue({ success: true, data: customers });
+      const wrapper = mount(AdminReportsView);
+      await flushPromises();
+      getCustomers.mockClear();
+      await applyFrom(wrapper, tuNgay);
+      expect(getCustomers).toHaveBeenCalledTimes(called ? 1 : 0);
+      expect(wrapper.find('[role="alert"]').exists()).toBe(!called);
+    });
+
+    it("loads again once the range shrinks back to 92 days", async () => {
+      routeState.query = { tab: "customers" };
+      getCustomers.mockResolvedValue({ success: true, data: customers });
+      const wrapper = mount(AdminReportsView);
+      await flushPromises();
+      await applyFrom(wrapper, "2026-01-01");
+      getCustomers.mockClear();
+      await applyFrom(wrapper, "2026-09-12");
+      expect(getCustomers).toHaveBeenCalledWith({ tuNgay: "2026-09-12", denNgay: "2026-12-12" });
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    });
+  });
 });
 
 describe("AdminFinanceView link to Revenue Report (AC7.8)", () => {

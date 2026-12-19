@@ -78,9 +78,10 @@ import { dateLabel } from "@/utils/dates";
 const props = defineProps({ report: { type: Object, default: null } });
 const items = computed(() => props.report?.items ?? []);
 const selectedId = ref(null);
+// Giữ nhân viên đã chọn khi dữ liệu tạm rỗng (đang tải kỳ mới); chỉ đổi khi có dữ liệu mới không chứa người đó.
 watch(items, (rows) => {
-  if (!rows.some((row) => row.maNhanVien === selectedId.value)) {
-    selectedId.value = rows[0]?.maNhanVien ?? null;
+  if (rows.length && !rows.some((row) => row.maNhanVien === selectedId.value)) {
+    selectedId.value = rows[0].maNhanVien;
   }
 }, { immediate: true });
 
@@ -126,7 +127,7 @@ const comparisonColumns = [
     key: "diemDanhGiaTb",
     label: "Điểm đánh giá trung bình",
     type: "number",
-    tooltip: "Điểm đánh giá trung bình theo nhân viên. Hiển thị — khi chưa có dữ liệu gắn nhân viên.",
+    tooltip: "Trung bình số sao của các đánh giá tạo trong kỳ theo giờ Việt Nam, tính một lần cho mỗi nhân viên phụ trách pet được đánh giá. Hiển thị — khi không có đánh giá.",
   },
 ];
 function periodLabel(row) {

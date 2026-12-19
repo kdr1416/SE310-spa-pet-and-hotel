@@ -562,6 +562,142 @@ public sealed class TrackingService(
     private static string Hash(byte[] key, string label, string value) =>
         Convert.ToHexString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes($"petspa:tracking:v1:{label}:{value}")));
 
+    public async Task<(int StatusCode, ApiResponse<Acknowledged> Response)> UnlockAsync(
+        TrackingUnlockRequest request, int actorId, string traceId, CancellationToken cancellationToken)
+    {
+        var actor = await db.NhanVienSet.AsNoTracking()
+            .SingleOrDefaultAsync(e => e.Id == actorId && e.IsActive &&
+                e.NhanVienQuyenNhanVienItems.Any(g => g.MaQuyen == "TRACKING_UNLOCK"), cancellationToken);
+        if (actor is null)
+        {
+            return (StatusCodes.Status403Forbidden, ApiResponse<Acknowledged>.Fail(
+                "Bạn không có quyền mở khóa tra cứu tracking.", "FORBIDDEN", traceId: traceId));
+        }
+
+        if (!IPAddress.TryParse(request.Ip.Trim(), out var parsedIp))
+        {
+            return (StatusCodes.Status400BadRequest, ApiResponse<Acknowledged>.Fail(
+                "Địa chỉ IP không hợp lệ.", "VALIDATION_FAILED",
+                [new ApiErrorItem { Field = "ip", Message = "Địa chỉ IP không hợp lệ." }], traceId));
+        }
+
+        var configuredSecret = configuration["Tracking:SecretKey"];
+        var secret = string.IsNullOrWhiteSpace(configuredSecret) ? configuration["Jwt:SecretKey"] : configuredSecret;
+        if (string.IsNullOrWhiteSpace(secret))
+            throw new InvalidOperationException("Tracking:SecretKey hoặc Jwt:SecretKey chưa được cấu hình.");
+
+        var normalizedIp = parsedIp.IsIPv4MappedToIPv6 ? parsedIp.MapToIPv4() : parsedIp;
+        var key = Encoding.UTF8.GetBytes(secret);
+        var ipHash = Hash(key, "ip", normalizedIp.ToString());
+        var phoneHash = Hash(key, "phone", request.SoDienThoai.Trim());
+        var trimmedReason = request.LyDo.Trim();
+
+        var fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            op = "TRACKING_UNLOCK",
+            ipHash,
+            phoneHash,
+            lyDo = trimmedReason
+        }, JsonOptions)));
+
+        try
+        {
+            await using var transaction = db.Database.IsRelational()
+                ? await db.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+
+            if (db.Database.IsRelational())
+            {
+                var scopeLock = BinaryPrimitives.ReadInt64BigEndian(SHA256.HashData(
+                    Encoding.UTF8.GetBytes($"tracking:{ipHash}:{phoneHash}")));
+                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({scopeLock})", cancellationToken);
+            }
+
+            var replay = await db.AuditLogSet.AsNoTracking()
+                .SingleOrDefaultAsync(a => a.ActorId == actorId && a.HanhDong == "TRACKING_UNLOCK" && a.RequestId == request.RequestId, cancellationToken);
+            if (replay is not null)
+            {
+                if (replay.Fingerprint == fingerprint && replay.KetQua is not null &&
+                    JsonSerializer.Deserialize<Acknowledged>(replay.KetQua, JsonOptions) is { } cached)
+                {
+                    return (StatusCodes.Status200OK, ApiResponse<Acknowledged>.Ok(cached, "Yêu cầu đã được thực hiện."));
+                }
+
+                return (StatusCodes.Status409Conflict, ApiResponse<Acknowledged>.Fail(
+                    "RequestId đã được sử dụng với dữ liệu khác.", "IDEMPOTENCY_CONFLICT", traceId: traceId));
+            }
+
+            var entry = await db.BaoVeTrackingSet
+                .SingleOrDefaultAsync(x => x.KhoaIpHash == ipHash && x.KhoaSdtHash == phoneHash, cancellationToken);
+
+            var now = clock.GetUtcNow();
+            object? before = null;
+            if (entry is not null)
+            {
+                before = new
+                {
+                    entry.Id,
+                    entry.SoLanSai,
+                    entry.KhoaDen,
+                    entry.BatDauCuaSo,
+                    entry.MoAt,
+                    entry.MoBoiId
+                };
+
+                entry.SoLanSai = 0;
+                entry.KhoaDen = null;
+                entry.BatDauCuaSo = now;
+                entry.MoAt = now;
+                entry.MoBoiId = actorId;
+                entry.UpdatedAt = now;
+            }
+
+            var ack = new Acknowledged(true, "Đã mở khóa phạm vi tra cứu tracking.");
+            db.AuditLogSet.Add(new AuditLog
+            {
+                ActorId = actorId,
+                ActorLoai = actor.VaiTro.ToString(),
+                HanhDong = "TRACKING_UNLOCK",
+                LoaiDoiTuong = "BaoVeTracking",
+                DoiTuongId = entry?.Id,
+                LyDo = trimmedReason,
+                RequestId = request.RequestId,
+                Fingerprint = fingerprint,
+                TraceId = traceId[..Math.Min(40, traceId.Length)],
+                Truoc = before is null ? null : JsonSerializer.Serialize(before, JsonOptions),
+                Sau = JsonSerializer.Serialize(new { unlocked = true, existed = entry is not null }, JsonOptions),
+                KetQua = JsonSerializer.Serialize(ack, JsonOptions),
+                CreatedAt = now
+            });
+
+            await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+                await transaction.CommitAsync(CancellationToken.None);
+
+            return (StatusCodes.Status200OK, ApiResponse<Acknowledged>.Ok(ack, ack.ThongBao));
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ix_audit_log_actor_id_hanh_dong_request_id" })
+        {
+            db.ChangeTracker.Clear();
+            var replay = await db.AuditLogSet.AsNoTracking()
+                .SingleOrDefaultAsync(a => a.ActorId == actorId && a.HanhDong == "TRACKING_UNLOCK" && a.RequestId == request.RequestId, cancellationToken);
+            if (replay is not null && replay.Fingerprint == fingerprint && replay.KetQua is not null &&
+                JsonSerializer.Deserialize<Acknowledged>(replay.KetQua, JsonOptions) is { } cached)
+            {
+                return (StatusCodes.Status200OK, ApiResponse<Acknowledged>.Ok(cached, "Yêu cầu đã được thực hiện."));
+            }
+
+            return (StatusCodes.Status409Conflict, ApiResponse<Acknowledged>.Fail(
+                "RequestId đã được sử dụng với dữ liệu khác.", "IDEMPOTENCY_CONFLICT", traceId: traceId));
+        }
+        catch (Exception ex) when (ex is NpgsqlException { IsTransient: true } || ex.InnerException is NpgsqlException { IsTransient: true })
+        {
+            return (StatusCodes.Status503ServiceUnavailable, ApiResponse<Acknowledged>.Fail(
+                "Hệ thống đang bận, vui lòng thử lại.", "TEMPORARY_FAILURE", traceId: traceId));
+        }
+    }
+
     private static ApiResponse<TrackingResponse> NotFound() =>
         ApiResponse<TrackingResponse>.Fail("Không tìm thấy lịch hẹn với thông tin đã nhập.", "TRACKING_NOT_FOUND");
 

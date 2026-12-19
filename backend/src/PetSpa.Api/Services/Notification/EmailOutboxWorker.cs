@@ -36,6 +36,7 @@ public sealed class EmailOutboxWorker(IServiceScopeFactory scopes, IConfiguratio
         {
             cancellationToken.ThrowIfCancellationRequested();
             var success = false;
+            string? skipReason = null;
             await using (var scope = scopes.CreateAsyncScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
@@ -44,9 +45,14 @@ public sealed class EmailOutboxWorker(IServiceScopeFactory scopes, IConfiguratio
                         && x.KhoaDen == row.KhoaDen && x.KhoaDen >= clock.GetUtcNow(), cancellationToken)) continue;
                 try
                 {
-                    var email = await scope.ServiceProvider.GetRequiredService<EmailTemplateRenderer>().RenderAsync(row, cancellationToken);
-                    await scope.ServiceProvider.GetRequiredService<IOutboxEmailSender>().SendAsync(row.NguoiNhan, email, cancellationToken);
-                    success = true;
+                    if (row.Loai == "OTP_CHALLENGE")
+                        skipReason = await OtpChallengeMailGuard.GetSkipReasonAsync(db, row, clock.GetUtcNow(), cancellationToken);
+                    if (skipReason is null)
+                    {
+                        var email = await scope.ServiceProvider.GetRequiredService<EmailTemplateRenderer>().RenderAsync(row, cancellationToken);
+                        await scope.ServiceProvider.GetRequiredService<IOutboxEmailSender>().SendAsync(row.NguoiNhan, email, cancellationToken);
+                        success = true;
+                    }
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch (Exception failure)
@@ -55,12 +61,12 @@ public sealed class EmailOutboxWorker(IServiceScopeFactory scopes, IConfiguratio
                     logger.LogWarning("EmailOutboxSendFailed OutboxId: {OutboxId} FailureType: {FailureType}", row.Id, failure.GetType().Name);
                 }
             }
-            await FinalizeAsync(row, success, cancellationToken);
+            await FinalizeAsync(row, success, cancellationToken, skipReason);
         }
         return claimed.Count;
     }
 
-    private async Task FinalizeAsync(EmailOutbox claimed, bool success, CancellationToken ct)
+    private async Task FinalizeAsync(EmailOutbox claimed, bool success, CancellationToken ct, string? skipReason = null)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
@@ -82,6 +88,12 @@ public sealed class EmailOutboxWorker(IServiceScopeFactory scopes, IConfiguratio
             row.TrangThai = EmailOutboxStatus.SENT;
             row.SentAt = now;
             row.LoiCuoi = null;
+        }
+        else if (skipReason is not null)
+        {
+            // Stale OTP mail: nothing was sent, so this is not a delivery attempt.
+            row.TrangThai = EmailOutboxStatus.DEAD;
+            row.LoiCuoi = skipReason;
         }
         else
         {

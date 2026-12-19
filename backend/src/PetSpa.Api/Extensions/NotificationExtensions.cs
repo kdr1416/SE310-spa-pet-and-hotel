@@ -11,9 +11,12 @@ public static class NotificationExtensions
     {
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<IEmailOutbox, EmailOutboxService>();
+        services.TryAddSingleton<OtpCodeDeriver>();
         services.TryAddScoped<EmailTemplateRenderer>();
         services.TryAddScoped<IOutboxEmailSender, SmtpEmailSender>();
+        services.TryAddScoped<EmailOutboxAdminService>();
         services.AddHostedService<EmailOutboxWorker>();
+        services.AddHostedService<EmailOutboxRetentionService>();
         services.AddHostedService<ReminderScheduler>();
         return services;
     }

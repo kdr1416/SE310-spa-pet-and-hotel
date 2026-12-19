@@ -19,7 +19,7 @@ public sealed class NotificationRegistrationTests
     public async Task Module_ResolvesScopedServices_AndDisabledWorkerNeedsNoDatabase(string environment, string? enabled)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        { ["EmailOutbox:WorkerEnabled"] = enabled }).Build();
+        { ["EmailOutbox:WorkerEnabled"] = enabled, ["EmailOutbox:RetentionEnabled"] = enabled }).Build();
         var services = new ServiceCollection().AddLogging().AddSingleton<IConfiguration>(config)
             .AddSingleton<IHostEnvironment>(new EnvironmentStub { EnvironmentName = environment })
             .AddDbContext<PetSpaDbContext>(o => o.UseNpgsql("Host=127.0.0.1;Port=1;Database=unused"))
@@ -32,12 +32,17 @@ public sealed class NotificationRegistrationTests
         Assert.IsType<EmailTemplateRenderer>(first.ServiceProvider.GetRequiredService<EmailTemplateRenderer>());
         Assert.NotNull(first.ServiceProvider.GetRequiredService<IOutboxEmailSender>());
         var hostedServices = provider.GetServices<IHostedService>().ToArray();
-        Assert.Equal(2, hostedServices.Length);
+        Assert.Equal(3, hostedServices.Length);
         Assert.Contains(hostedServices, service => service is ReminderScheduler);
         var worker = Assert.Single(hostedServices.OfType<EmailOutboxWorker>());
         await worker.StartAsync(default);
         await worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5));
         await worker.StopAsync(default);
+        var retention = Assert.Single(hostedServices.OfType<EmailOutboxRetentionService>());
+        await retention.StartAsync(default);
+        await retention.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5));
+        await retention.StopAsync(default);
+        Assert.NotNull(first.ServiceProvider.GetRequiredService<EmailOutboxAdminService>());
     }
 
     [Fact]
@@ -58,13 +63,18 @@ public sealed class NotificationRegistrationTests
             { entered.SetResult(); await Task.Delay(Timeout.Infinite, ct); }))
             .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         var hostedServices = provider.GetServices<IHostedService>().ToArray();
-        Assert.Equal(2, hostedServices.Length);
+        Assert.Equal(3, hostedServices.Length);
         Assert.Contains(hostedServices, service => service is ReminderScheduler);
         var worker = Assert.Single(hostedServices.OfType<EmailOutboxWorker>());
         await worker.StartAsync(default);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await worker.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(worker.ExecuteTask!.IsCompleted);
+        // Retention stays off in Testing unless explicitly enabled, so it never touches the database here.
+        var retention = Assert.Single(hostedServices.OfType<EmailOutboxRetentionService>());
+        await retention.StartAsync(default);
+        await retention.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5));
+        await retention.StopAsync(default);
     }
 
     private sealed class EnvironmentStub : IHostEnvironment

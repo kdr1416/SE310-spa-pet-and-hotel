@@ -122,6 +122,26 @@ Mỗi test seed tạo một database `petspa_test_<GUID>`, áp dụng migration 
 
 CI backend dùng PostgreSQL 17 tạm của GitHub Actions và đặt biến này tự động. Chế độ trust chỉ nằm trong service test tạm bind `127.0.0.1`; không áp dụng cấu hình đó lên Neon hoặc server của nhóm. Các test model/envelope cũ vẫn không cần truy cập database.
 
+## Agent chuẩn bị lịch demo Spa — Sprint 3
+
+Dùng khi người vận hành yêu cầu chuẩn bị ca và slot cho buổi test. Đây là lệnh .NET chạy một lần, không khởi động web server hay worker. API đang chạy không cần restart. Chạy từ thư mục gốc repo.
+
+1. Kiểm tra branch và đích demo đã được phép. Dùng cấu hình riêng của phiên làm việc, không đưa connection string vào tham số hoặc log. `--no-launch-profile` tránh ghi đè môi trường bằng launchSettings. Không dùng `PETSPA_TEST_POSTGRES` làm database live.
+2. Yêu cầu schema đã cập nhật, đã bootstrap riêng một lần theo runbook. Tắt `SeedData__Enabled` và `CatalogSeed__Enabled`. Lệnh từ chối Production. Development và Testing chỉ dùng loopback với tên database bắt đầu bằng `petspa_demo_`. Testing cũng chấp nhận `petspa_test_`. Staging yêu cầu TLS (Require, VerifyCA hoặc VerifyFull) và ba giá trị cho phép độc lập `DemoSchedule__AllowedHost`, `DemoSchedule__AllowedPort`, `DemoSchedule__AllowedDatabase` khớp đích đã xác nhận. Không tự suy ra đích cho phép từ kết nối hiện tại. Không tự chuyển môi trường, migrate, bootstrap, cấp lại quyền hay reset dữ liệu để vượt lỗi.
+3. Chạy preview trước. Mặc định 7 ngày từ hôm nay theo giờ Việt Nam. Có thể thêm `--start-date yyyy-MM-dd` từ hôm nay trở đi và `--days 1..31`. Nếu cả hai ca đã kết thúc, dùng ngày mai để chuẩn bị trọn 7 ngày. Dùng cùng tham số ở cả hai lượt.
+
+```text
+dotnet run --project backend/src/PetSpa.Api --no-launch-profile -- prepare-demo --days 7
+dotnet run --project backend/src/PetSpa.Api --no-launch-profile -- prepare-demo --days 7 --apply
+```
+
+4. Chỉ chạy dòng thứ hai khi đã được phép ghi lên đúng đích. `PLAN` chỉ là dự kiến. Khi apply, lệnh bổ sung slot thiếu theo cấu hình Ca Sáng và Ca Chiều, thêm đăng ký APPROVED còn thiếu của staff2 và tạo đợt một ngày đã đóng nếu cần. Lịch hiện hữu, quyền, giá, giới hạn và bộ đếm đặt chỗ được giữ nguyên. Không tạo booking, hóa đơn hoặc gửi email. Chạy lại sau apply phải thấy `slots=0 registrations=0` nếu dữ liệu không đổi.
+5. Đọc từng dòng kết quả. `READY` là đủ công suất tại thời điểm kiểm tra cho một pet dùng Tắm sấy vệ sinh 60 phút. Hai giới hạn chỗ và phút áp dụng đồng thời, ví dụ 10 chỗ và 240 phút chỉ đủ tối đa 4 lượt 60 phút. Không suy rộng sang Hotel, Combo, OTP hoặc thanh toán. `ENDED` là ca đã kết thúc. Nếu có ca đóng, nghỉ, chồng giờ, thiếu quyền, PENDING, REJECTED hoặc hết công suất, báo người vận hành và đề xuất ngày khác. Không tự mở lại ca.
+6. Mã thoát 0 nghĩa là preview hợp lệ hoặc các ca còn hiệu lực đã sẵn sàng. Mã 2 báo thiếu điều kiện hoặc không có ca dùng được. Ca đủ điều kiện vẫn có thể đã được bổ sung khi apply trả 2. Mã 1 là lỗi tham số, cấu hình, schema hoặc thực thi. Khi lỗi, kiểm tra lại bằng preview trước khi thử tiếp.
+7. Khi API live đang chạy, đối chiếu E64, E03, E27 (staff2) và E34d (admin). Báo URL, mốc ngày, số ca, số slot và đăng ký mới, những ca bị chặn và phạm vi đã xác minh. Không in token, mật khẩu, connection string hay bật live smoke bên ngoài khi chưa được phép.
+
+Test hồi quy trên PostgreSQL tạm localhost bằng `dotnet test backend/PetSpa.sln --filter FullyQualifiedName~DemoScheduleTests`. Xem thêm [kế hoạch giai đoạn 1](../docs/superpowers/plans/2026-12-17-sprint3-demo-seeder-phase1.md).
+
 ## Cấu hình Task 01
 
 - **Catalog Seed trên staging** — Đặt `CatalogSeed__Enabled=true` và `CatalogSeed__AdminId` bằng ID của Admin đang hoạt động. Giữ `SeedData__Enabled=false`. Catalog Seed tạo `FUR_CONDITIONS` nếu chưa có hoặc thêm các mã mặc định còn thiếu. Tên, trạng thái, cờ phụ phí và trường tùy chỉnh đã lưu được giữ nguyên. Chạy trên database đã có schema và tắt cờ sau khi kiểm tra.

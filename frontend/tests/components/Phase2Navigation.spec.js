@@ -74,3 +74,26 @@ it("user without SYSTEM_MANAGE cannot open them", async () => {
     expect(router.currentRoute.value.path.startsWith("/admin/")).toBe(false);
   }
 });
+
+it.each([
+  ["ADMIN with explicit PERMISSION_MANAGE", "ADMIN", ["PERMISSION_MANAGE"], true],
+  ["ADMIN without the grant", "ADMIN", ["SYSTEM_CONFIG"], false],
+  ["STAFF holding SCHEDULE_APPROVE only", "STAFF", ["SCHEDULE_APPROVE"], false],
+])("P1 route and menu for %s", async (_name, vaiTro, quyen, allowed) => {
+  const pinia = signIn({ maNhanVien: 1, vaiTro, tenNhanVien: "A", isActive: true, dangHoatDong: true, quyen });
+  await router.push("/admin/overview").catch(() => {});
+  await router.push("/admin/staff");
+  expect(router.currentRoute.value.path === "/admin/staff").toBe(allowed);
+  await router.push("/admin/overview").catch(() => {});
+  if (vaiTro === "ADMIN") {
+    const wrapper = mount(AppLayout, { global: { plugins: [pinia, router], stubs: { RouterView: true, BookingNotifications: true } } });
+    expect(wrapper.find('a[href="/admin/staff"]').exists()).toBe(allowed);
+    wrapper.unmount();
+  }
+});
+
+it("keeps the schedule route on the legacy STAFF_MANAGE capability for an Admin without PERMISSION_MANAGE", async () => {
+  signIn({ maNhanVien: 2, vaiTro: "ADMIN", tenNhanVien: "S", isActive: true, dangHoatDong: true, quyen: ["SCHEDULE_APPROVE"] });
+  await router.push("/admin/staff-schedule");
+  expect(router.currentRoute.value.path).toBe("/admin/staff-schedule");
+});

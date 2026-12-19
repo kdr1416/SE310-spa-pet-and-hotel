@@ -152,6 +152,7 @@ import {
   LayoutDashboard,
   ExternalLink,
   LogOut,
+  Mail,
   User,
 } from "lucide-vue-next";
 import { useAuthStore } from "@/stores/auth";
@@ -187,8 +188,13 @@ const menuGroups = computed(() => {
         title: "Quản trị & Hệ thống",
         items: [
           { to: "/admin/finance", label: "Tài chính & khiếu nại", icon: Receipt },
-          { to: "/admin/staff", label: "Quản lý nhân viên", icon: Users },
+          ...(auth.can("EMPLOYEE_PERMISSIONS_MANAGE")
+            ? [{ to: "/admin/staff", label: "Quản lý nhân viên", icon: Users }]
+            : []),
           { to: "/admin/settings", label: "Cài đặt hệ thống", icon: Settings },
+          ...(auth.can("EMAIL_OUTBOX_MANAGE")
+            ? [{ to: "/admin/email-outbox", label: "Hàng đợi email", icon: Mail }]
+            : []),
           { to: "/admin/account", label: "Tài khoản", icon: User },
           { to: "/admin/services", label: "Dịch vụ & combo", icon: HeartHandshake },
           { to: "/admin/shifts-slots", label: "Ca & slot", icon: CalendarDays },

@@ -78,6 +78,7 @@ public sealed class StaffKpiService(PetSpaDbContext db, CareOperation care)
             .Select(shift => new { shift.NhanVienId, shift.Ngay })
             .ToListAsync(ct)).ToLookup(shift => shift.NhanVienId, shift => shift.Ngay);
         var buckets = grouping?.Buckets().ToArray();
+        var ratings = grouping is null ? null : await LoadRatingAveragesAsync(tuNgay, denNgay, utcFrom, utcTo, ct);
 
         var items = employees.Select(employee =>
         {
@@ -104,10 +105,45 @@ public sealed class StaffKpiService(PetSpaDbContext db, CareOperation care)
                     periodPets.Sum(row => row.Pet.ServiceMinutes), PetsPerShift(periodPets.Length, periodShifts));
             }).ToArray();
             return new StaffKpiGroupedItem(employee.Id, employee.TenNhanVien, shiftCount, completedCount,
-                minutes, petsPerShift, onTimeRate, series);
+                minutes, petsPerShift, onTimeRate, series, ratings!.TryGetValue(employee.Id, out var rating) ? rating : null);
         }).ToArray();
 
         return new StaffKpiReport(items);
+    }
+
+    // A review counts once for each active employee who currently handles a non-cancelled pet of its booking
+    // (only the reviewed pet's employee when the review targets a pet or service); date = created-at day in Vietnam.
+    private async Task<Dictionary<int, decimal>> LoadRatingAveragesAsync(
+        DateOnly tuNgay, DateOnly denNgay, DateTimeOffset utcFrom, DateTimeOffset utcTo, CancellationToken ct)
+    {
+        var reviews = (await db.DanhGiaSet.AsNoTracking()
+            .Where(review => review.CreatedAt >= utcFrom && review.CreatedAt <= utcTo)
+            .Select(review => new
+            {
+                review.Id, review.SoSao, review.CreatedAt, review.DonDatLichId,
+                PetId = review.ChiTietDonId ?? (int?)review.DichVuTrongDon!.ChiTietDonId
+            })
+            .ToListAsync(ct))
+            .Where(review => CareOperation.HcmDate(review.CreatedAt) >= tuNgay && CareOperation.HcmDate(review.CreatedAt) <= denNgay)
+            .ToArray();
+        if (reviews.Length == 0) return [];
+
+        var bookingIds = reviews.Select(review => review.DonDatLichId).Distinct().ToArray();
+        var petsByBooking = (await db.ChiTietDonSet.AsNoTracking()
+            .Where(pet => bookingIds.Contains(pet.DonDatLichId) && pet.TrangThaiChamSoc != PetCareState.CANCELLED &&
+                pet.NhanVienId.HasValue && pet.NhanVien!.IsActive)
+            .Select(pet => new { pet.Id, pet.DonDatLichId, EmployeeId = pet.NhanVienId!.Value })
+            .ToListAsync(ct))
+            .ToLookup(pet => pet.DonDatLichId);
+
+        return reviews
+            .SelectMany(review => petsByBooking[review.DonDatLichId]
+                .Where(pet => review.PetId is null || pet.Id == review.PetId)
+                .Select(pet => pet.EmployeeId).Distinct()
+                .Select(employeeId => (employeeId, review.SoSao)))
+            .GroupBy(row => row.employeeId)
+            .ToDictionary(group => group.Key,
+                group => Math.Round(group.Average(row => (decimal)row.SoSao), 2, MidpointRounding.AwayFromZero));
     }
 
     private static decimal? PetsPerShift(int pets, int shifts) =>

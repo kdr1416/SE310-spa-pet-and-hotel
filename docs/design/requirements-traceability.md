@@ -113,3 +113,13 @@ Các kịch bản M2-L01–09 ở system-design bổ sung test dữ liệu. Ở 
 Amendment Phase2SpaUI được duyệt 2026-11-23: UC14/23B → E64 booking options; UC23 → E62 fur conditions; UC53 → E38 assignment-filtered tasks. D03/D04/D09/D11/D12/D15/D17 áp dụng. Acceptance P2-01..P2-10 ở `docs/superpowers/specs/2026-11-23-issue-26-phase2-spa-ui-design.md`; cần xUnit endpoint và Vitest/component tests trước nghiệm thu. Tổng tại mốc Phase2SpaUI (baseline lịch sử): 71 operations (15/32/24), schema 33 bảng (tổng hiện hành sau Wave 1 là 74 operations / 34 bảng theo mục S3-W1 phía trên); tổng 68 bên dưới chỉ giữ lịch sử M2-15.
 
 Baseline M2 đã được nhóm trưởng duyệt theo M2-15, gồm 33 bảng và 68 operations. Các kịch bản ở đây là yêu cầu kiểm chứng cho implementation, không phải kết quả tests. Mermaid chưa render được ghi nhận tại design mục 9; phê duyệt tài liệu không tự yêu cầu bắt đầu M3.
+
+### Sprint 3 — Wave 2 (S3-W2, 17/12/2026)
+
+Người dùng đã duyệt test live local. Xem [kịch bản, số đo và bàn giao Wave 3](../plans/2026-12-17-sprint3-wave2-demo-scenarios.md). Integration `e2d3a3e` có cùng Git tree với [CI #76 đạt 962/962](https://github.com/kdr1416/SE310-spa-pet-and-hotel/actions/runs/50045455219). Phạm vi duyệt không bao gồm dịch vụ cloud.
+
+| Nhóm | Operation | Bằng chứng |
+|---|---|---|
+| C1, C2, C4a, C4 · D24 | E30a/b/r, E31a/b, E32, E33, E34a–d, E56 | Demo bước 1–2, xUnit, Vitest các màn cấu hình và Lighthouse |
+| C3 · D24 | E37 | Demo bước 3 và OverviewEndpointTests |
+| B1–B3 · D25 | E70, E71 | Demo bước 4–6, AC7.7–7.10. Trên localhost cả 12 lượt dưới 500 ms, hai tab đạt Lighthouse Accessibility 95/100. |

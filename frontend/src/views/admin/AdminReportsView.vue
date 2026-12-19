@@ -34,17 +34,21 @@
     />
 
     <ActionFeedback v-if="loading || error" :busy="loading" :error="error" />
+    <p v-if="customerRangeTooLong" role="alert" class="error">
+      Báo cáo khách hàng chỉ hỗ trợ tối đa {{ CUSTOMER_MAX_DAYS }} ngày. Hãy thu hẹp khoảng ngày rồi bấm áp dụng.
+    </p>
 
+    <!-- Không hiển thị (và không cho xuất) dữ liệu của kỳ trước khi đang tải hoặc khoảng ngày bị chặn. -->
     <component
       :is="tabComponents[activeTab]"
       v-if="!error"
-      :report="reports[activeTab]"
+      :report="loading || customerRangeTooLong ? null : reports[activeTab]"
     />
   </section>
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
 import { useRoute } from "vue-router";
 import ActionFeedback from "@/components/shared/ActionFeedback.vue";
 import ReportFilters from "@/components/reports/ReportFilters.vue";
@@ -53,7 +57,7 @@ import OperationsReportTab from "@/components/reports/OperationsReportTab.vue";
 import StaffKpiReportTab from "@/components/reports/StaffKpiReportTab.vue";
 import CustomersReportTab from "@/components/reports/CustomersReportTab.vue";
 import { reportService } from "@/services/api/reportService";
-import { addDays, localDate } from "@/utils/dates";
+import { addDays, localDate, nights } from "@/utils/dates";
 
 const tabs = [
   { id: "revenue", label: "Doanh thu" },
@@ -77,6 +81,11 @@ const filters = reactive({
   nhom: "ngay",
 });
 
+// Khớp giới hạn R7.5 của E72: tối đa 92 ngày (tính cả hai đầu).
+const CUSTOMER_MAX_DAYS = 92;
+const customerRangeTooLong = computed(() =>
+  activeTab.value === "customers" && nights(filters.tuNgay, filters.denNgay) + 1 > CUSTOMER_MAX_DAYS);
+
 const loading = ref(false);
 const error = ref("");
 const reports = reactive({});
@@ -92,8 +101,12 @@ let latestRequestId = 0;
 
 async function loadCurrentTab() {
   const requestId = ++latestRequestId;
-  loading.value = true;
   error.value = "";
+  if (customerRangeTooLong.value) {
+    loading.value = false;
+    return;
+  }
+  loading.value = true;
   try {
     const params = {
       tuNgay: filters.tuNgay,
@@ -107,6 +120,7 @@ async function loadCurrentTab() {
     reports[tab] = res.data;
   } catch (err) {
     if (requestId !== latestRequestId) return;
+    reports[activeTab.value] = null;
     const fieldMessage = err?.errors?.[0]?.message;
     error.value = fieldMessage || err?.message || "Không tải được dữ liệu báo cáo.";
   } finally {

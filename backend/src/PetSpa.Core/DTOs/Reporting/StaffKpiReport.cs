@@ -24,13 +24,10 @@ public sealed record StaffKpiGroupedItem(
     int PhutDichVu,
     decimal? PetTrenCa,
     decimal? TyLeDungHan,
-    IReadOnlyList<StaffKpiBucket> Chuoi)
-    : StaffKpiItem(MaNhanVien, TenNhanVien, SoCaApproved, SoPetHoanTat, PhutDichVu, PetTrenCa, TyLeDungHan)
-{
-    // Attribution of booking-level reviews to individual staff is pending.
-    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
-    public decimal? DiemDanhGiaTb => null;
-}
+    IReadOnlyList<StaffKpiBucket> Chuoi,
+    // Average stars of reviews attributed to this employee; null when none (always serialized).
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] decimal? DiemDanhGiaTb)
+    : StaffKpiItem(MaNhanVien, TenNhanVien, SoCaApproved, SoPetHoanTat, PhutDichVu, PetTrenCa, TyLeDungHan);
 
 public sealed record StaffKpiBucket(
     DateOnly KyTuNgay,

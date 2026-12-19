@@ -7,12 +7,13 @@ using Npgsql;
 using PetSpa.Api.Data;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
-using PetSpa.Core.DTOs.Reporting;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Enums;
 
 namespace PetSpa.Api.Services.Booking;
+
+public sealed record CustomerRiskSummary(int Warning, int Blocked, int DatNguongDeXuat);
 
 public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
 {
@@ -139,21 +140,7 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
 
             if (filter == "FLAGGED")
             {
-                var flaggedRows = await db.KhachHangSet.AsNoTracking()
-                    .Where(k => k.DeletedAt == null && k.MucCanhBao != CustomerRiskLevel.NONE)
-                    .Select(k => new RiskRowProjection(k.Id, k.HoTen, k.SoDienThoai, k.MucCanhBao, k.LyDoCanhBao, k.CanhBaoAt))
-                    .ToListAsync(cancellationToken);
-
-                var representatives = flaggedRows
-                    .GroupBy(k => !string.IsNullOrWhiteSpace(k.SoDienThoai) ? $"P:{k.SoDienThoai}" : $"ID:{k.Id}", StringComparer.Ordinal)
-                    .Select(g => g
-                        .OrderByDescending(k => RiskRank(k.MucCanhBao))
-                        .ThenByDescending(k => k.CanhBaoAt.HasValue)
-                        .ThenByDescending(k => k.CanhBaoAt)
-                        .ThenBy(k => k.Id)
-                        .First())
-                    .OrderBy(k => k.Id)
-                    .ToList();
+                var representatives = await LoadFlaggedRepresentativesAsync(cancellationToken);
 
                 var total = representatives.Count;
                 if (offset >= total)
@@ -166,7 +153,7 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
                     .Distinct(StringComparer.Ordinal)
                     .ToList();
 
-                var statsByPhone = await Load90DayViolationsByPhoneAsync(db, clock, pagePhones, cancellationToken);
+                var statsByPhone = await Load90DayViolationsByPhoneAsync(pagePhones, cancellationToken);
                 var items = matched.Select(k =>
                 {
                     var counts = !string.IsNullOrWhiteSpace(k.SoDienThoai) && statsByPhone.TryGetValue(k.SoDienThoai, out var c)
@@ -179,23 +166,7 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
             }
             else
             {
-                var threshold = await GetThresholdAsync(db, cancellationToken);
-                var statsByPhone = await Load90DayViolationsByPhoneAsync(db, clock, null, cancellationToken);
-
-                var flaggedPhones = (await db.KhachHangSet.AsNoTracking()
-                    .Where(k => k.DeletedAt == null
-                        && k.MucCanhBao != CustomerRiskLevel.NONE
-                        && !string.IsNullOrWhiteSpace(k.SoDienThoai))
-                    .Select(k => k.SoDienThoai)
-                    .Distinct()
-                    .ToListAsync(cancellationToken))
-                    .ToHashSet(StringComparer.Ordinal);
-
-                var suggestedPhones = statsByPhone
-                    .Where(pair => pair.Value.NoShow90 + pair.Value.LateCancel90 >= threshold
-                        && !flaggedPhones.Contains(pair.Key))
-                    .Select(pair => pair.Key)
-                    .ToList();
+                var (statsByPhone, suggestedPhones) = await LoadSuggestedPhonesAsync(cancellationToken);
 
                 if (suggestedPhones.Count == 0)
                     return ApiResponse<PageCustomerRiskItem>.Ok(new PageCustomerRiskItem([], page, size, 0));
@@ -365,7 +336,7 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
             var counts = default((int NoShow90, int LateCancel90));
             if (hasPhone)
             {
-                var stats = await Load90DayViolationsByPhoneAsync(db, clock, [target.SoDienThoai], cancellationToken);
+                var stats = await Load90DayViolationsByPhoneAsync([target.SoDienThoai], cancellationToken);
                 stats.TryGetValue(target.SoDienThoai, out counts);
             }
 
@@ -401,15 +372,25 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
         }
     }
 
-    public static async Task<CustomerReportRisk> GetRiskSnapshotAsync(
-        PetSpaDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    /// <summary>R7.4: call-time counts that equal the E67 FLAGGED (by level) and SUGGESTED totals.</summary>
+    public async Task<CustomerRiskSummary> SummarizeAsync(CancellationToken cancellationToken)
+    {
+        var flagged = await LoadFlaggedRepresentativesAsync(cancellationToken);
+        var (_, suggestedPhones) = await LoadSuggestedPhonesAsync(cancellationToken);
+        return new CustomerRiskSummary(
+            flagged.Count(k => k.MucCanhBao == CustomerRiskLevel.WARNING),
+            flagged.Count(k => k.MucCanhBao == CustomerRiskLevel.BLOCKED),
+            suggestedPhones.Count);
+    }
+
+    private async Task<List<RiskRowProjection>> LoadFlaggedRepresentativesAsync(CancellationToken cancellationToken)
     {
         var flaggedRows = await db.KhachHangSet.AsNoTracking()
             .Where(k => k.DeletedAt == null && k.MucCanhBao != CustomerRiskLevel.NONE)
-            .Select(k => new { k.Id, k.SoDienThoai, k.MucCanhBao, k.CanhBaoAt })
+            .Select(k => new RiskRowProjection(k.Id, k.HoTen, k.SoDienThoai, k.MucCanhBao, k.LyDoCanhBao, k.CanhBaoAt))
             .ToListAsync(cancellationToken);
 
-        var representatives = flaggedRows
+        return flaggedRows
             .GroupBy(k => !string.IsNullOrWhiteSpace(k.SoDienThoai) ? $"P:{k.SoDienThoai}" : $"ID:{k.Id}", StringComparer.Ordinal)
             .Select(g => g
                 .OrderByDescending(k => RiskRank(k.MucCanhBao))
@@ -417,26 +398,35 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
                 .ThenByDescending(k => k.CanhBaoAt)
                 .ThenBy(k => k.Id)
                 .First())
+            .OrderBy(k => k.Id)
             .ToList();
-
-        var warning = representatives.Count(k => k.MucCanhBao == CustomerRiskLevel.WARNING);
-        var blocked = representatives.Count(k => k.MucCanhBao == CustomerRiskLevel.BLOCKED);
-
-        var flaggedPhones = flaggedRows
-            .Where(k => !string.IsNullOrWhiteSpace(k.SoDienThoai))
-            .Select(k => k.SoDienThoai)
-            .ToHashSet(StringComparer.Ordinal);
-
-        var threshold = await GetThresholdAsync(db, cancellationToken);
-        var statsByPhone = await Load90DayViolationsByPhoneAsync(db, clock, null, cancellationToken);
-        var suggestedCount = statsByPhone.Count(pair =>
-            pair.Value.NoShow90 + pair.Value.LateCancel90 >= threshold
-            && !flaggedPhones.Contains(pair.Key));
-
-        return new CustomerReportRisk(warning, blocked, suggestedCount);
     }
 
-    private static async Task<int> GetThresholdAsync(PetSpaDbContext db, CancellationToken cancellationToken)
+    private async Task<(Dictionary<string, (int NoShow90, int LateCancel90)> StatsByPhone, List<string> SuggestedPhones)>
+        LoadSuggestedPhonesAsync(CancellationToken cancellationToken)
+    {
+        var threshold = await GetThresholdAsync(cancellationToken);
+        var statsByPhone = await Load90DayViolationsByPhoneAsync(null, cancellationToken);
+
+        var flaggedPhones = (await db.KhachHangSet.AsNoTracking()
+            .Where(k => k.DeletedAt == null
+                && k.MucCanhBao != CustomerRiskLevel.NONE
+                && !string.IsNullOrWhiteSpace(k.SoDienThoai))
+            .Select(k => k.SoDienThoai)
+            .Distinct()
+            .ToListAsync(cancellationToken))
+            .ToHashSet(StringComparer.Ordinal);
+
+        var suggestedPhones = statsByPhone
+            .Where(pair => pair.Value.NoShow90 + pair.Value.LateCancel90 >= threshold
+                && !flaggedPhones.Contains(pair.Key))
+            .Select(pair => pair.Key)
+            .ToList();
+
+        return (statsByPhone, suggestedPhones);
+    }
+
+    private async Task<int> GetThresholdAsync(CancellationToken cancellationToken)
     {
         var raw = await db.CauHinhHeThongSet.AsNoTracking()
             .Where(c => c.Khoa == ThresholdConfigKey)
@@ -446,8 +436,8 @@ public sealed class CustomerRiskService(PetSpaDbContext db, TimeProvider clock)
         return int.TryParse(raw, out var parsed) && parsed >= 1 ? parsed : DefaultThreshold;
     }
 
-    private static async Task<Dictionary<string, (int NoShow90, int LateCancel90)>> Load90DayViolationsByPhoneAsync(
-        PetSpaDbContext db, TimeProvider clock, IReadOnlyCollection<string>? phoneFilter, CancellationToken cancellationToken)
+    private async Task<Dictionary<string, (int NoShow90, int LateCancel90)>> Load90DayViolationsByPhoneAsync(
+        IReadOnlyCollection<string>? phoneFilter, CancellationToken cancellationToken)
     {
         if (phoneFilter is { Count: 0 })
             return new Dictionary<string, (int NoShow90, int LateCancel90)>(StringComparer.Ordinal);

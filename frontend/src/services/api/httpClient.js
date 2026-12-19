@@ -101,6 +101,7 @@ httpClient.interceptors.response.use(
   },
   (error) => {
     if (!error.response) {
+      if (error.errorCode) return Promise.reject(error);
       if (error.request) {
         return Promise.reject(normalizeEnvelope(
           null,
@@ -117,7 +118,14 @@ httpClient.interceptors.response.use(
     }
 
     const { status, data } = error.response;
-    if (status === 401) {
+    const requestToken = error.config?.headers?.get?.("Authorization") ?? error.config?.headers?.Authorization;
+    const currentToken = localStorage.getItem("petspa_auth_token");
+    const belongsToCurrentSession = !currentToken || requestToken === `Bearer ${currentToken}`;
+    if (!IS_MOCK_ENABLED && status === 403 && currentToken && belongsToCurrentSession &&
+        !error.config?.skipSessionRefresh && /^\/(admin|internal)\//.test(error.config?.url || "")) {
+      window.dispatchEvent(new CustomEvent("auth:forbidden"));
+    }
+    if (status === 401 && belongsToCurrentSession) {
       localStorage.removeItem("petspa_auth_token");
       localStorage.removeItem("petspa_auth_user");
       sessionStorage.removeItem("petspa_mock_session");

@@ -8,6 +8,7 @@ using PetSpa.Api.Data;
 using PetSpa.Api.Services.Identity;
 using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
+using PetSpa.Core.Entities.Care;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Entities.Scheduling;
 using PetSpa.Core.Enums;
@@ -170,6 +171,193 @@ public class StaffKpiEndpointTests
         var counts = json.RootElement.GetProperty("data").EnumerateArray()
             .Select(row => row.GetProperty("soPetDuocGan").GetInt32());
         counts.Should().Equal(2, 1);
+    }
+
+    // --- AC7.5 characterization: Wave-1 snapshot and multi-period series ---
+
+    private static decimal? Dec(JsonElement element, string name) =>
+        element.GetProperty(name) is { ValueKind: JsonValueKind.Number } value ? value.GetDecimal() : null;
+
+    [Fact]
+    public async Task E69_NoNhom_MatchesFullWave1Snapshot()
+    {
+        var items = await GroupedItemsAsync(_ => { }, grouping: "");
+        items.All(x => x.EnumerateObject().Select(p => p.Name).SequenceEqual(new[]
+            { "maNhanVien", "tenNhanVien", "soCaApproved", "soPetHoanTat", "phutDichVu", "petTrenCa", "tyLeDungHan" }))
+            .Should().BeTrue();
+        items.Select(x => (x.GetProperty("maNhanVien").GetInt32(), x.GetProperty("tenNhanVien").GetString(),
+                x.GetProperty("soCaApproved").GetInt32(), x.GetProperty("soPetHoanTat").GetInt32(),
+                x.GetProperty("phutDichVu").GetInt32(), Dec(x, "petTrenCa"), Dec(x, "tyLeDungHan")))
+            .Should().Equal((1, "Quản trị", 2, 2, 95, 1m, 0.5m), (2, "Kỹ thuật viên", 0, 1, 0, null, null));
+    }
+
+    [Fact]
+    public async Task E69_Tuan_SpansMultipleWeeksAndSumsToTotal()
+    {
+        // 2026-11-18 is a Wednesday: first and last weeks are clipped to the requested range.
+        var items = await GroupedItemsAsync(_ => { }, "2026-11-18", "2026-12-08");
+        foreach (var item in items)
+        {
+            var buckets = item.GetProperty("chuoi").EnumerateArray().ToArray();
+            buckets.Select(b => (b.GetProperty("kyTuNgay").GetString(), b.GetProperty("kyDenNgay").GetString())).Should().Equal(
+                ("2026-11-18", "2026-11-22"), ("2026-11-23", "2026-11-29"), ("2026-11-30", "2026-12-06"), ("2026-12-07", "2026-12-08"));
+            buckets.Sum(b => b.GetProperty("soPetHoanTat").GetInt32()).Should().Be(item.GetProperty("soPetHoanTat").GetInt32());
+            buckets.Sum(b => b.GetProperty("soCaApproved").GetInt32()).Should().Be(item.GetProperty("soCaApproved").GetInt32());
+            buckets.Sum(b => b.GetProperty("phutDichVu").GetInt32()).Should().Be(item.GetProperty("phutDichVu").GetInt32());
+        }
+        items[0].GetProperty("soPetHoanTat").GetInt32().Should().Be(3);
+    }
+
+    [Fact]
+    public async Task E69_Thang_SpansThreeMonthsIncludingFebruary()
+    {
+        var items = await GroupedItemsAsync(_ => { }, "2026-01-15", "2026-03-10", "&nhom=thang");
+        var buckets = items[0].GetProperty("chuoi").EnumerateArray().ToArray();
+        buckets.Select(b => (b.GetProperty("kyTuNgay").GetString(), b.GetProperty("kyDenNgay").GetString())).Should().Equal(
+            ("2026-01-15", "2026-01-31"), ("2026-02-01", "2026-02-28"), ("2026-03-01", "2026-03-10"));
+    }
+
+    [Fact]
+    public async Task E69_EmptyPeriod_ReturnsZeroBucketsAndNullRatios()
+    {
+        var items = await GroupedItemsAsync(_ => { }, "2030-01-01", "2030-01-14");
+        items.Should().HaveCount(2);
+        foreach (var item in items)
+        {
+            item.GetProperty("soCaApproved").GetInt32().Should().Be(0);
+            item.GetProperty("soPetHoanTat").GetInt32().Should().Be(0);
+            item.GetProperty("phutDichVu").GetInt32().Should().Be(0);
+            Dec(item, "petTrenCa").Should().BeNull();
+            Dec(item, "tyLeDungHan").Should().BeNull();
+            Dec(item, "diemDanhGiaTb").Should().BeNull();
+            var buckets = item.GetProperty("chuoi").EnumerateArray().ToArray();
+            buckets.Should().HaveCount(3);
+            buckets.All(b => b.GetProperty("soPetHoanTat").GetInt32() == 0 && b.GetProperty("soCaApproved").GetInt32() == 0
+                && b.GetProperty("phutDichVu").GetInt32() == 0 && Dec(b, "petTrenCa") == null).Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task E69_VnDayBoundary_PetCompletedAt1730UtcBelongsToTheNextVietnameseDay()
+    {
+        // Pet 5 of employee 1 is ready at 2026-11-21T17:30Z = 2026-11-22 00:30 in Vietnam.
+        var items = await GroupedItemsAsync(_ => { }, "2026-11-21", "2026-11-22", "&nhom=ngay");
+        var buckets = items.Single(x => x.GetProperty("maNhanVien").GetInt32() == 1).GetProperty("chuoi").EnumerateArray().ToArray();
+        buckets.Select(b => b.GetProperty("kyTuNgay").GetString()).Should().Equal("2026-11-21", "2026-11-22");
+        buckets.Select(b => b.GetProperty("soPetHoanTat").GetInt32()).Should().Equal(0, 1);
+        buckets.Select(b => b.GetProperty("phutDichVu").GetInt32()).Should().Equal(0, 120);
+    }
+
+    [Fact]
+    public async Task E69_PerPeriodTotals_EqualBucketSums()
+    {
+        var items = await GroupedItemsAsync(_ => { }, "2026-11-19", "2026-11-22", "&nhom=ngay");
+        foreach (var item in items)
+        {
+            var buckets = item.GetProperty("chuoi").EnumerateArray().ToArray();
+            buckets.Should().HaveCount(4);
+            foreach (var key in new[] { "soCaApproved", "soPetHoanTat", "phutDichVu" })
+                buckets.Sum(b => b.GetProperty(key).GetInt32()).Should().Be(item.GetProperty(key).GetInt32(), key);
+        }
+    }
+
+    // --- E69 diemDanhGiaTb (decisions Q1-Q4): one review counts once per active current assignee ---
+
+    private static DanhGia Review(int id, int bookingId, int stars, string createdAtUtc,
+        int? petId = null, int? serviceId = null) =>
+        new()
+        {
+            Id = id, DonDatLichId = bookingId, KhachHangId = 1, SoSao = stars,
+            CreatedAt = DateTimeOffset.Parse(createdAtUtc), UpdatedAt = DateTimeOffset.Parse(createdAtUtc),
+            ChiTietDonId = petId, DichVuTrongDonId = serviceId
+        };
+
+    private static async Task<JsonElement[]> GroupedItemsAsync(
+        Action<PetSpaDbContext> reviews, string from = "2026-11-20", string to = "2026-11-21", string grouping = "&nhom=tuan")
+    {
+        using var factory = AuthApplicationFactory.Create(db => { Seed(db); reviews(db); db.SaveChanges(); });
+        using var admin = AuthorizedClient(factory, 1);
+        using var response = await admin.GetAsync(Kpi + $"?tuNgay={from}&denNgay={to}{grouping}");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        return json.RootElement.GetProperty("data").GetProperty("items").EnumerateArray().Select(x => x.Clone()).ToArray();
+    }
+
+    private static decimal? Score(JsonElement item) =>
+        item.GetProperty("diemDanhGiaTb") is { ValueKind: JsonValueKind.Number } score ? score.GetDecimal() : null;
+
+    [Fact]
+    public async Task E69_DiemDanhGiaTb_AveragesReviewsOncePerEmployee()
+    {
+        // Booking 1 has two non-cancelled pets of employee 1 -> that review counts once for employee 1.
+        var items = await GroupedItemsAsync(db => db.DanhGiaSet.AddRange(
+            Review(1, 1, 5, "2026-11-20T03:00:00Z"), Review(2, 2, 3, "2026-11-21T03:00:00Z")));
+        Score(items.Single(x => x.GetProperty("maNhanVien").GetInt32() == 1)).Should().Be(4m);
+    }
+
+    [Fact]
+    public async Task E69_DiemDanhGiaTb_CountsEachAssigneeAndSkipsInactiveEmployees()
+    {
+        // Booking 1 has pets of employee 1, 2 and the inactive employee 3.
+        var items = await GroupedItemsAsync(db => db.DanhGiaSet.Add(Review(1, 1, 4, "2026-11-20T03:00:00Z")));
+        items.Select(x => x.GetProperty("maNhanVien").GetInt32()).Should().Equal(1, 2);
+        items.Select(Score).Should().Equal(4m, 4m);
+    }
+
+    [Fact]
+    public async Task E69_DiemDanhGiaTb_UsesPetScopedReviewOnlyForThatAssignee()
+    {
+        // Review 1 targets pet 3 (employee 2); review 2 targets service 1 (pet 1, employee 1).
+        var items = await GroupedItemsAsync(db => db.DanhGiaSet.AddRange(
+            Review(1, 1, 2, "2026-11-20T03:00:00Z", petId: 3),
+            Review(2, 2, 4, "2026-11-21T03:00:00Z", serviceId: 4)));
+        Score(items.Single(x => x.GetProperty("maNhanVien").GetInt32() == 1)).Should().Be(4m);
+        Score(items.Single(x => x.GetProperty("maNhanVien").GetInt32() == 2)).Should().Be(2m);
+    }
+
+    [Theory]
+    [InlineData("2026-11-20", 1)] // 2026-11-20T16:59Z is 23:59 on the 20th in Vietnam
+    [InlineData("2026-11-21", 5)] // 2026-11-20T17:00Z is 00:00 on the 21st in Vietnam
+    public async Task E69_DiemDanhGiaTb_UsesVietnameseDateOfCreatedAt(string day, int expectedForEmployee1)
+    {
+        var items = await GroupedItemsAsync(db => db.DanhGiaSet.AddRange(
+            Review(1, 1, 1, "2026-11-20T16:59:00Z"), Review(2, 2, 5, "2026-11-20T17:00:00Z")), day, day);
+        Score(items.Single(x => x.GetProperty("maNhanVien").GetInt32() == 1)).Should().Be(expectedForEmployee1);
+    }
+
+    [Fact]
+    public async Task E69_DiemDanhGiaTb_IsNullWhenNoReviewFallsInThePeriod()
+    {
+        var items = await GroupedItemsAsync(db => db.DanhGiaSet.Add(Review(1, 1, 5, "2026-11-30T03:00:00Z")));
+        items.Select(Score).Should().OnlyContain(score => score == null);
+    }
+
+    [Fact]
+    public async Task E69_DiemDanhGiaTb_RoundsToTwoDecimalsAwayFromZero()
+    {
+        // 33 stars over 8 reviews = 4.125 -> 4.13 (banker's rounding would give 4.12).
+        var stars = new[] { 5, 5, 5, 4, 4, 4, 3, 3 };
+        var items = await GroupedItemsAsync(db =>
+        {
+            for (var i = 0; i < stars.Length; i++)
+            {
+                var bookingId = 10 + i;
+                db.DonDatLichSet.Add(new DonDatLich
+                {
+                    Id = bookingId, KhachHangId = 1, KhungGioId = 1, MocCuoiCa = ShiftEnd, RequestId = Guid.NewGuid()
+                });
+                db.ChiTietDonSet.Add(Pet(100 + i, 1, bookingId, PetCareState.READY, null));
+                db.DanhGiaSet.Add(Review(10 + i, bookingId, stars[i], "2026-11-20T03:00:00Z"));
+            }
+        });
+        Score(items.Single(x => x.GetProperty("maNhanVien").GetInt32() == 1)).Should().Be(4.13m);
+    }
+
+    [Fact]
+    public async Task E69_WithoutNhom_HasNoDiemDanhGiaTb()
+    {
+        var items = await GroupedItemsAsync(db => db.DanhGiaSet.Add(Review(1, 1, 5, "2026-11-20T03:00:00Z")), grouping: "");
+        items.All(x => !x.TryGetProperty("diemDanhGiaTb", out _) && !x.TryGetProperty("chuoi", out _)).Should().BeTrue();
     }
 
     private static async Task AssertErrorAsync(HttpResponseMessage response, string code, string? field = null)
