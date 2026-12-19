@@ -87,6 +87,30 @@ it("loads the pet context and submits a manually confirmed technician change", a
   }));
 });
 
+it("shows per-pet checkin error when blocked (ASSIGNMENT_UNAVAILABLE)", async () => {
+  const wrapper = await open();
+  api.checkInPet.mockRejectedValueOnce({ errorCode: "ASSIGNMENT_UNAVAILABLE", message: "Nhân viên không còn trong ca" });
+  await fill(wrapper);
+  await wrapper.get('[data-testid="checkin-form"]').trigger("submit");
+  await flushPromises();
+  const perPetError = wrapper.find('[data-testid="checkin-error-301"]');
+  expect(perPetError.exists()).toBe(true);
+  expect(perPetError.text()).toContain("Nhân viên không còn trong ca");
+});
+
+it("clears per-pet checkin error when checkin form is reopened", async () => {
+  const wrapper = await open();
+  api.checkInPet.mockRejectedValueOnce({ errorCode: "ASSIGNMENT_UNAVAILABLE", message: "Nhân viên không còn trong ca" });
+  await fill(wrapper);
+  await wrapper.get('[data-testid="checkin-form"]').trigger("submit");
+  await flushPromises();
+  expect(wrapper.find('[data-testid="checkin-error-301"]').exists()).toBe(true);
+  // Reopen intake clears the error
+  await wrapper.get('[data-testid="checkin-301"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.find('[data-testid="checkin-error-301"]').exists()).toBe(false);
+});
+
 it("offers only a labeled retry of the original uncertain booking decision", async () => {
   useAuthStore().user.quyen = ["BOOKING_APPROVE"];
   const b = booking(); b.trangThai = "PENDING";

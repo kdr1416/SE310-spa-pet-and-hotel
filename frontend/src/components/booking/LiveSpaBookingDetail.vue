@@ -95,6 +95,7 @@
       <p class="muted">Phụ trách: {{ pet.tenNhanVienPhuTrach ?? 'Chưa có dữ liệu' }} · Cân nặng chốt: {{ pet.canNangChot ?? 'Chưa tiếp nhận' }}</p>
       <div class="flex flex-wrap gap-2">
         <button v-if="['CONFIRMED','IN_PROGRESS'].includes(booking.trangThai) && pet.trangThai === 'NOT_ARRIVED' && auth.can('CHECKIN_PERFORM')" class="btn" :data-testid="`checkin-${pet.maChiTietDon}`" :disabled="locked" @click="openIntake(pet)">Tiếp nhận {{ pet.tenThuCung }}</button>
+        <p v-if="checkinErrors[pet.maChiTietDon]" role="alert" :data-testid="`checkin-error-${pet.maChiTietDon}`" class="text-sm text-rose-700">{{ checkinErrors[pet.maChiTietDon] }}</p>
         <button v-if="['WAITING','IN_PROGRESS','PAUSED'].includes(pet.trangThai) && auth.can('CHECKIN_PERFORM')" type="button" class="btn" :data-testid="`reassign-${pet.maChiTietDon}`" :disabled="locked" @click="openReassign(pet)">Đổi KTV</button>
         <button v-if="['WAITING','IN_PROGRESS','PAUSED'].includes(pet.trangThai) && !hasActiveInvoice && auth.can('INVOICE_CREATE')" type="button" class="btn" :data-testid="`add-extra-${pet.maChiTietDon}`" :disabled="locked" @click="openExtra(pet)">Thêm dịch vụ phát sinh</button>
         <button v-if="!['DONE','CANCELLED'].includes(pet.trangThai) && !hasActiveInvoice && auth.can('PET_CANCEL_LINE')" type="button" class="btn" :data-testid="`cancel-pet-${pet.maChiTietDon}`" :disabled="locked" @click="openCancelPet(pet)">Hủy riêng thú cưng</button>
@@ -197,6 +198,7 @@ const { busy: returnBusy, uncertain: returnUncertain } = returnCancelledCmd;
 const busy = computed(() => intakeBusy.value || reviewBusy.value || rescheduleBusy.value || cancelBusy.value || reassignBusy.value || extraBusy.value || cancelExtraBusy.value || depositBusy.value || cancelPetBusy.value || earlyBusy.value || returnBusy.value);
 const locked = computed(() => busy.value || intakeUncertain.value || reviewUncertain.value || rescheduleUncertain.value || cancelUncertain.value || reassignUncertain.value || extraUncertain.value || cancelExtraUncertain.value || depositUncertain.value || cancelPetUncertain.value || earlyUncertain.value || returnUncertain.value);
 
+const checkinErrors = ref({});
 const cancelType = ref("");
 const cancelDialogOpen = ref(false);
 const cancelDialogError = ref("");
@@ -525,6 +527,11 @@ async function openIntake(pet) {
   intakePet.value = { ...pet };
   form.value = blank();
   error.value = "";
+  // Clear any previous per-pet error for this pet
+  if (checkinErrors.value[pet.maChiTietDon]) {
+    const { [pet.maChiTietDon]: _, ...rest } = checkinErrors.value;
+    checkinErrors.value = rest;
+  }
   await loadReferences();
 }
 async function checkIn() {
@@ -543,7 +550,15 @@ async function checkIn() {
       noiDungThuGon: f.quyetDinhGia === "THU_GON" ? f.noiDungThuGon : undefined }, bookingService.checkInPet);
     intakePet.value = null; message.value = "Đã tiếp nhận thú cưng."; error.value = "";
     emit("changed", { trangThai: "IN_PROGRESS", pet: response.data });
-  } catch (e) { await showError(e); if (["FORBIDDEN", "INVALID_TRANSITION", "ASSIGNMENT_UNAVAILABLE"].includes(e.errorCode)) emit("changed", { trangThai: props.booking.trangThai }); if (["VALIDATION_FAILED", "ASSIGNMENT_UNAVAILABLE"].includes(e.errorCode)) await loadReferences(); }
+  } catch (e) {
+    await showError(e);
+    if (["FORBIDDEN", "INVALID_TRANSITION", "ASSIGNMENT_UNAVAILABLE"].includes(e.errorCode)) emit("changed", { trangThai: props.booking.trangThai });
+    if (["VALIDATION_FAILED", "ASSIGNMENT_UNAVAILABLE"].includes(e.errorCode)) await loadReferences();
+    // Per-pet error for blocked check-in (409-equivalent codes)
+    if (intakePet.value && ["FORBIDDEN", "INVALID_TRANSITION", "ASSIGNMENT_UNAVAILABLE", "VALIDATION_FAILED"].includes(e.errorCode)) {
+      checkinErrors.value = { ...checkinErrors.value, [intakePet.value.maChiTietDon]: e.message };
+    }
+  }
   finally { emit("busy", locked.value); }
 }
 async function review(decision) {
