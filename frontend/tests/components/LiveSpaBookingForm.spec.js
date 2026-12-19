@@ -567,3 +567,84 @@ it("M13 a failed availability check keeps validation errors and reports in the c
   expect(summaryText(wrapper)).toContain("Nhập họ và tên");
   expect(wrapper.get('[role="status"]').text()).toContain("Mất kết nối khi kiểm tra");
 });
+
+// ---- Wave 2 / 2B (T9–T11) ----
+const DialogStub = { props: ["visible", "header"], emits: ["update:visible"], template: '<section v-if="visible" role="dialog" :aria-label="header"><slot /><slot name="footer" /></section>' };
+function catalogWith(extra = {}) {
+  api.catalog.mockResolvedValue({
+    success: true,
+    data: {
+      services: [
+        { id: 8, tenDichVu: "Tắm", isActive: true, loaiDichVu: "SPA_BASIC", thoiLuongPhut: 60, bangGia: [] },
+        { id: 9, tenDichVu: "Cắt tỉa", isActive: true, loaiDichVu: "SPA_ADVANCED", thoiLuongPhut: 60, bangGia: [] },
+      ],
+      khoangSize: [],
+      combos: [{ id: 3, tenCombo: "Combo Tắm Cắt", isActive: true, giaCombo: 300000, thanhPhan: [{ maDichVu: 8, tenDichVu: "Tắm" }] }],
+      rooms: [{ id: 2, tenPhong: "VIP", isActive: true, giaTheoNgay: 200000 }],
+      ...extra,
+    },
+  });
+}
+const pressed = (w, id) => w.get(`[data-testid="${id}"]`).attributes("aria-pressed");
+
+it.each([
+  [{ dichVu: "8" }, "service-card-8"],
+  [{ combo: "3" }, "combo-card-3"],
+  [{ phong: "2" }, "room-card-2"],
+])("preselects %o from the services page on pet 1", async (preselect, card) => {
+  catalogWith();
+  const wrapper = mount(LiveSpaBookingForm, { props: { preselect } });
+  await flushPromises();
+  expect(pressed(wrapper, card)).toBe("true");
+});
+
+it.each([{ dichVu: "9" }, { dichVu: "999" }, { combo: "abc" }])("ignores invalid or SPA_ADVANCED preselect %o without error", async (preselect) => {
+  catalogWith();
+  const wrapper = mount(LiveSpaBookingForm, { props: { preselect } });
+  await flushPromises();
+  expect(wrapper.findAll('[aria-pressed="true"]').map(b => b.attributes("data-testid"))).toEqual(["room-card-none"]);
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+});
+
+it("applies preselect only to pet 1, once, and never over user edits", async () => {
+  catalogWith();
+  const wrapper = mount(LiveSpaBookingForm, { props: { preselect: { dichVu: "8" } } });
+  await flushPromises();
+  await wrapper.get('[data-testid="service-card-8"]').trigger("click"); // user un-selects
+  await wrapper.setProps({ preselect: { dichVu: "8" } });
+  await flushPromises();
+  expect(pressed(wrapper, "service-card-8")).toBe("false");
+  await wrapper.findAll("button").find(b => b.text().includes("Thêm thú cưng")).trigger("click");
+  expect(wrapper.findAll('[data-testid="service-card-8"]')[1].attributes("aria-pressed")).toBe("false");
+});
+
+it("ignores preselect in internal counter mode", async () => {
+  catalogWith();
+  const wrapper = mount(LiveSpaBookingForm, { props: { internalMode: true, preselect: { dichVu: "8" } } });
+  await flushPromises();
+  expect(pressed(wrapper, "service-card-8")).toBe("false");
+});
+
+it("renders a mobile submit bar with the estimate and a submit button of the same form", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  const bar = wrapper.get('[data-testid="mobile-submit-bar"]');
+  expect(bar.classes()).toContain("lg:hidden");
+  expect(bar.text()).toContain("Tạm tính");
+  const button = bar.get("button");
+  expect(button.attributes("type")).toBe("submit");
+  expect(button.element.form).toBe(wrapper.get("form").element);
+});
+
+it("mobile submit bar is not rendered in internal mode", async () => {
+  const wrapper = mount(LiveSpaBookingForm, { props: { internalMode: true } });
+  await flushPromises();
+  expect(wrapper.find('[data-testid="mobile-submit-bar"]').exists()).toBe(false);
+});
+
+it("labels the vaccination upload in Vietnamese", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  expect(wrapper.get('[data-testid="vaccination-upload"]').text()).toContain("Chọn ảnh");
+  expect(wrapper.get('[data-testid="vaccination-upload"]').text()).toContain("Chưa chọn ảnh");
+});

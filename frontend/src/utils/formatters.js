@@ -466,3 +466,9 @@ export function getBookingStatusBadge(status) {
 export function getCustomerRiskBadge(status) {
   return getEnumBadge("CustomerRiskLevel", status);
 }
+
+/** Catalog price text shared by the service card and its detail dialog. */
+export function formatCatalogPrice(item) {
+  if (!Number.isFinite(item?.price)) return "Chưa có giá";
+  return item.category === "Hotel" ? `${formatCurrency(item.price)} / đêm` : `Từ ${formatCurrency(item.price)}`;
+}

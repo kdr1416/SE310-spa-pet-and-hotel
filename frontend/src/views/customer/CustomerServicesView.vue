@@ -28,11 +28,11 @@
       ><div v-if="selected" class="space-y-5">
         <h3>{{ selected.title }}</h3>
         <p class="muted">{{ selected.description }}</p>
-        <p class="font-bold">{{ formatCurrency(selected.price) }}</p>
+        <p class="font-bold">{{ formatCatalogPrice(selected) }}</p>
         <p v-if="selected.advanced" class="muted">
           Cắt tỉa được thực hiện kèm tắm sấy — chọn combo khi đặt lịch.
         </p>
-        <RouterLink to="/booking" class="btn-accent">Đặt lịch</RouterLink>
+        <RouterLink :to="{ path: '/booking', query: selected.bookingQuery }" class="btn-accent">Đặt lịch</RouterLink>
       </div></Dialog
     >
   </div>
@@ -44,7 +44,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
 import { useAction } from "@/composables/useAction";
 import ServiceCard from "@/components/public/ServiceCard.vue";
 import ActionFeedback from "@/components/shared/ActionFeedback.vue";
-import { formatCurrency } from "@/utils/formatters";
+import { formatCatalogPrice } from "@/utils/formatters";
 const store = useWorkspaceStore(),
   selected = ref(null),
   visible = computed({
@@ -66,6 +66,8 @@ const groups = computed(() => [
         price: x.giaCoBan,
         category: "Spa",
         advanced: x.loaiDichVu === "SPA_ADVANCED",
+        // SPA_ADVANCED is never sold alone, so it opens the form without a preselection.
+        bookingQuery: x.loaiDichVu === "SPA_ADVANCED" ? {} : { dichVu: x.id },
       })),
   },
   {
@@ -77,6 +79,7 @@ const groups = computed(() => [
         description: x.moTa,
         price: x.giaCombo,
         category: "Combo",
+        bookingQuery: { combo: x.id },
       })),
   },
   {
@@ -89,6 +92,7 @@ const groups = computed(() => [
           "Lưu trú liên tục; cần ảnh giấy tiêm chủng. Giấy tờ được nhân viên kiểm tra khi tiếp nhận.",
         price: x.giaTheoNgay,
         category: "Hotel",
+        bookingQuery: { phong: x.id },
       })),
   },
 ]);

@@ -28,7 +28,7 @@
         >Tra cứu lịch hẹn</RouterLink
       ><button class="btn ml-3" @click="created = null">Đặt lịch khác</button>
     </section>
-    <BookingForm v-else @created="created = $event" />
+    <BookingForm v-else :preselect="$route?.query" @created="created = $event" />
   </div>
 </template>
 <script setup>
