@@ -157,8 +157,8 @@ function formatDuration(mins) {
   const days = Math.floor(mins / 1440);
   const hours = Math.floor((mins % 1440) / 60);
   const rem = mins % 60;
-  if (days > 0) return hours > 0 ? `${days} ngày ${hours}g` : `${days} ngày`;
-  if (hours > 0) return rem > 0 ? `${hours}g ${rem}p` : `${hours} giờ`;
+  if (days > 0) return hours > 0 ? `${days} ngày ${hours} giờ` : `${days} ngày`;
+  if (hours > 0) return rem > 0 ? `${hours} giờ ${rem} phút` : `${hours} giờ`;
   return `${mins} phút`;
 }
 
