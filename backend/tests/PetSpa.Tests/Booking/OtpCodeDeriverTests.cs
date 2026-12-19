@@ -49,6 +49,7 @@ public sealed class OtpCodeDeriverTests
     {
         using var factory = AuthApplicationFactory.Create(db =>
         {
+            db.CauHinhHeThongSet.RemoveRange(db.CauHinhHeThongSet.Where(x => x.Khoa == "EXTENSION_SETTINGS"));
             db.CauHinhHeThongSet.Add(new CauHinhHeThong
             {
                 Khoa = "EXTENSION_SETTINGS", GiaTri = "{\"otpEmail\":true,\"cocHotel\":false,\"giuCho\":false}", PhienBan = 1, SuaBoiId = 1

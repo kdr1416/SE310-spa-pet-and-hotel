@@ -66,6 +66,8 @@ public sealed class OtpAndUnlockPostgresTests
     public async Task E39_EnqueuesOutboxInSameTransaction_RollsBackWhenEnqueueFails_AndEnforcesPhoneBurstLock()
     {
         await using var fixture = await FoundationTestSupport.CreateAsync(BaseNow);
+        await using (var settingsDb = fixture.Database.CreateContext())
+            await OtpTestSettings.SetAsync(settingsDb, OtpTestSettings.On);
 
         await using (var db = fixture.Database.CreateContext())
         {
@@ -147,6 +149,8 @@ public sealed class OtpAndUnlockPostgresTests
     public async Task E39_E40_E41_And_BookingProofService_WorkEndToEndWithClockSyncOnPostgres()
     {
         await using var fixture = await FoundationTestSupport.CreateAsync(BaseNow);
+        await using (var settingsDb = fixture.Database.CreateContext())
+            await OtpTestSettings.SetAsync(settingsDb, OtpTestSettings.On);
 
         int petId;
         int slotId;

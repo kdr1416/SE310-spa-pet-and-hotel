@@ -513,4 +513,87 @@ public sealed class OtpAndUnlockEndpointTests
         var afterConsumed = await client.PostAsJsonAsync("/api/verified-pets/lookup", new { petProof });
         afterConsumed.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
+
+    private static async Task SetOtpSettingAsync(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory, string json)
+    {
+        using var scope = factory.Services.CreateScope();
+        await OtpTestSettings.SetAsync(scope.ServiceProvider.GetRequiredService<PetSpaDbContext>(), json);
+    }
+
+    [Theory]
+    [InlineData("EXISTING_PETS", OtpTestSettings.Off)]
+    [InlineData("BOOKING", OtpTestSettings.Off)]
+    [InlineData("EXISTING_PETS", "{\"cocHotel\":false}")]
+    [InlineData("BOOKING", "{\"cocHotel\":false}")]
+    [InlineData("EXISTING_PETS", "{\"otpEmail\":\"yes\"}")]
+    [InlineData("BOOKING", "[1,2]")]
+    [InlineData("BOOKING", "not json")]
+    public async Task E39_OtpNotEnabled_ReturnsDummy202_NoMailNoOutbox(string scope, string settingsJson)
+    {
+        using var factory = AuthApplicationFactory.Create(SeedData);
+        await SetOtpSettingAsync(factory, settingsJson);
+        using var client = factory.CreateClient();
+        var id = Guid.NewGuid();
+
+        var res = await client.PostAsJsonAsync("/api/otp/challenges", new
+        {
+            requestId = id, mucDich = scope, soDienThoai = "0901234567", email = "master@petspa.vn"
+        });
+
+        res.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        SentOtps(factory).Should().BeEmpty();
+        using var check = factory.Services.CreateScope();
+        var db = check.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        (await db.EmailOutboxSet.CountAsync()).Should().Be(0);
+        var row = await db.OtpChallengeSet.SingleAsync(c => c.RequestId == id);
+        row.KhachHangId.Should().BeNull();
+
+        // The dummy challenge can never be verified, even with the code a live challenge would have had.
+        var code = factory.Services.GetRequiredService<OtpCodeDeriver>().Derive(id);
+        (await client.PostAsJsonAsync("/api/otp/verify", new { challengeId = id, maOtp = code }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task E40_AfterOtpTurnedOff_ReturnsGenericOtpInvalid_NoProof()
+    {
+        using var factory = AuthApplicationFactory.Create(SeedData);
+        using var client = factory.CreateClient();
+        var id = Guid.NewGuid();
+        (await client.PostAsJsonAsync("/api/otp/challenges", new
+        {
+            requestId = id, mucDich = "BOOKING", soDienThoai = "0901234567", email = "master@petspa.vn"
+        })).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var code = SentOtps(factory).Single().OtpCode;
+
+        await SetOtpSettingAsync(factory, OtpTestSettings.Off);
+
+        var res = await client.PostAsJsonAsync("/api/otp/verify", new { challengeId = id, maOtp = code });
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var body = await res.Content.ReadFromJsonAsync<ApiResponse<OtpProofDto>>(JsonOptions);
+        body!.Data.Should().BeNull();
+        body.ErrorCode.Should().Be("OTP_INVALID");
+        using var scope = factory.Services.CreateScope();
+        var row = await scope.ServiceProvider.GetRequiredService<PetSpaDbContext>().OtpChallengeSet.SingleAsync(c => c.RequestId == id);
+        row.ProofDigest.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task E41_AfterOtpTurnedOff_RejectsPreviouslyIssuedProof()
+    {
+        using var factory = AuthApplicationFactory.Create(SeedData);
+        using var client = factory.CreateClient();
+        var id = Guid.NewGuid();
+        (await client.PostAsJsonAsync("/api/otp/challenges", new
+        {
+            requestId = id, mucDich = "EXISTING_PETS", soDienThoai = "0901234567", email = "master@petspa.vn"
+        })).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var verify = await client.PostAsJsonAsync("/api/otp/verify", new { challengeId = id, maOtp = SentOtps(factory).Single().OtpCode });
+        var proof = (await verify.Content.ReadFromJsonAsync<ApiResponse<OtpProofDto>>(JsonOptions))!.Data!.Proof;
+        (await client.PostAsJsonAsync("/api/verified-pets/lookup", new { petProof = proof })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await SetOtpSettingAsync(factory, OtpTestSettings.Off);
+
+        (await client.PostAsJsonAsync("/api/verified-pets/lookup", new { petProof = proof })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
 }

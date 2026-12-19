@@ -100,7 +100,12 @@ public sealed class OtpService(
                 string? recipientToSend = null;
                 var isDummyChallenge = false;
 
-                if (scope == OtpScope.EXISTING_PETS)
+                // otpEmail off/missing/corrupt: same generic 202 as a non-matching profile, no mail, nothing verifiable.
+                if (await OtpEmailSetting.ReadAsync(db, ct) != OtpEmailMode.On)
+                {
+                    isDummyChallenge = true;
+                }
+                else if (scope == OtpScope.EXISTING_PETS)
                 {
                     var matches = await db.KhachHangSet.AsNoTracking()
                         .Where(k => k.DeletedAt == null && k.SoDienThoai == phone && k.Email.ToLower() == normalizedEmail)
@@ -187,6 +192,10 @@ public sealed class OtpService(
 
         try
         {
+            if (await OtpEmailSetting.ReadAsync(db, ct) != OtpEmailMode.On)
+                return new OtpResult<OtpProofDto>(StatusCodes.Status400BadRequest,
+                    ErrorCode: "OTP_INVALID", Message: "Mã OTP hoặc phiên xác minh không hợp lệ hoặc đã hết hạn.");
+
             await using var transaction = db.Database.IsRelational()
                 ? await db.Database.BeginTransactionAsync(ct)
                 : null;
@@ -266,6 +275,10 @@ public sealed class OtpService(
 
         try
         {
+            if (await OtpEmailSetting.ReadAsync(db, ct) != OtpEmailMode.On)
+                return new OtpResult<IReadOnlyList<PetDto>>(StatusCodes.Status403Forbidden,
+                    ErrorCode: "PROOF_SCOPE_INVALID", Message: "Phiên xác minh không hợp lệ, sai phạm vi hoặc đã hết hạn.");
+
             var challenge = await db.OtpChallengeSet.AsNoTracking()
                 .SingleOrDefaultAsync(c => c.ProofDigest == digest && c.SuDungAt == null && c.HetHanAt > now, ct);
 
