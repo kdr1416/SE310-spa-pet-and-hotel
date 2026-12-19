@@ -130,6 +130,30 @@ public sealed class AdminCatalogReadEndpointTests
     }
 
     [Fact]
+    public async Task Admin_DepositPolicy_MatchesPublicCatalog()
+    {
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            SeedData(db);
+            db.CauHinhHeThongSet.Add(new PetSpa.Core.Entities.Scheduling.CauHinhHeThong
+            {
+                Khoa = "EXTENSION_SETTINGS", GiaTri = "{\"cocHotel\":true,\"giuCho\":true}", PhienBan = 1,
+                SuaBoiId = 1, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow
+            });
+            db.SaveChanges();
+        });
+        using var admin = CreateClient(factory, 1, Role.ADMIN);
+        using var anon = factory.CreateClient();
+
+        var adminPolicy = (await ReadAsync(await admin.GetAsync("/api/admin/catalog"))).Data!.ChinhSachCoc;
+        var publicPolicy = (await ReadAsync(await anon.GetAsync("/api/catalog"))).Data!.ChinhSachCoc;
+
+        adminPolicy.YeuCauCocHotel.Should().BeTrue();
+        adminPolicy.TyLe.Should().Be(0.30m);
+        publicPolicy.Should().BeEquivalentTo(adminPolicy);
+    }
+
+    [Fact]
     public async Task Admin_LegacyComboKeepsInactiveComponent()
     {
         using var factory = AuthApplicationFactory.Create(SeedData);

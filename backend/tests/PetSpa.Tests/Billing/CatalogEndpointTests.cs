@@ -145,8 +145,15 @@ public class CatalogEndpointTests
     [InlineData("{\"cocHotel\":true,\"giuCho\":true}", true)]
     [InlineData("{\"cocHotel\":false,\"giuCho\":true}", false)]
     [InlineData("{\"cocHotel\":true,\"giuCho\":false}", false)]
+    [InlineData("{\"cocHotel\":false,\"giuCho\":false}", false)]
+    [InlineData("{\"otpEmail\":false}", false)]
     [InlineData(null, false)]
-    public async Task GetCatalog_DepositPolicy_ReflectsExtensionSettings(string? settingJson, bool expectedRequires)
+    [InlineData("{not json", null)]
+    [InlineData("[true]", null)]
+    [InlineData("{\"cocHotel\":\"true\",\"giuCho\":true}", null)]
+    [InlineData("{\"cocHotel\":true,\"giuCho\":1}", null)]
+    [InlineData("{\"cocHotel\":false,\"giuCho\":null}", null)]
+    public async Task GetCatalog_DepositPolicy_ReflectsExtensionSettings(string? settingJson, bool? expectedRequires)
     {
         using var factory = AuthApplicationFactory.Create(db =>
         {

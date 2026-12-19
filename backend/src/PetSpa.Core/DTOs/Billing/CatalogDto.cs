@@ -46,7 +46,7 @@ public class CatalogSizeBandDto
 
 public class CatalogDepositPolicyDto
 {
-    public bool YeuCauCocHotel { get; set; }
+    public bool? YeuCauCocHotel { get; set; } // null: cấu hình cọc hỏng, không xác định được
     public decimal TyLe { get; set; }
 }
 

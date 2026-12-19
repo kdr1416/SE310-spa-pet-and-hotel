@@ -93,7 +93,7 @@ public sealed class CatalogService(PetSpaDbContext context, TimeProvider? clock 
                 SoLuongPhong = room.SoLuongPhong, DangHoatDong = room.IsActive
             }).ToListAsync(cancellationToken);
 
-        var requiresDeposit = await HotelDepositSetting.RequiresAsync(context, cancellationToken);
+        var depositMode = await HotelDepositSetting.ReadAsync(context, cancellationToken);
 
         return new CatalogDto
         {
@@ -103,7 +103,7 @@ public sealed class CatalogService(PetSpaDbContext context, TimeProvider? clock 
             KhoangSize = sizes,
             ChinhSachCoc = new CatalogDepositPolicyDto
             {
-                YeuCauCocHotel = requiresDeposit,
+                YeuCauCocHotel = depositMode == HotelDepositMode.Invalid ? null : depositMode == HotelDepositMode.Required,
                 TyLe = HotelDepositSetting.Rate
             }
         };

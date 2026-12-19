@@ -282,7 +282,14 @@ public sealed class BookingCreateService(
                 if (total > 99_999_999_999_999m)
                     return Invalid("Tổng giá trị đơn đặt lịch vượt quá giới hạn.");
 
-                var requireDeposit = await HotelDepositSetting.RequiresAsync(db, cancellationToken);
+                // Spa-only bookings never need the deposit policy, so a broken setting must not block them.
+                var depositMode = hasHotel ? await HotelDepositSetting.ReadAsync(db, cancellationToken) : HotelDepositMode.Off;
+                if (depositMode == HotelDepositMode.Invalid)
+                {
+                    logger.LogError("EXTENSION_SETTINGS has an invalid hotel deposit policy; hotel booking rejected.");
+                    return TemporaryFailure();
+                }
+                var requireDeposit = depositMode == HotelDepositMode.Required;
 
                 var booking = BuildBooking(request, fingerprint, proof, intake, slots.Values, services, combos, roomTypes, sizes, total, actorId, now, hasHotel && requireDeposit);
                 db.DonDatLichSet.Add(booking);
