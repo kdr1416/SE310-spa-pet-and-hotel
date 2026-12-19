@@ -127,7 +127,7 @@ const comparisonColumns = [
     key: "diemDanhGiaTb",
     label: "Điểm đánh giá trung bình",
     type: "number",
-    tooltip: "Trung bình số sao của các đánh giá tạo trong kỳ theo giờ Việt Nam, tính một lần cho mỗi nhân viên phụ trách pet được đánh giá. Hiển thị — khi không có đánh giá.",
+    tooltip: "Điểm sao trung bình của nhân viên từ các đánh giá trong kỳ, tính theo giờ Việt Nam. Mỗi đánh giá chỉ tính một lần cho mỗi nhân viên. Không có đánh giá hợp lệ hiển thị —.",
   },
 ];
 function periodLabel(row) {

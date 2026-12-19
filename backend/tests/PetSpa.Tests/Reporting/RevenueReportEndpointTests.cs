@@ -61,7 +61,7 @@ public class RevenueReportEndpointTests
         revenue.EnsureSuccessStatusCode();
 
         var body = await response.Content.ReadAsStringAsync();
-        body.Should().NotContain("0901234567");
+        body.Should().NotContain("\"email\"").And.NotContain("@").And.NotContain("0901234567");
         using var json = JsonDocument.Parse(body);
         AssertNoEmailExposure(json.RootElement);
         using var revenueJson = JsonDocument.Parse(await revenue.Content.ReadAsStringAsync());
@@ -259,6 +259,54 @@ public class RevenueReportEndpointTests
         var topServices = data.GetProperty("topDichVu").EnumerateArray().ToArray();
         topServices.Select(service => service.GetProperty("ma").GetInt32()).Should().Equal(10, 9);
         topServices.Select(service => service.GetProperty("ten").GetString()).Should().Equal("Tắm spa [đã ẩn]", "Tắm spa [đã ẩn]");
+    }
+
+    [Fact]
+    public async Task E72_MaskingAfterRanking_PreservesTopTenAndTieBreak()
+    {
+        using var factory = CreateFactory(db =>
+        {
+            SeedBase(db);
+            for (var id = 1; id <= 11; id++)
+            {
+                if (id > 1)
+                {
+                    db.KhachHangSet.Add(new KhachHang { Id = id, HoTen = $"Customer {id}@example.com" });
+                    var booking = Booking(id);
+                    booking.KhachHangId = id;
+                    db.DonDatLichSet.Add(booking);
+                }
+                else db.KhachHangSet.Find(1)!.HoTen = "Customer 1@example.com";
+                db.ChiTietDonSet.Add(new ChiTietDon { Id = id, DonDatLichId = id });
+                db.DichVuTrongDonSet.Add(new DichVuTrongDon
+                {
+                    Id = id, ChiTietDonId = id, DichVuId = id,
+                    TenSnapshot = $"Spa {(char)('l' - id)}@example.com"
+                });
+                db.HoaDonSet.Add(new HoaDon
+                {
+                    Id = id, MaHoaDon = $"MASK{id}", DonDatLichId = id, TaoBoiId = 1,
+                    TrangThai = InvoiceState.PAID, PaidAt = new DateTimeOffset(2026, 11, 20, 4, 0, 0, TimeSpan.Zero),
+                    TongTien = 10m, ConPhaiTra = 10m
+                });
+                db.CtHoaDonSet.Add(new CtHoaDon
+                {
+                    Id = id, HoaDonId = id, DichVuTrongDonId = id, LoaiKhoan = "SPA", SoLuong = 1, ThanhTien = 10m
+                });
+            }
+            db.SaveChanges();
+        });
+        using var admin = AuthorizedClient(factory, 1);
+        using var response = await admin.GetAsync("/api/admin/reports/customers?tuNgay=2026-11-20&denNgay=2026-11-20");
+        response.EnsureSuccessStatusCode();
+        using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        AssertNoEmailExposure(json.RootElement);
+        var data = json.RootElement.GetProperty("data");
+        data.GetProperty("topKhach").EnumerateArray().Select(x => x.GetProperty("maKhachHang").GetInt32())
+            .Should().Equal(Enumerable.Range(1, 10));
+        var services = data.GetProperty("topDichVu").EnumerateArray().ToArray();
+        services.Select(x => x.GetProperty("ma").GetInt32()).Should().Equal(Enumerable.Range(2, 10).Reverse());
+        services.Select(x => x.GetProperty("ten").GetString()).Should().OnlyContain(x => x == "Spa [đã ẩn]");
     }
 
     private static void AssertNoEmailExposure(JsonElement element)
