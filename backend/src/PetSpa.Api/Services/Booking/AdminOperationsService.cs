@@ -335,8 +335,10 @@ public sealed class AdminOperationsService(
             if (paidInvoice is null)
                 return Conflict<Acknowledged>("INVALID_TRANSITION", "Chỉ được miễn phụ phí đón trễ khi đơn đã có hóa đơn PAID.");
 
+            // Same rule as HandoverService: a CANCELLED pet is only settled once it has been returned (TraLaiAt set).
             var hasPendingHandoverPet = booking.ChiTietDonDonDatLichItems
-                .Any(p => p.TrangThaiChamSoc is not (PetCareState.DONE or PetCareState.CANCELLED));
+                .Any(p => p.TrangThaiChamSoc != PetCareState.DONE &&
+                          (p.TrangThaiChamSoc != PetCareState.CANCELLED || p.TraLaiAt is null));
 
             if (!hasPendingHandoverPet)
                 return Conflict<Acknowledged>("INVALID_TRANSITION", "Không còn thú cưng chưa hoàn tất bàn giao để miễn phụ phí đón trễ.");
@@ -482,9 +484,20 @@ public sealed class AdminOperationsService(
             var entry = petsArray.OfType<JsonObject>()
                 .FirstOrDefault(obj => obj["maChiTietDon"] is JsonValue v && v.TryGetValue<int>(out var id) && id == pet.Id);
 
-            var existingPetRequired = entry?["yeuCauTiemChung"] is JsonValue petVal && petVal.TryGetValue<bool>(out var petBool)
-                ? petBool
-                : rootLegacyRequired;
+            // Immutable baseline: frozen on the first override so later toggles cannot drift from the booking-time policy.
+            bool existingPetRequired;
+            if (entry?["yeuCauTiemChungGoc"] is JsonValue gocVal && gocVal.TryGetValue<bool>(out var gocBool))
+            {
+                existingPetRequired = gocBool;
+            }
+            else
+            {
+                existingPetRequired = entry?["yeuCauTiemChung"] is JsonValue petVal && petVal.TryGetValue<bool>(out var petBool)
+                    ? petBool
+                    : rootLegacyRequired;
+                if (entry is not null)
+                    entry["yeuCauTiemChungGoc"] = existingPetRequired;
+            }
 
             var activeLines = pet.DichVuTrongDonChiTietDonItems
                 .Where(line => line.TrangThai != OrderServiceState.HUY)
@@ -516,7 +529,8 @@ public sealed class AdminOperationsService(
                 entry = new JsonObject
                 {
                     ["maChiTietDon"] = pet.Id,
-                    ["yeuCauTiemChung"] = effectiveRequired
+                    ["yeuCauTiemChung"] = effectiveRequired,
+                    ["yeuCauTiemChungGoc"] = existingPetRequired
                 };
                 petsArray.Add(entry);
             }

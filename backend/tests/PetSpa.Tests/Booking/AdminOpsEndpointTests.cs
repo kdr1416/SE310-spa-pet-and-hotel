@@ -698,6 +698,187 @@ public sealed class AdminOpsEndpointTests
         waiverDone.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
+    // -------------------------------------------------------------------------
+    // E58: baseline (yeuCauTiemChungGoc) stays immutable across overrides
+    // -------------------------------------------------------------------------
+
+    private static void SeedTwoServiceBooking(PetSpaDbContext db, int id, bool baseline)
+    {
+        var now = DateTimeOffset.UtcNow;
+        db.DonDatLichSet.Add(new DonDatLich
+        {
+            Id = id, RequestId = Guid.NewGuid(), Fingerprint = $"fp-{id}", TrackingCode = $"TRK-{id:0000}",
+            KhachHangId = 1, KhungGioId = 1, TrangThai = BookingState.CONFIRMED,
+            BatDauDuKien = now.AddMinutes(-15), KetThucDuKien = now.AddHours(3), MocCuoiCa = now.AddHours(4),
+            TenNguoiDat = "Nguyễn A", SoDienThoaiSnapshot = "0901234567", EmailSnapshot = "a@petspa.vn",
+            EmailDelivery = "SENT", TongTamTinh = 300_000m,
+            ChinhSachSnapshot = JsonSerializer.Serialize(new
+            {
+                ghiChu = "Baseline test",
+                thuCung = new[] { new { maChiTietDon = id, yeuCauTiemChung = baseline, sizeCamKet = "S" } }
+            }, JsonOptions)
+        });
+        db.ChiTietDonSet.Add(new ChiTietDon
+        {
+            Id = id, DonDatLichId = id, ThuCungId = 1, TenPetSnapshot = "Bông",
+            CanNangKhaiBao = 4m, TrangThaiChamSoc = PetCareState.NOT_ARRIVED
+        });
+        // Service line ids: id*10 (A) and id*10+1 (B)
+        db.DichVuTrongDonSet.AddRange(
+            new DichVuTrongDon
+            {
+                Id = id * 10, ChiTietDonId = id, DichVuId = 1, KhungGioId = 1, TenSnapshot = "Tắm chuẩn",
+                BangGiaSizeSnapshot = "{\"S\":200000,\"M\":250000,\"L\":300000,\"XL\":350000}",
+                ThoiLuongSnapshot = 60, TrangThai = OrderServiceState.CHO_THUC_HIEN
+            },
+            new DichVuTrongDon
+            {
+                Id = id * 10 + 1, ChiTietDonId = id, DichVuId = 2, KhungGioId = 1, TenSnapshot = "Cắt tỉa",
+                BangGiaSizeSnapshot = "{\"S\":100000,\"M\":150000,\"L\":200000,\"XL\":250000}",
+                ThoiLuongSnapshot = 45, TrangThai = OrderServiceState.CHO_THUC_HIEN
+            });
+    }
+
+    private static async Task<HttpResponseMessage> PostVaccinationOverrideAsync(
+        HttpClient admin, int bookingId, int[] lineIds, bool yeuCau, Guid? requestId = null) =>
+        await admin.PostAsJsonAsync($"/api/admin/bookings/{bookingId}/vaccination-policy", new
+        {
+            requestId = requestId ?? Guid.NewGuid(),
+            maDichVuTrongDon = lineIds,
+            yeuCau,
+            lyDo = "Test baseline",
+            xacNhanDaThongBao = true
+        });
+
+    private static async Task<bool> ReadPetFlagAsync(IServiceProvider services, int bookingId)
+    {
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        var saved = await db.DonDatLichSet.AsNoTracking().SingleAsync(b => b.Id == bookingId);
+        using var doc = JsonDocument.Parse(saved.ChinhSachSnapshot);
+        return doc.RootElement.GetProperty("thuCung").EnumerateArray().Single()
+            .GetProperty("yeuCauTiemChung").GetBoolean();
+    }
+
+    [Fact]
+    public async Task E58_ToggleSingleServiceOnThenOff_ReturnsToBaselineFalse()
+    {
+        using var factory = AuthApplicationFactory.Create(db => { SeedData(db); SeedTwoServiceBooking(db, 6, baseline: false); db.SaveChanges(); });
+        using var admin = CreateClient(factory, 1, Role.ADMIN);
+
+        (await PostVaccinationOverrideAsync(admin, 6, new[] { 60 }, true)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ReadPetFlagAsync(factory.Services, 6)).Should().BeTrue();
+
+        // Service B untouched: the pet must go back to its immutable baseline (false), not stay true.
+        (await PostVaccinationOverrideAsync(admin, 6, new[] { 60 }, false)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ReadPetFlagAsync(factory.Services, 6)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task E58_BaselineTrue_StaysTrueUntilEveryActiveServiceIsExempted_AndCanReturn()
+    {
+        using var factory = AuthApplicationFactory.Create(db => { SeedData(db); SeedTwoServiceBooking(db, 6, baseline: true); db.SaveChanges(); });
+        using var admin = CreateClient(factory, 1, Role.ADMIN);
+
+        (await PostVaccinationOverrideAsync(admin, 6, new[] { 60 }, false)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ReadPetFlagAsync(factory.Services, 6)).Should().BeTrue();   // B still follows baseline
+        (await PostVaccinationOverrideAsync(admin, 6, new[] { 61 }, false)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ReadPetFlagAsync(factory.Services, 6)).Should().BeFalse();  // all active lines exempted
+        (await PostVaccinationOverrideAsync(admin, 6, new[] { 60 }, true)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ReadPetFlagAsync(factory.Services, 6)).Should().BeTrue();
+        (await PostVaccinationOverrideAsync(admin, 6, new[] { 60 }, false)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ReadPetFlagAsync(factory.Services, 6)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task E58_Replay_ReturnsOk_NoSecondAudit_AndDifferentPayloadConflicts_KeepsPriceAndInvoice()
+    {
+        using var factory = AuthApplicationFactory.Create(db => { SeedData(db); SeedTwoServiceBooking(db, 6, baseline: false); db.SaveChanges(); });
+        using var admin = CreateClient(factory, 1, Role.ADMIN);
+        var requestId = Guid.NewGuid();
+
+        (await PostVaccinationOverrideAsync(admin, 6, new[] { 60 }, true, requestId)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await PostVaccinationOverrideAsync(admin, 6, new[] { 60 }, true, requestId)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var conflict = await PostVaccinationOverrideAsync(admin, 6, new[] { 60 }, false, requestId);
+        conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ReadPetFlagAsync(factory.Services, 6)).Should().BeTrue();
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        (await db.AuditLogSet.CountAsync(a => a.HanhDong == "BOOKING_VACCINATION_OVERRIDE" && a.RequestId == requestId)).Should().Be(1);
+        (await db.DonDatLichSet.SingleAsync(b => b.Id == 6)).TongTamTinh.Should().Be(300_000m);
+        (await db.HoaDonSet.CountAsync(h => h.DonDatLichId == 6)).Should().Be(0);
+    }
+
+    // -------------------------------------------------------------------------
+    // E59: cancelled pet still held at the spa blocks "all handed over"
+    // -------------------------------------------------------------------------
+
+    private static void SeedPaidBookingWithPets(PetSpaDbContext db, int id, PetCareState otherPet, PetCareState cancelledPet, bool cancelledCheckedIn, bool cancelledReturned)
+    {
+        var now = DateTimeOffset.UtcNow;
+        db.DonDatLichSet.Add(new DonDatLich
+        {
+            Id = id, RequestId = Guid.NewGuid(), Fingerprint = $"fp-{id}", TrackingCode = $"TRK-{id:0000}",
+            KhachHangId = 1, KhungGioId = 1, TrangThai = BookingState.IN_PROGRESS,
+            BatDauDuKien = now.AddHours(-2), KetThucDuKien = now.AddHours(-1), MocCuoiCa = now.AddHours(1),
+            TenNguoiDat = "Nguyễn A", SoDienThoaiSnapshot = "0901234567", EmailSnapshot = "a@petspa.vn",
+            EmailDelivery = "SENT", TongTamTinh = 300_000m, ChinhSachSnapshot = "{}"
+        });
+        db.ChiTietDonSet.AddRange(
+            new ChiTietDon { Id = id * 10, DonDatLichId = id, ThuCungId = 1, TenPetSnapshot = "Bông", CanNangKhaiBao = 4m, TrangThaiChamSoc = otherPet },
+            new ChiTietDon
+            {
+                Id = id * 10 + 1, DonDatLichId = id, ThuCungId = 2, TenPetSnapshot = "Mít", CanNangKhaiBao = 3m,
+                TrangThaiChamSoc = cancelledPet,
+                CheckInAt = cancelledCheckedIn ? now.AddHours(-2) : null,
+                TraLaiAt = cancelledReturned ? now.AddMinutes(-30) : null
+            });
+        db.HoaDonSet.Add(new HoaDon
+        {
+            Id = 100 + id, DonDatLichId = id, MaHoaDon = $"HD-{id:0000}", TrangThai = InvoiceState.PAID,
+            CreatedAt = now.AddMinutes(-20), PaidAt = now.AddMinutes(-15), TaoBoiId = 2, ThuBoiId = 2,
+            TongTien = 300_000m, CocKhauTru = 0m, ConPhaiTra = 0m, KhachSnapshot = "{}"
+        });
+    }
+
+    [Fact]
+    public async Task E59_CancelledPetStillHeldAtSpa_AllowsWaiver_ReplaySafe_AndOneAudit()
+    {
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            SeedData(db);
+            // 7: cancelled after check-in, not returned -> still held -> waiver allowed
+            SeedPaidBookingWithPets(db, 7, PetCareState.DONE, PetCareState.CANCELLED, cancelledCheckedIn: true, cancelledReturned: false);
+            // 8: cancelled and already returned -> nothing pending -> 409
+            SeedPaidBookingWithPets(db, 8, PetCareState.DONE, PetCareState.CANCELLED, cancelledCheckedIn: true, cancelledReturned: true);
+            // 9: cancelled before intake (never arrived) -> nothing pending -> 409
+            SeedPaidBookingWithPets(db, 9, PetCareState.DONE, PetCareState.CANCELLED, cancelledCheckedIn: false, cancelledReturned: true);
+            db.SaveChanges();
+        });
+        using var cashier = CreateClient(factory, 2, Role.STAFF);
+        var requestId = Guid.NewGuid();
+        var body = new { requestId, soTienDuKien = 50_000m, lyDo = "Pet hủy vẫn còn ở spa" };
+
+        (await cashier.PostAsJsonAsync("/api/internal/bookings/7/late-fee-waiver", body)).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await cashier.PostAsJsonAsync("/api/internal/bookings/7/late-fee-waiver", body)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await cashier.PostAsJsonAsync("/api/internal/bookings/7/late-fee-waiver", new { requestId, soTienDuKien = 60_000m, lyDo = "Khác" }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        foreach (var id in new[] { 8, 9 })
+        {
+            var res = await cashier.PostAsJsonAsync($"/api/internal/bookings/{id}/late-fee-waiver",
+                new { requestId = Guid.NewGuid(), soTienDuKien = 50_000m, lyDo = "Không còn pet chờ trả" });
+            res.StatusCode.Should().Be(HttpStatusCode.Conflict, $"booking {id}");
+        }
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        (await db.AuditLogSet.CountAsync(a => a.HanhDong == "LATE_FEE_WAIVER" && a.RequestId == requestId)).Should().Be(1);
+        (await db.HoaDonSet.CountAsync(h => h.DonDatLichId == 7)).Should().Be(1);
+        (await db.PhuPhiSet.CountAsync(p => p.DonDatLichId == 7)).Should().Be(0);
+    }
+
     private sealed class StubFileStorageService : IFileStorageService
     {
         public Task<string> UploadPhotoAsync(byte[] content, CancellationToken cancellationToken = default) =>
