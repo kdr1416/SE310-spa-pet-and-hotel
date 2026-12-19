@@ -108,6 +108,7 @@ builder.Services.AddHostedService<DepositExpiryBackgroundService>();
 builder.Services.AddScoped<BookingCreateService>();
 builder.Services.AddScoped<BookingProofService>();
 builder.Services.AddScoped<BookingManagementService>();
+builder.Services.AddScoped<AdminOperationsService>();
 builder.Services.AddScoped<CustomerLookupService>();
 builder.Services.AddScoped<CustomerRiskService>();
 builder.Services.AddScoped<PetSpa.Api.Services.Scheduling.WorkScheduleService>();
