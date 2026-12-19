@@ -3,6 +3,7 @@
     class="grid items-start gap-5"
     :class="internalMode ? 'grid-cols-1' : 'lg:grid-cols-[1fr_340px]'"
     :aria-busy="busy"
+    novalidate
     @submit.prevent="submit"
   >
     <div class="space-y-5 min-w-0">
@@ -10,7 +11,7 @@
         {{ internalMode ? "Tạo lịch hẹn trực tiếp tại quầy (Spa, Combo, Hotel)." : "Chọn dịch vụ Spa/Combo, phòng lưu trú Hotel và khung giờ còn trống." }}
       </p>
       <div v-if="error" ref="errorSummary" class="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800" role="alert" tabindex="-1">
-        {{ error }}<ul v-if="errors.length" class="mt-1 list-disc pl-5"><li v-for="(item, i) in errors" :key="i">{{ item.message ?? item }}</li></ul>
+        {{ error }}<ul v-if="errors.length" class="mt-1 list-disc pl-5"><li v-for="(item, i) in errors" :key="i"><a v-if="item.id" :href="`#${item.id}`" class="underline" @click.prevent="focusField(item.id)">{{ item.message ?? item }}</a><span v-else>{{ item.message ?? item }}</span></li></ul>
       </div>
 
       <!-- Step 0: Counter Customer Lookup (internalMode only) -->
@@ -26,10 +27,10 @@
       />
 
       <!-- Step 1: Pets & Catalog Selection -->
-      <fieldset v-for="(pet, i) in pets" :key="pet.key" class="panel space-y-4" :disabled="busy || uncertain">
+      <fieldset v-for="(pet, i) in pets" :key="pet.key" :id="`pet-${pet.key}-panel`" class="panel space-y-4 min-w-0" :disabled="busy || uncertain">
         <div class="flex items-center justify-between gap-2">
           <legend class="text-sm font-semibold">
-            1. Thú cưng {{ i + 1 }}
+            Thú cưng {{ i + 1 }}
             <span v-if="pet.maThuCung" class="ml-1.5 text-xs font-normal text-stone-600">
               {{ pet.tenThuCung }} · {{ pet.loaiPet === "MEO" ? "Mèo" : "Chó" }} · Hồ sơ đã lưu
             </span>
@@ -39,7 +40,7 @@
 
         <div class="grid gap-3 sm:grid-cols-3">
           <template v-if="!pet.maThuCung">
-            <label class="label">Tên thú cưng *<input v-model="pet.tenThuCung" data-testid="pet-name" class="field min-h-[44px]" required maxlength="100" /></label>
+            <label class="label">Tên thú cưng *<input v-model="pet.tenThuCung" data-testid="pet-name" class="field min-h-[44px]" required maxlength="100" :id="`pet-${pet.key}-name`" :aria-invalid="fieldErrors[`pet-${pet.key}-name`] ? 'true' : undefined" :aria-describedby="fieldErrors[`pet-${pet.key}-name`] ? `pet-${pet.key}-name-error` : undefined" /><p v-if="fieldErrors[`pet-${pet.key}-name`]" :id="`pet-${pet.key}-name-error`" class="error text-sm mt-1">{{ fieldErrors[`pet-${pet.key}-name`] }}</p></label>
             <label class="label">Loài *<select v-model="pet.loaiPet" class="field min-h-[44px]"><option value="CHO">Chó</option><option value="MEO">Mèo</option></select></label>
           </template>
           <div v-else class="sm:col-span-2 flex items-center rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-medium text-zinc-900">
@@ -57,8 +58,11 @@
               step="0.1"
               required
               :placeholder="pet.lastWeight != null ? `Lần trước: ${pet.lastWeight} kg` : ''"
-              :aria-invalid="submitted && !(pet.canNangKhaiBao > 0) ? 'true' : undefined"
+              :id="`pet-${pet.key}-weight`"
+              :aria-invalid="fieldErrors[`pet-${pet.key}-weight`] ? 'true' : undefined"
+              :aria-describedby="fieldErrors[`pet-${pet.key}-weight`] ? `pet-${pet.key}-weight-error` : undefined"
             />
+            <p v-if="fieldErrors[`pet-${pet.key}-weight`]" :id="`pet-${pet.key}-weight-error`" class="error text-sm mt-1">{{ fieldErrors[`pet-${pet.key}-weight`] }}</p>
           </label>
         </div>
 
@@ -90,6 +94,7 @@
         <!-- Visual Service Cards (multi-select) -->
         <div v-if="services.length" class="space-y-2">
           <p class="text-xs font-semibold text-stone-600">Dịch vụ Spa lẻ (chọn được nhiều dịch vụ)</p>
+          <p class="muted text-xs">Cắt tỉa được thực hiện kèm tắm sấy — chọn combo khi đặt lịch.</p>
           <div class="grid gap-2 sm:grid-cols-2">
             <button
               v-for="service in services"
@@ -155,6 +160,8 @@
           </div>
         </div>
 
+        <p v-if="fieldErrors[`pet-${pet.key}-services`]" :id="`pet-${pet.key}-services-error`" role="alert" class="error text-sm">{{ fieldErrors[`pet-${pet.key}-services`] }}</p>
+
         <p class="muted text-xs tabular-nums">
           Ước tính cho thú cưng này: <strong>{{ estimate(pet) }}</strong>
           <span v-if="petDurationMinutes(pet) > 0"> · Thời lượng Spa: {{ petDurationMinutes(pet) }} phút</span>
@@ -170,7 +177,7 @@
       <button type="button" class="btn" :disabled="busy || uncertain" @click="pets.push(newPet())">+ Thêm thú cưng</button>
 
       <!-- Step 2: Date, Shift & Availability -->
-      <fieldset class="panel space-y-4" :disabled="busy || uncertain">
+      <fieldset id="date-slot-section" class="panel space-y-4 min-w-0" :disabled="busy || uncertain">
         <legend class="text-sm font-semibold">Ngày &amp; ca mang thú cưng đến</legend>
 
         <BookingSlotPicker
@@ -200,6 +207,7 @@
             <template v-else-if="availabilityState === 'blocked'">Chưa đủ chỗ cho lịch đã chọn. Vui lòng điều chỉnh ca hoặc phòng.</template>
             <template v-else-if="availabilityState === 'error'">Không kiểm tra được sức chứa. Bấm Cập nhật lại để thử.</template>
             <template v-else>Chọn thú cưng, dịch vụ và ca để tự động kiểm tra sức chứa.</template>
+            <span v-if="availabilityError" data-testid="availability-error" class="block font-medium text-red-700">{{ availabilityError }}</span>
           </span>
           <button
             type="button"
@@ -238,17 +246,23 @@
       </fieldset>
 
       <!-- Step 3: Contact (public mode only; internalMode uses Step 0) -->
-      <fieldset v-if="!internalMode" class="panel grid gap-4 sm:grid-cols-3" :disabled="busy || uncertain">
-        <legend class="text-sm font-semibold">3. Thông tin liên hệ</legend>
+      <fieldset v-if="!internalMode" class="panel grid gap-4 sm:grid-cols-3 min-w-0" :disabled="busy || uncertain">
+        <legend class="text-sm font-semibold">Thông tin liên hệ</legend>
         <label class="label">
           Họ và tên *
-          <input v-model="contact.hoTen" data-testid="name" class="field min-h-[44px]" required maxlength="100" autocomplete="name" />
+          <input v-model="contact.hoTen" data-testid="name" class="field min-h-[44px]" required maxlength="100" autocomplete="name"
+            id="contact-name"
+            :aria-invalid="fieldErrors['contact-name'] ? 'true' : undefined"
+            :aria-describedby="fieldErrors['contact-name'] ? 'contact-name-error' : undefined"
+          />
+          <p v-if="fieldErrors['contact-name']" id="contact-name-error" class="error text-sm mt-1">{{ fieldErrors['contact-name'] }}</p>
         </label>
         <label class="label">
           Số điện thoại *
           <input
             v-model="contact.soDienThoai"
             data-testid="phone"
+            id="contact-phone"
             class="field min-h-[44px] tabular-nums"
             type="tel"
             inputmode="numeric"
@@ -266,6 +280,7 @@
           <input
             v-model="contact.email"
             data-testid="email"
+            id="contact-email"
             class="field min-h-[44px]"
             type="email"
             required
@@ -292,8 +307,8 @@
         <span>Tạm tính</span>
         <span class="text-orange-700">{{ totalEstimated > 0 ? formatVnd(totalEstimated) : "Chưa có giá" }}</span>
       </div>
-      <p v-if="hasHotel && estimatedDeposit > 0" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 tabular-nums" data-testid="deposit-estimate">
-        Đơn có lưu trú Hotel yêu cầu đặt cọc tạm tính 30%: <strong>{{ formatVnd(estimatedDeposit) }}</strong>.
+      <p v-if="estimatedDeposit > 0" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 tabular-nums" data-testid="deposit-estimate">
+        Đơn có lưu trú Hotel cần đặt cọc tạm tính {{ depositRatePercent }}%: <strong>{{ formatVnd(estimatedDeposit) }}</strong>. Số tiền chính xác hiển thị sau khi gửi.
       </p>
       <p v-if="uncertain" role="status" class="text-xs text-amber-800">Chưa xác định kết quả lưu. Thử lại cùng yêu cầu hoặc tra cứu trước khi đặt yêu cầu khác.</p>
       <button
@@ -347,6 +362,8 @@ const newPet = (preset = null) => ({
   vaccinationFile: null,
 });
 const pets = ref([newPet()]), error = ref(""), errors = ref([]), errorSummary = ref(null);
+const fieldErrors = ref({});
+const clientSummary = ref(false); // true while the summary holds client-validation errors (not server errors)
 const busy = ref(false), uncertain = ref(false), availabilityState = ref("idle"), submitted = ref(false);
 const contactTouched = ref({ phone: false, email: false });
 const phoneError = computed(() => {
@@ -362,6 +379,7 @@ const emailError = computed(() => {
     : "Email chưa đúng định dạng.";
 });
 const availabilityInfo = ref(null);
+const availabilityError = ref(""); // capacity feedback, kept apart from the validation/server summary
 let inputSequence = 0, command = null, checkTimer = null;
 
 const selectedPetIds = computed(() => pets.value.map(pet => pet.maThuCung).filter(Boolean));
@@ -511,13 +529,14 @@ async function handleAddCheckoutDay(ngay) {
   }
 }
 
-async function showError(e) { error.value = e.message || "Không thể xử lý yêu cầu."; errors.value = e.errors ?? []; await nextTick(); errorSummary.value?.focus(); }
+async function showError(e) { clientSummary.value = false; error.value = e.message || "Không thể xử lý yêu cầu."; errors.value = e.errors ?? []; await nextTick(); errorSummary.value?.focus(); }
 
 function scheduleCheck() {
   if (checkTimer) {
     clearTimeout(checkTimer);
     checkTimer = null;
   }
+  availabilityError.value = "";
   if (!canCheck.value) {
     availabilityState.value = "idle";
     availabilityInfo.value = null;
@@ -538,6 +557,22 @@ watch([slot, checkoutDate, pets], () => {
 
 watch(contact, () => {
   if (!uncertain.value) command = null;
+}, { deep: true, flush: "sync" });
+
+// After the first submit, drop errors the user has fixed (inline and summary). Errors not yet
+// reported (e.g. a pet added later) wait for the next submit; server summaries are left alone.
+watch([pets, slot, checkoutDate, contact], () => {
+  if (!submitted.value) return;
+  const { list, fe } = validateForm();
+  const next = {};
+  for (const key of Object.keys(fieldErrors.value)) {
+    if (fe[key]) next[key] = fe[key];
+  }
+  fieldErrors.value = next;
+  if (!clientSummary.value) return;
+  const shown = new Set(errors.value.map(e => e.id));
+  errors.value = list.filter(e => shown.has(e.id));
+  if (!errors.value.length) { error.value = ""; clientSummary.value = false; }
 }, { deep: true, flush: "sync" });
 
 function toPositiveNumber(value) {
@@ -592,7 +627,8 @@ async function check() {
     clearTimeout(checkTimer);
     checkTimer = null;
   }
-  const sequence = inputSequence; error.value = ""; availabilityState.value = "checking"; availabilityInfo.value = null;
+  const sequence = inputSequence; availabilityError.value = ""; availabilityState.value = "checking"; availabilityInfo.value = null;
+  if (!clientSummary.value) error.value = "";
   try {
     const response = await callOperation("checkAvailability", demand(), true);
     if (sequence !== inputSequence) return;
@@ -600,7 +636,7 @@ async function check() {
     if (!response.success) throw new Error(response.message || "Chưa thể kiểm tra sức chứa.");
     if (!response.data.coTheDat) {
       availabilityState.value = "blocked";
-      error.value = response.data.lyDo || "Chưa thể đặt ca này.";
+      availabilityError.value = response.data.lyDo || "Chưa thể đặt ca này.";
       return;
     }
     availabilityState.value = minutesInsufficient.value ? "blocked" : "ok";
@@ -608,14 +644,79 @@ async function check() {
   catch (e) {
     if (sequence === inputSequence) {
       availabilityState.value = "error";
-      await showError(e);
+      // Keep validation errors the user still has to fix; otherwise report as before.
+      if (clientSummary.value) availabilityError.value = e.message || "Chưa thể kiểm tra sức chứa.";
+      else await showError(e);
     }
   }
 }
+// Router scrollBehavior resets to top on hash navigation, so move focus manually.
+function focusField(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const target = el.matches("input, select, textarea, button") ? el : el.querySelector("input:not([disabled]), select:not([disabled]), button:not([disabled])");
+  el.scrollIntoView?.({ block: "center" });
+  (target ?? el).focus?.();
+}
+function validateForm() {
+  const list = [], fe = {};
+  for (let i = 0; i < pets.value.length; i++) {
+    const pet = pets.value[i];
+    const label = `Thú cưng ${i + 1}`;
+    if (!pet.maThuCung && !String(pet.tenThuCung ?? "").trim()) {
+      list.push({ id: `pet-${pet.key}-name`, message: `${label}: Nhập tên thú cưng` });
+      fe[`pet-${pet.key}-name`] = "Tên thú cưng là bắt buộc";
+    }
+    if (!(pet.canNangKhaiBao > 0)) {
+      list.push({ id: `pet-${pet.key}-weight`, message: `${label}: Nhập cân nặng` });
+      fe[`pet-${pet.key}-weight`] = "Cân nặng phải lớn hơn 0";
+    } else if (!/^\d+(\.\d{1,2})?$/.test(String(pet.canNangKhaiBao))) {
+      list.push({ id: `pet-${pet.key}-weight`, message: `${label}: Cân nặng tối đa 2 chữ số thập phân` });
+      fe[`pet-${pet.key}-weight`] = "Cân nặng tối đa 2 chữ số thập phân";
+    } else if (pet.canNangKhaiBao > 150) {
+      list.push({ id: `pet-${pet.key}-weight`, message: `${label}: Cân nặng tối đa 150 kg` });
+      fe[`pet-${pet.key}-weight`] = "Cân nặng tối đa 150 kg";
+    }
+    const sIds = (pet.serviceIds ?? []).map(toPositiveNumber).filter(Boolean);
+    if (!sIds.length && !toPositiveNumber(pet.comboId) && !toPositiveNumber(pet.roomId)) {
+      list.push({ id: `pet-${pet.key}-panel`, message: `${label}: Chọn ít nhất một dịch vụ hoặc phòng` });
+      fe[`pet-${pet.key}-services`] = "Chọn ít nhất một dịch vụ, Combo hoặc phòng Hotel";
+    }
+  }
+  if (!slot.value) list.push({ id: "date-slot-section", message: "Chọn ngày và ca" });
+  if (hasHotel.value && slot.value && (!checkoutDate.value || checkoutDate.value <= slot.value.ngay)) {
+    list.push({ id: "date-slot-section", message: "Ngày trả Hotel phải sau ngày tiếp nhận" });
+  }
+  if (!props.internalMode) {
+    if (!String(contact.value.hoTen ?? "").trim()) {
+      list.push({ id: "contact-name", message: "Nhập họ và tên" });
+      fe["contact-name"] = "Họ và tên là bắt buộc";
+    }
+    if (!/^[0-9]{10}$/.test(String(contact.value.soDienThoai ?? "").trim())) list.push({ id: "contact-phone", message: "Nhập số điện thoại hợp lệ (10 chữ số)" });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(contact.value.email ?? "").trim())) list.push({ id: "contact-email", message: "Nhập email hợp lệ" });
+  }
+  return { list, fe };
+}
+
 async function submit() {
   submitted.value = true;
   if (busy.value || availabilityState.value === "checking") return;
-  error.value = ""; errors.value = [];
+  error.value = ""; errors.value = []; clientSummary.value = false;
+  if (!uncertain.value) {
+    const { list, fe } = validateForm();
+    if (list.length) {
+      fieldErrors.value = fe;
+      if (list.some(e => e.id === "contact-phone")) contactTouched.value.phone = true;
+      if (list.some(e => e.id === "contact-email")) contactTouched.value.email = true;
+      error.value = "Có lỗi nhập liệu, vui lòng kiểm tra:";
+      errors.value = list;
+      clientSummary.value = true;
+      await nextTick();
+      errorSummary.value?.focus();
+      return;
+    }
+    fieldErrors.value = {};
+  }
   try {
     if (!command) {
       const payload = demand();
@@ -666,7 +767,15 @@ const totalEstimated = computed(() => {
   try { return pets.value.reduce((sum, pet) => sum + petAmount(pet), 0); }
   catch { return 0; }
 });
-const estimatedDeposit = computed(() => (hasHotel.value && totalEstimated.value > 0 ? Math.round(totalEstimated.value * 0.3) : 0));
+const estimatedDeposit = computed(() => {
+  const policy = catalog.value?.chinhSachCoc;
+  if (!hasHotel.value || !policy?.yeuCauCocHotel || !(policy?.tyLe > 0) || !(totalEstimated.value > 0)) return 0;
+  return Math.round(totalEstimated.value * policy.tyLe);
+});
+const depositRatePercent = computed(() => {
+  const tyLe = catalog.value?.chinhSachCoc?.tyLe;
+  return tyLe != null ? Math.round(tyLe * 100) : null;
+});
 function setFile(pet, event) {
   const file = event.target.files?.[0];
   if (!file) { pet.vaccinationFile = null; return; }

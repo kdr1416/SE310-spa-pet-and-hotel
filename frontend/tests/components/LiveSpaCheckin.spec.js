@@ -87,6 +87,30 @@ it("loads the pet context and submits a manually confirmed technician change", a
   }));
 });
 
+it("shows per-pet checkin error when blocked (ASSIGNMENT_UNAVAILABLE)", async () => {
+  const wrapper = await open();
+  api.checkInPet.mockRejectedValueOnce({ errorCode: "ASSIGNMENT_UNAVAILABLE", message: "Nhân viên không còn trong ca" });
+  await fill(wrapper);
+  await wrapper.get('[data-testid="checkin-form"]').trigger("submit");
+  await flushPromises();
+  const perPetError = wrapper.find('[data-testid="checkin-error-301"]');
+  expect(perPetError.exists()).toBe(true);
+  expect(perPetError.text()).toContain("Nhân viên không còn trong ca");
+});
+
+it("clears per-pet checkin error when checkin form is reopened", async () => {
+  const wrapper = await open();
+  api.checkInPet.mockRejectedValueOnce({ errorCode: "ASSIGNMENT_UNAVAILABLE", message: "Nhân viên không còn trong ca" });
+  await fill(wrapper);
+  await wrapper.get('[data-testid="checkin-form"]').trigger("submit");
+  await flushPromises();
+  expect(wrapper.find('[data-testid="checkin-error-301"]').exists()).toBe(true);
+  // Reopen intake clears the error
+  await wrapper.get('[data-testid="checkin-301"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.find('[data-testid="checkin-error-301"]').exists()).toBe(false);
+});
+
 it("offers only a labeled retry of the original uncertain booking decision", async () => {
   useAuthStore().user.quyen = ["BOOKING_APPROVE"];
   const b = booking(); b.trangThai = "PENDING";
@@ -95,4 +119,92 @@ it("offers only a labeled retry of the original uncertain booking decision", asy
   await wrapper.get("form").trigger("submit"); await flushPromises();
   expect(wrapper.findAll("button").some(button => button.text() === "Từ chối đơn" && !button.attributes("disabled"))).toBe(false);
   expect(wrapper.text()).toContain("Thử lại xác nhận đơn");
+});
+
+it("W1-E local validation failure sets per-pet checkin error (missing info)", async () => {
+  const wrapper = await open();
+  // Submit without filling → local validation fails
+  await wrapper.get('[data-testid="checkin-form"]').trigger("submit");
+  await flushPromises();
+  expect(api.checkInPet).not.toHaveBeenCalled();
+  expect(wrapper.find('[data-testid="checkin-error-301"]').exists()).toBe(true);
+  expect(wrapper.get('[data-testid="checkin-error-301"]').text().length).toBeGreaterThan(0);
+});
+
+it("W1-E no shift loaded shows per-pet checkin error", async () => {
+  api.getBookingOptions.mockResolvedValue({ success: true, data: { ca: [] } }); // no shifts
+  const wrapper = await open();
+  await wrapper.get('[data-testid="checkin-form"]').trigger("submit");
+  await flushPromises();
+  expect(api.checkInPet).not.toHaveBeenCalled();
+  const perPetErr = wrapper.find('[data-testid="checkin-error-301"]');
+  expect(perPetErr.exists()).toBe(true);
+  // should mention shift or reload
+  expect(perPetErr.text().length).toBeGreaterThan(5);
+});
+
+it("W1-E TEMPORARY_FAILURE shows per-pet uncertain result message", async () => {
+  const wrapper = await open();
+  api.checkInPet.mockRejectedValueOnce({ errorCode: "TEMPORARY_FAILURE", message: "Mất kết nối" });
+  await fill(wrapper);
+  await wrapper.get('[data-testid="checkin-form"]').trigger("submit");
+  await flushPromises();
+  const perPetErr = wrapper.find('[data-testid="checkin-error-301"]');
+  expect(perPetErr.exists()).toBe(true);
+  expect(perPetErr.text()).toContain("Kết quả chưa rõ");
+  // retry button must still be enabled
+  const submitBtn = wrapper.get('[data-testid="checkin-form"] button[type="submit"]');
+  expect(submitBtn.attributes("disabled")).toBeUndefined();
+});
+
+it("W1-E loading references failure shows per-pet error with retry hint", async () => {
+  api.getBookingOptions.mockRejectedValueOnce(new Error("Server error"));
+  const wrapper = await open();
+  await flushPromises();
+  const perPetErr = wrapper.find('[data-testid="checkin-error-301"]');
+  expect(perPetErr.exists()).toBe(true);
+  expect(perPetErr.text().length).toBeGreaterThan(5);
+});
+
+it("W1-E multi-pet: error on one pet does not affect other pets", async () => {
+  const twoBooking = { maDon: 101, trackingCode: "ABCD1234", trangThai: "IN_PROGRESS", batDauDuKien: "2034-12-31T01:00:00Z",
+    thuCung: [
+      { maChiTietDon: 301, tenThuCung: "Milo", trangThai: "NOT_ARRIVED", dichVu: [] },
+      { maChiTietDon: 302, tenThuCung: "Bông", trangThai: "NOT_ARRIVED", dichVu: [] },
+    ] };
+  const wrapper = mount(Detail, { props: { booking: twoBooking }, global: { plugins: [pinia] } });
+  await flushPromises();
+  // Open check-in for pet 301, submit without fill → per-pet error on 301
+  await wrapper.get('[data-testid="checkin-301"]').trigger("click");
+  await flushPromises();
+  await wrapper.get('[data-testid="checkin-form"]').trigger("submit");
+  await flushPromises();
+  expect(wrapper.find('[data-testid="checkin-error-301"]').exists()).toBe(true);
+  expect(wrapper.find('[data-testid="checkin-error-302"]').exists()).toBe(false);
+});
+
+it("W1-E per-pet error clears when check-in form field is edited", async () => {
+  const wrapper = await open();
+  // Trigger error
+  await wrapper.get('[data-testid="checkin-form"]').trigger("submit");
+  await flushPromises();
+  expect(wrapper.find('[data-testid="checkin-error-301"]').exists()).toBe(true);
+  // Edit a form field → error should clear
+  await wrapper.get('[data-testid="weight"]').setValue("3.5");
+  await flushPromises();
+  expect(wrapper.find('[data-testid="checkin-error-301"]').exists()).toBe(false);
+});
+
+it("W1-E server ASSIGNMENT_UNAVAILABLE keeps per-pet error after references reload and parent update", async () => {
+  const wrapper = await open();
+  api.checkInPet.mockRejectedValueOnce({ errorCode: "ASSIGNMENT_UNAVAILABLE", message: "Nhân viên không còn được phân công trong ca." });
+  await fill(wrapper);
+  const optionsCalls = api.getBookingOptions.mock.calls.length;
+  await wrapper.get('[data-testid="checkin-form"]').trigger("submit");
+  await flushPromises();
+  expect(api.getBookingOptions.mock.calls.length).toBeGreaterThan(optionsCalls);
+  expect(wrapper.emitted("changed")).toBeTruthy();
+  await wrapper.setProps({ booking: { ...wrapper.props("booking") } });
+  await flushPromises();
+  expect(wrapper.get('[data-testid="checkin-error-301"]').text()).toContain("không còn được phân công");
 });

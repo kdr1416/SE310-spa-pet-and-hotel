@@ -39,6 +39,7 @@ const sampleCatalog = {
   ],
   rooms: [{ id: 2, tenPhong: "VIP", isActive: true, giaTheoNgay: 200000 }],
   khoangSize: [{ maSize: "S", tuKg: 0, denKg: 5 }],
+  chinhSachCoc: { yeuCauCocHotel: true, tyLe: 0.30 },
 };
 
 describe("LiveSpaBookingForm — Hotel/Combo & Counter Booking (Cụm 1)", () => {
@@ -268,5 +269,26 @@ describe("LiveSpaBookingForm — Hotel/Combo & Counter Booking (Cụm 1)", () =>
     expect(form.classes()).toContain("grid-cols-1");
     expect(form.classes()).not.toContain("lg:grid-cols-[1fr_340px]");
     expect(wrapper.get("aside").classes()).not.toContain("sticky");
+  });
+
+  it("deposit estimate hidden when server policy yeuCauCocHotel=false", async () => {
+    api.catalog.mockResolvedValue({
+      success: true,
+      data: { ...sampleCatalog, chinhSachCoc: { yeuCauCocHotel: false, tyLe: 0.30 } },
+    });
+    const wrapper = mount(LiveSpaBookingForm);
+    await flushPromises();
+
+    await wrapper.get('[data-testid="name"]').setValue("Lan");
+    await wrapper.get('[data-testid="phone"]').setValue("0912345678");
+    await wrapper.get('[data-testid="email"]').setValue("lan@test.vn");
+    await wrapper.get('[data-testid="pet-name"]').setValue("Milo");
+    await wrapper.get('[data-testid="weight"]').setValue("4");
+    await wrapper.get('[data-testid="combo-card-3"]').trigger("click");
+    await wrapper.get('[data-testid="room-card-2"]').trigger("click");
+    await wrapper.get('[data-testid="slot-2035-01-01-1"]').trigger("click");
+    await wrapper.get('[data-testid="checkout-2035-01-03"]').trigger("click");
+
+    expect(wrapper.find('[data-testid="deposit-estimate"]').exists()).toBe(false);
   });
 });

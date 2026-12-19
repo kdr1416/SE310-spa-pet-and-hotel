@@ -64,7 +64,7 @@
           <tbody>
             <tr v-for="item in visibleServices" :key="item.maDichVu" data-testid="service-row" class="border-t border-app-border">
               <th scope="row" class="p-3 font-medium">{{ item.tenDichVu }}</th>
-              <td class="p-3">{{ item.loaiDichVu }}</td>
+              <td class="p-3">{{ formatEnumLabel('ServiceType', item.loaiDichVu) }}</td>
               <td class="p-3 text-right tabular-nums">{{ item.thoiLuongPhut }} phút</td>
               <td class="p-3 tabular-nums">{{ priceList(item.bangGia) }}</td>
               <td class="p-3"><StatusBadge domain="ActiveState" :value="item.dangHoatDong ? 'ACTIVE' : 'INACTIVE'" /></td>
@@ -191,7 +191,7 @@ import LoadingState from "@/components/shared/LoadingState.vue";
 import StatusBadge from "@/components/shared/StatusBadge.vue";
 import { useSpaCommand } from "@/composables/useSpaCommand";
 import { adminConfigService } from "@/services/api/adminConfigService";
-import { formatCurrency } from "@/utils/formatters";
+import { formatCurrency, formatEnumLabel } from "@/utils/formatters";
 
 const TABS = [
   { key: "services", label: "Dịch vụ" },

@@ -153,6 +153,15 @@ const shiftDisplay = computed(() => {
   return name || range || "";
 });
 
+function formatDuration(mins) {
+  const days = Math.floor(mins / 1440);
+  const hours = Math.floor((mins % 1440) / 60);
+  const rem = mins % 60;
+  if (days > 0) return hours > 0 ? `${days} ngày ${hours} giờ` : `${days} ngày`;
+  if (hours > 0) return rem > 0 ? `${hours} giờ ${rem} phút` : `${hours} giờ`;
+  return `${mins} phút`;
+}
+
 const deadlineInfo = computed(() => {
   if (!props.pet.mocCuoiCa) return null;
   const targetMs = Date.parse(props.pet.mocCuoiCa);
@@ -160,20 +169,18 @@ const deadlineInfo = computed(() => {
   const diffMins = Math.round((targetMs - props.nowMs) / 60000);
   if (diffMins < 0) {
     return {
-      text: `Quá hạn ${Math.abs(diffMins)} phút`,
+      text: `Quá hạn ${formatDuration(Math.abs(diffMins))}`,
       urgentClass: "text-rose-700",
     };
   }
   if (diffMins <= 30) {
     return {
-      text: `Còn ${diffMins} phút`,
+      text: `Còn ${formatDuration(diffMins)}`,
       urgentClass: "text-amber-700",
     };
   }
-  const hours = Math.floor(diffMins / 60);
-  const mins = diffMins % 60;
   return {
-    text: hours > 0 ? `Còn ${hours}g ${mins}p` : `Còn ${mins} phút`,
+    text: `Còn ${formatDuration(diffMins)}`,
     urgentClass: "text-emerald-700",
   };
 });

@@ -30,7 +30,7 @@
         <p class="muted">{{ selected.description }}</p>
         <p class="font-bold">{{ formatCurrency(selected.price) }}</p>
         <p v-if="selected.advanced" class="muted">
-          Dịch vụ cắt tỉa được đặt trong combo có tắm theo BR-05.
+          Cắt tỉa được thực hiện kèm tắm sấy — chọn combo khi đặt lịch.
         </p>
         <RouterLink to="/booking" class="btn-accent">Đặt lịch</RouterLink>
       </div></Dialog

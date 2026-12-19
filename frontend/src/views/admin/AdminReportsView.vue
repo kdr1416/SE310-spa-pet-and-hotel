@@ -33,7 +33,7 @@
       @apply="onApplyFilters"
     />
 
-    <ActionFeedback v-if="loading || error" :busy="loading" :error="error" />
+    <ActionFeedback v-if="loading || error" :busy="loading" :error="error ? error + ' Sửa lỗi rồi bấm Áp dụng để xem và xuất CSV.' : ''" />
     <p v-if="customerRangeTooLong" role="alert" class="error">
       Báo cáo khách hàng chỉ hỗ trợ tối đa {{ CUSTOMER_MAX_DAYS }} ngày. Hãy thu hẹp khoảng ngày rồi bấm áp dụng.
     </p>

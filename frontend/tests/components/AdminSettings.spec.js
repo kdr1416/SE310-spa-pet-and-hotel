@@ -90,9 +90,15 @@ describe("AdminSettingsView", () => {
     const wrapper = await mountView();
     const ext = wrapper.get('[data-testid="extension-settings"]');
     expect(ext.findAll("input, select, textarea")).toHaveLength(0);
-    for (const key of ["otpEmail", "cocHotel", "giuCho", "phienBan"]) expect(ext.text()).toContain(key);
     expect(ext.text()).toContain("3");
-    expect(ext.text()).toContain("Chỉnh sửa sẽ có khi E57 được triển khai");
+    expect(ext.text()).toContain("Chỉ đọc trong phiên bản này");
+  });
+
+  it("extension settings không lộ key và mã endpoint", async () => {
+    const wrapper = await mountView();
+    const ext = wrapper.get('[data-testid="extension-settings"]');
+    expect(ext.text()).not.toMatch(/E57|cocHotel|Extension settings/);
+    expect(ext.text()).toContain("Cấu hình mở rộng");
   });
 
   it("live mode hides vaccine policy and mail outbox", async () => {

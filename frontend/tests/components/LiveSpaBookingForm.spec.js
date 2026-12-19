@@ -254,10 +254,316 @@ it("preserves input after failed submit", async () => {
   wrapper.unmount();
 });
 
+it("submit form trống hiển thị summary tiếng Việt và không gọi API", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(wrapper.find('[role=alert]').exists()).toBe(true);
+  expect(wrapper.text()).toContain("Nhập tên thú cưng");
+  expect(wrapper.text()).toContain("Nhập cân nặng");
+  expect(wrapper.text()).toContain("Chọn ngày");
+  expect(wrapper.text()).toContain("Nhập số điện thoại");
+  expect(api.createCustomerBooking).toHaveBeenCalledTimes(0);
+});
+
+it("cân nặng 0 có lỗi inline gắn aria-describedby", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  await wrapper.get('[data-testid="weight"]').setValue("0");
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  const weightInput = wrapper.get('[data-testid="weight"]');
+  const describedBy = weightInput.attributes("aria-describedby");
+  expect(describedBy).toBeTruthy();
+  expect(wrapper.get(`#${describedBy}`).text()).toContain("Cân nặng phải lớn hơn 0");
+});
+
+it("internalMode không đòi thông tin liên hệ", async () => {
+  const wrapper = mount(LiveSpaBookingForm, { props: { internalMode: true } });
+  await flushPromises();
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(wrapper.text()).not.toContain("số điện thoại");
+});
+
+it("legend không có số thứ tự sai", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  await wrapper.get("button[type=button]").trigger("click");
+  expect(wrapper.text()).not.toMatch(/1\. Thú cưng 2/);
+});
+
+it("giải thích cắt tỉa nằm trong combo", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  expect(wrapper.text()).toContain("Cắt tỉa được thực hiện kèm tắm sấy");
+  expect(wrapper.text()).not.toMatch(/BR-\d/);
+});
+
 it("disallows deprecated slate-900 border and ring classes", async () => {
   const wrapper = mount(LiveSpaBookingForm);
   await flushPromises();
 
   expect(wrapper.html()).not.toContain("border-slate-900");
   expect(wrapper.html()).not.toContain("ring-slate-900");
+});
+
+it("summary errors are <a href> links pointing to control ids", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  const alert = wrapper.get('[role="alert"]');
+  const links = alert.findAll("a[href]");
+  expect(links.length).toBeGreaterThan(0);
+  for (const link of links) {
+    const href = link.attributes("href");
+    expect(href).toMatch(/^#.+/);
+  }
+  expect(api.createCustomerBooking).not.toHaveBeenCalled();
+});
+
+it("service not selected shows inline error per pet", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  // fill name, weight, slot but not service
+  await wrapper.get('[data-testid="pet-name"]').setValue("Milo");
+  await wrapper.get('[data-testid="weight"]').setValue("5");
+  await wrapper.get('[data-testid="slot-2035-01-01-1"]').trigger("click");
+  await wrapper.get('[data-testid="name"]').setValue("Lan");
+  await wrapper.get('[data-testid="phone"]').setValue("0912345678");
+  await wrapper.get('[data-testid="email"]').setValue("lan@example.test");
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(wrapper.text()).toContain("Chọn ít nhất");
+  expect(api.createCustomerBooking).not.toHaveBeenCalled();
+});
+
+it("pet 2 error uses stable key after removing pet 1", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  await wrapper.findAll("button").find((b) => b.text().includes("Thêm thú cưng")).trigger("click");
+  await wrapper.findAll('[data-testid="pet-name"]')[0].setValue("Milo");
+  await wrapper.findAll('[data-testid="weight"]')[0].setValue("5");
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  const pet2Weight = wrapper.findAll('[data-testid="weight"]')[1];
+  const pet2Id = pet2Weight.attributes("id");
+  expect(pet2Weight.attributes("aria-invalid")).toBe("true");
+  expect(wrapper.findAll('[data-testid="weight"]')[0].attributes("aria-invalid")).toBeUndefined();
+  expect(wrapper.get('[role="alert"]').text()).toContain("Thú cưng 2: Nhập cân nặng");
+
+  await wrapper.findAll("button").find((b) => b.text() === "Xóa thú cưng 1").trigger("click");
+  await flushPromises();
+  const remaining = wrapper.findAll('[data-testid="weight"]');
+  expect(remaining).toHaveLength(1);
+  expect(remaining[0].attributes("id")).toBe(pet2Id);
+  expect(remaining[0].attributes("aria-invalid")).toBe("true");
+  expect(wrapper.get(`#${remaining[0].attributes("aria-describedby")}`).text()).toContain("Cân nặng");
+  expect(api.createCustomerBooking).not.toHaveBeenCalled();
+});
+
+it("summary link moves focus to the invalid field without hash navigation", async () => {
+  const wrapper = mount(LiveSpaBookingForm, { attachTo: document.body });
+  await flushPromises();
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  const link = wrapper.get('[role="alert"] a[href^="#pet-"][href$="-weight"]');
+  await link.trigger("click");
+  expect(document.activeElement).toBe(wrapper.get('[data-testid="weight"]').element);
+  expect(window.location.hash).toBe("");
+  wrapper.unmount();
+});
+
+it("rejects weight with more than 2 decimals per contract", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await fill(wrapper);
+  await wrapper.get('[data-testid="weight"]').setValue("4.555");
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(wrapper.text()).toContain("Cân nặng tối đa 2 chữ số thập phân");
+  expect(api.createCustomerBooking).not.toHaveBeenCalled();
+});
+
+it("fixing weight error clears its inline message", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  // Submit empty to trigger validation
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  const weightInput = wrapper.get('[data-testid="weight"]');
+  expect(weightInput.attributes("aria-invalid")).toBe("true");
+  // Fix the weight
+  await weightInput.setValue("5");
+  await flushPromises();
+  expect(weightInput.attributes("aria-invalid")).toBeFalsy();
+});
+
+it("hotel checkout before intake shows validation error", async () => {
+  const HotelCheckoutPicker = (await import("../../src/components/booking/HotelCheckoutPicker.vue")).default;
+  const wrapper = mount(LiveSpaBookingForm);
+  await fill(wrapper);
+  // Select a room
+  await wrapper.get('[data-testid="room-card-2"]').trigger("click");
+  await flushPromises();
+  // HotelCheckoutPicker is now rendered; override its model value to a date before slot
+  const picker = wrapper.findComponent(HotelCheckoutPicker);
+  expect(picker.exists()).toBe(true);
+  await picker.vm.$emit("update:modelValue", "2034-12-31");
+  await flushPromises();
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(wrapper.text()).toContain("Ngày trả Hotel");
+  expect(api.createCustomerBooking).not.toHaveBeenCalled();
+});
+
+// M11: summary must stay in sync with client validation after the first submit
+const summaryText = (wrapper) => wrapper.find('[role="alert"]').exists() ? wrapper.get('[role="alert"]').text() : "";
+
+it("M11 fixing one field drops it from the summary, keeps the rest and does not steal focus", async () => {
+  const wrapper = mount(LiveSpaBookingForm, { attachTo: document.body });
+  await flushPromises();
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(summaryText(wrapper)).toContain("Thú cưng 1: Nhập cân nặng");
+  const weight = wrapper.get('[data-testid="weight"]');
+  weight.element.focus();
+  await weight.setValue("5");
+  await flushPromises();
+  expect(summaryText(wrapper)).not.toContain("Nhập cân nặng");
+  expect(summaryText(wrapper)).toContain("Thú cưng 1: Nhập tên thú cưng");
+  expect(document.activeElement).toBe(weight.element);
+  wrapper.unmount();
+});
+
+it("M11 fixing every error hides the summary without calling the API", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(summaryText(wrapper)).toContain("Có lỗi nhập liệu");
+  await fill(wrapper);
+  await flushPromises();
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+  expect(api.createCustomerBooking).not.toHaveBeenCalled();
+});
+
+it("M11 removing a pet drops its summary items and relabels the rest; a pet added later is not flagged before the next submit", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  await wrapper.findAll("button").find((b) => b.text().includes("Thêm thú cưng")).trigger("click");
+  await wrapper.findAll('[data-testid="weight"]')[1].setValue("5");
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(summaryText(wrapper)).toContain("Thú cưng 1: Nhập cân nặng");
+  expect(summaryText(wrapper)).toContain("Thú cưng 2: Nhập tên thú cưng");
+
+  await wrapper.findAll("button").find((b) => b.text() === "Xóa thú cưng 1").trigger("click");
+  await flushPromises();
+  expect(summaryText(wrapper)).not.toContain("Nhập cân nặng");
+  expect(summaryText(wrapper)).not.toContain("Thú cưng 2");
+  expect(summaryText(wrapper)).toContain("Thú cưng 1: Nhập tên thú cưng");
+
+  await wrapper.findAll("button").find((b) => b.text().includes("Thêm thú cưng")).trigger("click");
+  await flushPromises();
+  expect(summaryText(wrapper)).not.toContain("Thú cưng 2");
+});
+
+it("M11 server errors stay in the summary while the user edits", async () => {
+  api.createCustomerBooking.mockRejectedValueOnce({ errorCode: "VALIDATION_FAILED", message: "Dữ liệu không hợp lệ", errors: ["Email đã bị chặn"] });
+  const wrapper = mount(LiveSpaBookingForm);
+  await fill(wrapper);
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(summaryText(wrapper)).toContain("Email đã bị chặn");
+  await wrapper.get('[data-testid="pet-name"]').setValue("Milo 2");
+  await flushPromises();
+  expect(summaryText(wrapper)).toContain("Dữ liệu không hợp lệ");
+  expect(summaryText(wrapper)).toContain("Email đã bị chặn");
+});
+
+// M13: availability feedback lives apart from the client-validation summary
+const blocked = { success: true, data: { coTheDat: false, lyDo: "Ca này đã hết chỗ", slotConLai: 0, phutConLai: 0 } };
+async function submitWithoutName(wrapper) {
+  await wrapper.get('[data-testid="name"]').setValue("");
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(summaryText(wrapper)).toContain("Nhập họ và tên");
+}
+
+it("M13 an availability check does not wipe validation errors that still apply", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await fill(wrapper);
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  await submitWithoutName(wrapper);
+  await wrapper.get('[data-testid="weight"]').setValue("5");
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  expect(api.callOperation).toHaveBeenCalledTimes(2);
+  expect(summaryText(wrapper)).toContain("Nhập họ và tên");
+});
+
+it("M13 fixing input errors keeps the capacity warning", async () => {
+  api.callOperation.mockResolvedValue(blocked);
+  const wrapper = mount(LiveSpaBookingForm);
+  await fill(wrapper);
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  await submitWithoutName(wrapper);
+  await wrapper.get('[data-testid="name"]').setValue("Lan");
+  await flushPromises();
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+  expect(wrapper.text()).toContain("Ca này đã hết chỗ");
+});
+
+it("M13 a successful re-check clears the old capacity warning but keeps validation errors", async () => {
+  api.callOperation.mockResolvedValueOnce(blocked);
+  const wrapper = mount(LiveSpaBookingForm);
+  await fill(wrapper);
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  await submitWithoutName(wrapper);
+  await wrapper.get('[data-testid="weight"]').setValue("5");
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  expect(wrapper.text()).not.toContain("Ca này đã hết chỗ");
+  expect(summaryText(wrapper)).toContain("Nhập họ và tên");
+});
+
+it("M13 the capacity warning is not shown stale after pet, service or slot changes", async () => {
+  api.callOperation.mockResolvedValue(blocked);
+  const wrapper = mount(LiveSpaBookingForm);
+  await fill(wrapper);
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  expect(wrapper.text()).toContain("Ca này đã hết chỗ");
+  await wrapper.get('[data-testid="weight"]').setValue("5");
+  await vi.advanceTimersByTimeAsync(100);
+  expect(wrapper.text()).not.toContain("Ca này đã hết chỗ");
+  await vi.advanceTimersByTimeAsync(150);
+  await flushPromises();
+  expect(wrapper.text()).toContain("Ca này đã hết chỗ");
+  await wrapper.get('[data-testid="service-card-8"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.text()).not.toContain("Ca này đã hết chỗ");
+});
+
+it("M13 a failed availability check keeps validation errors and reports in the capacity status", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await fill(wrapper);
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  await submitWithoutName(wrapper);
+  api.callOperation.mockRejectedValueOnce(new Error("Mất kết nối khi kiểm tra"));
+  await wrapper.get('[data-testid="weight"]').setValue("5");
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  expect(summaryText(wrapper)).toContain("Nhập họ và tên");
+  expect(wrapper.get('[role="status"]').text()).toContain("Mất kết nối khi kiểm tra");
 });

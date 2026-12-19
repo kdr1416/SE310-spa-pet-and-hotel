@@ -236,7 +236,8 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | AssignmentWorkload | soPetTrongCa:int; phutTrongCa:int; soPetDangXuLy:int; soPet7Ngay:int |
 | Pet | maThuCung:id; tenThuCung:text; loaiPet:CHO/MEO; giong:text hoặc null; canNang:weight; ngaySinh:date hoặc null; loaiLong:text hoặc null; ghiChuDiUng:text hoặc null |
 | Customer | maKhachHang:id; hoTen:text; soDienThoai:text; email:email; thuCung:Pet[] |
-| Catalog | dichVu:Service[]; combo:Combo[]; loaiPhong:RoomType[]; khoangSize:SizeBand[] |
+| Catalog | dichVu:Service[]; combo:Combo[]; loaiPhong:RoomType[]; khoangSize:SizeBand[]; chinhSachCoc:DepositPolicy |
+| DepositPolicy | yeuCauCocHotel:bool hoặc null; tyLe:decimal (0.30). Chỉ đọc, xem Amendment S3-UX Q-1 |
 | SizeBand | maSize:S/M/L/XL; tuKg:number; denKg:number hoặc null |
 | SizePrice | maSize:S/M/L/XL; donGia:money |
 | Service | maDichVu:id; tenDichVu:text; loaiDichVu:text; thoiLuongPhut:int; yeuCauTiemChung:bool; bangGia:SizePrice[]; moTa:text hoặc null; dangHoatDong:bool |
@@ -410,3 +411,5 @@ Registry baseline có **71 operation riêng biệt** sau E64: Sprint1=15, Sprint
 Tracking khóa từ lần sai thứ 5 theo checklist mới nhất. NFR <500ms đo xử lý API/DB sau khi nhận đủ request; truyền file đo riêng và gửi email qua outbox theo D21 (thay thế M2-14), `emailDelivery` bắt đầu ở `QUEUED` và được worker cập nhật sang `SENT`/`FAILED`. Gói đã được duyệt và khóa theo M2-15; kiểm chứng OpenAPI/contract tests khi triển khai, không tự thay đổi route/DTO/status. Không chạy xUnit/Vitest cho bản tài liệu, không tuyên bố concurrency/latency đã kiểm chứng.
 
 **Amendment S3-C4a — E30r/E34d (chờ Tech Lead duyệt):** hai endpoint chỉ đọc cho màn Admin C4, không đổi schema. E30r cùng shape Catalog của E02 nhưng trả cả dịch vụ/combo/loại phòng `dangHoatDong=false`; `combo[].thanhPhan` giữ cả thành phần đã tắt; sắp theo id; E02 giữ nguyên chỉ trả mục đang hoạt động. E34d trả Slot[] theo AdminSlotQuery. Lỗi hạ tầng: 503 TEMPORARY_FAILURE. Spec: `docs/superpowers/specs/2026-12-17-sprint3-c4-admin-ui-design.md`.
+
+**Amendment S3-UX Q-1 — chính sách cọc Hotel trong Catalog (người dùng duyệt 2026-12-19):** E02 và E30r trả thêm `chinhSachCoc` cùng giá trị, đọc từ một nguồn duy nhất `EXTENSION_SETTINGS` mà E04/E05 internal dùng khi tạo đơn. `yeuCauCocHotel=true` khi `cocHotel=true` và `giuCho=true`; `false` khi cấu hình thiếu, thiếu key hoặc tắt; `null` khi cấu hình hỏng (JSON lỗi, không phải object, `cocHotel`/`giuCho` không phải boolean). `tyLe` luôn là 0.30. Khi cấu hình hỏng, đơn có Hotel bị từ chối 503 TEMPORARY_FAILURE, không ghi đơn/giữ chỗ; đơn chỉ Spa không đọc chính sách cọc nên không bị ảnh hưởng. Không đổi request, schema, quyền; không lộ các key cấu hình khác. Đơn đã tạo giữ `tienCoc` snapshot, replay cùng `requestId` trả lại bản đã ghi. Frontend chỉ hiển thị số cọc tạm tính khi `yeuCauCocHotel=true`; số chính xác là `tienCoc` server trả sau khi tạo. Spec: `docs/superpowers/specs/2026-12-19-sprint3-ui-ux-remediation-design.md`.

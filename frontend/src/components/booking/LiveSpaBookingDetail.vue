@@ -1,11 +1,11 @@
 <template>
   <div class="space-y-5">
-    <h2>{{ booking.trackingCode }} · {{ booking.trangThai }}</h2>
+    <h2>{{ booking.trackingCode }} · {{ formatEnumLabel("BookingState", booking.trangThai) }}</h2>
     <CustomerRiskBadge :warning="booking.canhBao" />
     <div v-if="error" ref="errorSummary" role="alert" tabindex="-1" class="panel text-red-800">{{ error }}<ul><li v-for="(item, i) in errors" :key="i">{{ item.message ?? item }}</li></ul></div>
     <p v-if="message" role="status">{{ message }}</p>
     <section v-if="booking.tienCoc" data-testid="booking-deposit-panel" class="panel space-y-3">
-      <h3>Tiền cọc 30% · {{ booking.tienCoc.trangThaiYeuCau }}</h3>
+      <h3>Tiền cọc · {{ formatEnumLabel("DepositRequestState", booking.tienCoc.trangThaiYeuCau) }}</h3>
       <p class="text-sm">Yêu cầu: {{ money(booking.tienCoc.soTienYeuCau) }} · Thực nhận: {{ money(booking.tienCoc.thucNhan) }} · Khấu trừ: {{ money(booking.tienCoc.khauTru) }} · Đã hoàn: {{ money(booking.tienCoc.daHoan) }}</p>
       <form v-if="booking.tienCoc.trangThaiYeuCau === 'CHO_THU' && auth.can('DEPOSIT_CONFIRM')" data-testid="inline-deposit-form" class="grid gap-3 sm:grid-cols-2" @submit.prevent="confirmDeposit">
         <label class="label">Số tiền thực nhận (VND) *<input v-model.number="depositForm.soTien" data-testid="deposit-amount" type="number" min="1" step="1" class="field" required :disabled="locked" /></label>
@@ -77,11 +77,11 @@
     />
     <p v-if="reviewUncertain || intakeUncertain || rescheduleUncertain || cancelUncertain" role="status">Chưa rõ kết quả. Thử lại cùng yêu cầu trước khi thao tác khác.</p>
     <article v-for="pet in booking.thuCung" :key="pet.maChiTietDon" class="panel space-y-3">
-      <h3>{{ pet.tenThuCung }} · {{ pet.trangThai }}</h3>
+      <h3>{{ pet.tenThuCung }} · {{ formatEnumLabel("PetCareState", pet.trangThai) }}</h3>
       <p>{{ pet.dichVu.map(service => service.tenDichVu).join(', ') }}<span v-if="pet.maLoaiPhong"> · Phòng #{{ pet.maLoaiPhong }}</span></p>
       <ul v-if="pet.dichVu.length" class="space-y-1 text-sm">
         <li v-for="svc in pet.dichVu" :key="svc.maDichVuTrongDon" class="flex flex-wrap items-center justify-between gap-2">
-          <span>{{ svc.tenDichVu }} · {{ svc.trangThai }}</span>
+          <span>{{ svc.tenDichVu }} · {{ formatEnumLabel("OrderServiceState", svc.trangThai) }}</span>
           <button
             v-if="svc.trangThai === 'CHO_THUC_HIEN' && !hasActiveInvoice && auth.can('PET_CANCEL_LINE')"
             type="button"
@@ -95,6 +95,7 @@
       <p class="muted">Phụ trách: {{ pet.tenNhanVienPhuTrach ?? 'Chưa có dữ liệu' }} · Cân nặng chốt: {{ pet.canNangChot ?? 'Chưa tiếp nhận' }}</p>
       <div class="flex flex-wrap gap-2">
         <button v-if="['CONFIRMED','IN_PROGRESS'].includes(booking.trangThai) && pet.trangThai === 'NOT_ARRIVED' && auth.can('CHECKIN_PERFORM')" class="btn" :data-testid="`checkin-${pet.maChiTietDon}`" :disabled="locked" @click="openIntake(pet)">Tiếp nhận {{ pet.tenThuCung }}</button>
+        <p v-if="checkinErrors[pet.maChiTietDon]" role="alert" :data-testid="`checkin-error-${pet.maChiTietDon}`" class="text-sm text-rose-700">{{ checkinErrors[pet.maChiTietDon] }}</p>
         <button v-if="['WAITING','IN_PROGRESS','PAUSED'].includes(pet.trangThai) && auth.can('CHECKIN_PERFORM')" type="button" class="btn" :data-testid="`reassign-${pet.maChiTietDon}`" :disabled="locked" @click="openReassign(pet)">Đổi KTV</button>
         <button v-if="['WAITING','IN_PROGRESS','PAUSED'].includes(pet.trangThai) && !hasActiveInvoice && auth.can('INVOICE_CREATE')" type="button" class="btn" :data-testid="`add-extra-${pet.maChiTietDon}`" :disabled="locked" @click="openExtra(pet)">Thêm dịch vụ phát sinh</button>
         <button v-if="!['DONE','CANCELLED'].includes(pet.trangThai) && !hasActiveInvoice && auth.can('PET_CANCEL_LINE')" type="button" class="btn" :data-testid="`cancel-pet-${pet.maChiTietDon}`" :disabled="locked" @click="openCancelPet(pet)">Hủy riêng thú cưng</button>
@@ -166,7 +167,7 @@
   </div>
 </template>
 <script setup>
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useAuthStore } from "@/stores/auth";
 import { bookingService } from "@/services/api/bookingService";
 import { catalogService } from "@/services/api/catalogService";
@@ -197,6 +198,7 @@ const { busy: returnBusy, uncertain: returnUncertain } = returnCancelledCmd;
 const busy = computed(() => intakeBusy.value || reviewBusy.value || rescheduleBusy.value || cancelBusy.value || reassignBusy.value || extraBusy.value || cancelExtraBusy.value || depositBusy.value || cancelPetBusy.value || earlyBusy.value || returnBusy.value);
 const locked = computed(() => busy.value || intakeUncertain.value || reviewUncertain.value || rescheduleUncertain.value || cancelUncertain.value || reassignUncertain.value || extraUncertain.value || cancelExtraUncertain.value || depositUncertain.value || cancelPetUncertain.value || earlyUncertain.value || returnUncertain.value);
 
+const checkinErrors = ref({});
 const cancelType = ref("");
 const cancelDialogOpen = ref(false);
 const cancelDialogError = ref("");
@@ -515,6 +517,9 @@ async function loadReferences() {
     employees.value = [];
     maCa.value = "";
     await showError(e);
+    if (intakePet.value) {
+      checkinErrors.value = { ...checkinErrors.value, [intakePet.value.maChiTietDon]: "Tải dữ liệu tiếp nhận thất bại — bấm \"Tải lại ca và danh mục\" để thử lại." };
+    }
   } finally {
     if (sequence === referencesSequence) loading.value = false;
   }
@@ -525,27 +530,68 @@ async function openIntake(pet) {
   intakePet.value = { ...pet };
   form.value = blank();
   error.value = "";
+  // Clear any previous per-pet error for this pet
+  if (checkinErrors.value[pet.maChiTietDon]) {
+    const { [pet.maChiTietDon]: _, ...rest } = checkinErrors.value;
+    checkinErrors.value = rest;
+  }
   await loadReferences();
 }
 async function checkIn() {
   if (!intakePet.value || busy.value || loading.value) return;
+  const petId = intakePet.value.maChiTietDon;
   try {
     if (!intakeUncertain.value) {
       const f = form.value;
-      if (!maCa.value || !employees.value.some(employee => employee.maNhanVien === f.maNhanVien)) throw new Error("Chọn nhân viên được duyệt trong ca hiện tại.");
+      if (!maCa.value) {
+        throw new Error(shifts.value.length === 0
+          ? "Không có ca nào đang mở hôm nay — bấm \"Tải lại ca và danh mục\" để kiểm tra."
+          : "Chọn ca thao tác.");
+      }
+      if (!employees.value.some(employee => employee.maNhanVien === f.maNhanVien)) {
+        throw new Error(employees.value.length === 0
+          ? "Ca này chưa có KTV được phân công — liên hệ quản lý hoặc tải lại."
+          : "Chọn KTV được duyệt trong ca hiện tại.");
+      }
       if (!(f.canNangThucTe > 0) || !fur.value.some(item => item.ma === f.tinhTrangLong) || !f.ghiChuSucKhoe.trim() || !["SIZE_THUC_TE", "THU_GON"].includes(f.quyetDinhGia) || !f.xacNhanKhach || !f.anhTiepNhan) throw new Error("Nhập đủ thông tin thực tế, ảnh và đồng thuận của khách.");
       if (f.quyetDinhGia === "THU_GON" && !f.noiDungThuGon.trim()) throw new Error("Nhập nội dung thu gọn.");
     }
     emit("busy", true);
     const f = form.value;
-    const response = await intake.run({ ...f, tinhTrangLong: [f.tinhTrangLong], maChiTietDon: intakePet.value.maChiTietDon,
+    const response = await intake.run({ ...f, tinhTrangLong: [f.tinhTrangLong], maChiTietDon: petId,
       maHoSoTiemChung: f.maHoSoTiemChung || undefined, xacNhanGiayHopLe: f.xacNhanGiayHopLe || undefined,
       noiDungThuGon: f.quyetDinhGia === "THU_GON" ? f.noiDungThuGon : undefined }, bookingService.checkInPet);
-    intakePet.value = null; message.value = "Đã tiếp nhận thú cưng."; error.value = "";
+    intakePet.value = null;
+    const { [petId]: _, ...rest } = checkinErrors.value;
+    checkinErrors.value = rest;
+    message.value = "Đã tiếp nhận thú cưng."; error.value = "";
     emit("changed", { trangThai: "IN_PROGRESS", pet: response.data });
-  } catch (e) { await showError(e); if (["FORBIDDEN", "INVALID_TRANSITION", "ASSIGNMENT_UNAVAILABLE"].includes(e.errorCode)) emit("changed", { trangThai: props.booking.trangThai }); if (["VALIDATION_FAILED", "ASSIGNMENT_UNAVAILABLE"].includes(e.errorCode)) await loadReferences(); }
+  } catch (e) {
+    await showError(e);
+    if (["FORBIDDEN", "INVALID_TRANSITION", "ASSIGNMENT_UNAVAILABLE"].includes(e.errorCode)) emit("changed", { trangThai: props.booking.trangThai });
+    if (["VALIDATION_FAILED", "ASSIGNMENT_UNAVAILABLE"].includes(e.errorCode)) await loadReferences();
+    // Key by petId captured before the call: a parent reload may replace intakePet.
+    {
+      checkinErrors.value = {
+        ...checkinErrors.value,
+        [petId]: e.errorCode === "TEMPORARY_FAILURE"
+          ? "Kết quả chưa rõ — thử lại cùng yêu cầu, không tạo thao tác mới."
+          : (e.message || "Lỗi không xác định — tải lại trang để tiếp tục."),
+      };
+    }
+  }
   finally { emit("busy", locked.value); }
 }
+// Clear per-pet error when user edits form fields (they're fixing whatever was wrong)
+watch(form, () => {
+  if (intakePet.value) {
+    const id = intakePet.value.maChiTietDon;
+    if (checkinErrors.value[id]) {
+      const { [id]: _, ...rest } = checkinErrors.value;
+      checkinErrors.value = rest;
+    }
+  }
+}, { deep: true });
 async function review(decision) {
   if (busy.value) return;
   try {

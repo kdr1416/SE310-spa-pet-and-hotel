@@ -52,11 +52,11 @@
       </section>
 
       <section class="panel space-y-3" aria-labelledby="extension-heading" data-testid="extension-settings">
-        <h2 id="extension-heading">Extension settings</h2>
-        <p class="muted text-sm">Chỉ đọc. Chỉnh sửa sẽ có khi E57 được triển khai.</p>
+        <h2 id="extension-heading">Cấu hình mở rộng</h2>
+        <p class="muted text-sm">Chỉ đọc trong phiên bản này.</p>
         <dl class="grid gap-2 sm:grid-cols-2">
           <div v-for="item in extensionItems" :key="item.key" class="rounded-xl border border-app-border p-3">
-            <dt class="text-xs text-stone-600">{{ item.label }} <code>{{ item.key }}</code></dt>
+            <dt class="text-xs text-stone-600">{{ item.label }}</dt>
             <dd class="font-medium">{{ item.value }}</dd>
           </div>
         </dl>

@@ -10,6 +10,7 @@ using PetSpa.Core.DTOs.Billing;
 using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Enums;
+using PetSpa.Api.Services.Booking;
 
 namespace PetSpa.Api.Services.Billing;
 
@@ -92,12 +93,19 @@ public sealed class CatalogService(PetSpaDbContext context, TimeProvider? clock 
                 SoLuongPhong = room.SoLuongPhong, DangHoatDong = room.IsActive
             }).ToListAsync(cancellationToken);
 
+        var depositMode = await HotelDepositSetting.ReadAsync(context, cancellationToken);
+
         return new CatalogDto
         {
             DichVu = services.Select(MapService).ToList(),
             Combo = combos.Select(MapCombo).ToList(),
             LoaiPhong = rooms,
-            KhoangSize = sizes
+            KhoangSize = sizes,
+            ChinhSachCoc = new CatalogDepositPolicyDto
+            {
+                YeuCauCocHotel = depositMode == HotelDepositMode.Invalid ? null : depositMode == HotelDepositMode.Required,
+                TyLe = HotelDepositSetting.Rate
+            }
         };
     }
 

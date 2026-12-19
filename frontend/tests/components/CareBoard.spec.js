@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
 vi.mock("../../src/services/api/bookingService", () => ({ bookingService: api }));
 
 import CareBoard from "../../src/components/care/CareBoard.vue";
+import CarePetCard from "../../src/components/care/CarePetCard.vue";
 import LiveSpaCareTasks from "../../src/components/care/LiveSpaCareTasks.vue";
 import { useAuthStore } from "../../src/stores/auth";
 
@@ -199,6 +200,22 @@ describe("S3-U1 CareBoard & CarePetCard (AC5.1, AC5.2, AC5.4)", () => {
     expect(wrapper.text()).not.toContain("Lu");
     expect(wrapper.text()).not.toContain("Cún Trùng Tên");
     expect(wrapper.text()).not.toContain("Mèo Chưa Gán");
+    wrapper.unmount();
+  });
+
+  it("humanizes overdue time — large minutes show days not raw number", () => {
+    // 35188 mins overdue = 24 days 11h+ → should show "ngày" not raw mins
+    const nowMs = Date.parse("2035-01-10T05:00:00Z");
+    const at = (mins) => mount(CarePetCard, {
+      props: { pet: { ...samplePets[0], mocCuoiCa: new Date(nowMs + mins * 60000).toISOString() }, nowMs },
+      global: { plugins: [createPinia()] },
+    });
+    const wrapper = at(-35188);
+    expect(wrapper.text()).toContain("Quá hạn 24 ngày 10 giờ");
+    expect(wrapper.text()).not.toMatch(/Quá hạn \d{4,} phút/);
+    const hours = at(-125);
+    expect(hours.text()).toContain("Quá hạn 2 giờ 5 phút");
+    hours.unmount();
     wrapper.unmount();
   });
 

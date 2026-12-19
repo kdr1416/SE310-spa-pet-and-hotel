@@ -4,7 +4,7 @@
     <div v-if="error" role="alert" class="panel text-red-800">{{ error }}</div>
     <p v-if="message" role="status">{{ message }}</p>
     <div class="flex flex-wrap items-end gap-3">
-      <label class="label">Trạng thái<select data-testid="status" :value="store.bookingsQuery.trangThai" class="field" :disabled="loading || detailBusy" @change="load({ trangThai: $event.target.value })"><option v-for="state in states" :key="state">{{ state }}</option></select></label>
+      <label class="label">Trạng thái<select data-testid="status" :value="store.bookingsQuery.trangThai" class="field" :disabled="loading || detailBusy" @change="load({ trangThai: $event.target.value })"><option v-for="state in states" :key="state" :value="state">{{ formatEnumLabel("BookingState", state) }}</option></select></label>
       <label class="label">Từ ngày<input v-model="from" class="field" type="date" :disabled="detailBusy" /></label>
       <label class="label">Đến ngày<input v-model="to" class="field" type="date" :disabled="detailBusy" /></label>
       <button class="btn" :disabled="loading || detailBusy" @click="load({ tuNgay: from || undefined, denNgay: to || undefined })">Lọc ngày</button>
@@ -19,7 +19,7 @@
     <p v-else-if="!store.bookings.length" role="status">Không có lịch hẹn trong bộ lọc này.</p>
     <div class="grid gap-4 md:grid-cols-2">
       <article v-for="booking in displayed" :key="booking.maDon" class="panel space-y-3">
-        <h2>{{ booking.trackingCode }}</h2><p>{{ booking.date }} · {{ booking.trangThai }}</p>
+        <h2>{{ booking.trackingCode }}</h2><p>{{ dateLabel(booking.date) }} · {{ formatEnumLabel("BookingState", booking.trangThai) }}</p>
         <p>{{ booking.khachHang?.tenKhachHang ?? booking.khachHang?.hoTen ?? 'Thông tin khách chưa khả dụng' }}</p>
         <CustomerRiskBadge :warning="booking.canhBao" :show-reason="false" />
         <p>{{ booking.thuCung.length }} thú cưng</p>
@@ -56,6 +56,8 @@ import LiveSpaBookingDetail from "./LiveSpaBookingDetail.vue";
 import LiveSpaBookingForm from "./LiveSpaBookingForm.vue";
 import CustomerLookupPanel from "./CustomerLookupPanel.vue";
 import CustomerRiskBadge from "./CustomerRiskBadge.vue";
+import { formatEnumLabel } from "@/utils/formatters";
+import { dateLabel } from "@/utils/dates";
 const store = useWorkspaceStore(), auth = useAuthStore(), route = useRoute(), router = useRouter();
 const states = ["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
 const loading = ref(false), error = ref(""), selected = ref(null), detailBusy = ref(false), from = ref(""), to = ref(""), calendar = ref(false), createOpen = ref(false);

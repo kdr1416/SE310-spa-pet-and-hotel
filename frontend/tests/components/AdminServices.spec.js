@@ -382,3 +382,13 @@ describe("AdminServicesView — toggle chưa rõ kết quả", () => {
     expect(svc.patchService.mock.calls.map((c) => c[1].requestId)).toEqual(["id-1", "id-1"]);
   });
 });
+
+describe("W1-D — ServiceType Vietnamese labels (AC6.2)", () => {
+  it("service table shows Vietnamese ServiceType label not raw code", async () => {
+    const wrapper = await mountView();
+    // activeService.loaiDichVu = "SPA" → should show "Spa tổng hợp", not "SPA"
+    expect(rows(wrapper)[0].text()).toContain("Spa tổng hợp");
+    expect(rows(wrapper)[0].text()).not.toContain(" SPA ");
+  });
+
+});

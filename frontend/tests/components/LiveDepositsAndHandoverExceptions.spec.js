@@ -103,4 +103,68 @@ describe("Cụm 3 components — Staff inline E42 & Admin refund retry", () => {
     expect(financeApi.confirmRefund.mock.calls[1][0].requestId).toBe(firstRequestId);
     wrapper.unmount();
   });
+
+  it("deposit filter options show Vietnamese DepositRequestState labels, not raw codes", async () => {
+    useAuthStore().user = { maNhanVien: 1, vaiTro: "ADMIN", dangHoatDong: true, quyen: [] };
+    financeApi.listDeposits.mockResolvedValue({ success: true, data: { items: [] } });
+    const wrapper = mount(LiveDepositsRefundsWorkspace, { global: { plugins: [pinia] } });
+    await flushPromises();
+    const opts = wrapper.findAll('select.field option');
+    const optTexts = opts.map(o => o.text());
+    expect(optTexts.some(t => t === "CHO_THU")).toBe(false);
+    expect(optTexts.some(t => t === "DA_DAP_UNG")).toBe(false);
+    expect(optTexts.some(t => t === "HET_HAN")).toBe(false);
+    expect(optTexts.some(t => t.includes("Chờ thu cọc"))).toBe(true);
+    expect(optTexts.some(t => t.includes("Đã nhận đủ cọc"))).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("deposit list row shows Vietnamese status label and formatted datetime, not raw codes or ISO", async () => {
+    useAuthStore().user = { maNhanVien: 1, vaiTro: "ADMIN", dangHoatDong: true, quyen: [] };
+    financeApi.listDeposits.mockResolvedValue({
+      success: true, data: { items: [{ maTienCoc: 1, maDon: 2, trangThaiYeuCau: "CHO_THU", soTienYeuCau: 100000, thucNhan: 0, khauTru: 0, danhHoan: 0, daHoan: 0, hetHanAt: "2026-12-20T05:00:00.000Z" }] },
+    });
+    const wrapper = mount(LiveDepositsRefundsWorkspace, { global: { plugins: [pinia] } });
+    await flushPromises();
+    const text = wrapper.text();
+    expect(text).toContain("Chờ thu cọc");
+    expect(text).not.toContain("CHO_THU");
+    expect(text).not.toContain("2026-12-20T05:00:00");
+    expect(text).not.toContain("30%"); // rate comes from server policy, never hard-coded
+    wrapper.unmount();
+  });
+
+  it("refund filter options show Vietnamese RefundState labels, not raw codes", async () => {
+    useAuthStore().user = { maNhanVien: 1, vaiTro: "ADMIN", dangHoatDong: true, quyen: [] };
+    financeApi.listDeposits.mockResolvedValue({ success: true, data: { items: [] } });
+    financeApi.listRefunds.mockResolvedValue({ success: true, data: { items: [] } });
+    const wrapper = mount(LiveDepositsRefundsWorkspace, { global: { plugins: [pinia] } });
+    await flushPromises();
+    // Switch to refunds tab
+    await wrapper.findAll("button")[1].trigger("click");
+    await flushPromises();
+    const opts = wrapper.findAll('select.field option');
+    const optTexts = opts.map(o => o.text());
+    expect(optTexts.some(t => t === "CHO_HOAN")).toBe(false);
+    expect(optTexts.some(t => t === "DA_HOAN")).toBe(false);
+    expect(optTexts.some(t => t.includes("Chờ hoàn tiền"))).toBe(true);
+    expect(optTexts.some(t => t.includes("Đã hoàn tiền"))).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("refund list row shows Vietnamese status label and formatted datetime, not raw codes or ISO", async () => {
+    useAuthStore().user = { maNhanVien: 1, vaiTro: "ADMIN", dangHoatDong: true, quyen: [] };
+    financeApi.listDeposits.mockResolvedValue({ success: true, data: { items: [] } });
+    financeApi.listRefunds.mockResolvedValue({
+      success: true, data: { items: [{ maHoanCoc: 5, maTienCoc: 1, soTien: 50000, lyDo: "Dư", trangThai: "CHO_HOAN", hoanAt: null, thamChieu: "REF-1" }] },
+    });
+    const wrapper = mount(LiveDepositsRefundsWorkspace, { global: { plugins: [pinia] } });
+    await flushPromises();
+    await wrapper.findAll("button")[1].trigger("click");
+    await flushPromises();
+    const text = wrapper.text();
+    expect(text).toContain("Chờ hoàn tiền");
+    expect(text).not.toContain("CHO_HOAN");
+    wrapper.unmount();
+  });
 });

@@ -60,8 +60,10 @@ describe("Cụm 4 components — Fees panel, Revoke E25, Zero-due PAID", () => {
     };
     const wrapper = mount(LiveSpaInvoice, { props: { booking }, global: { plugins: [pinia] } });
     expect(wrapper.get('[data-testid="replaces-invoice"]').text()).toContain("#77");
-    expect(wrapper.text()).toContain("HOTEL");
-    expect(wrapper.text()).toContain("PHU_PHI");
+    expect(wrapper.text()).toContain("Lưu trú Hotel");
+    expect(wrapper.text()).not.toContain("HOTEL");
+    expect(wrapper.text()).toContain("Phụ phí");
+    expect(wrapper.text()).not.toContain("PHU_PHI");
 
     await wrapper.get('[data-testid="revoke-reason"]').setValue("Bổ sung phụ phí");
     await wrapper.get('[data-testid="revoke-invoice-form"]').trigger("submit");
@@ -112,6 +114,47 @@ describe("Cụm 4 components — Fees panel, Revoke E25, Zero-due PAID", () => {
     expect(api.updateFee).toHaveBeenCalledWith(
       expect.objectContaining({ feeId: 5, soTien: 90000, requestId: expect.any(String) }),
     );
+    wrapper.unmount();
+  });
+});
+
+describe("W1-D — InvoiceState / InvoiceLineType Vietnamese labels (AC6.2)", () => {
+  let pinia;
+  beforeEach(() => {
+    pinia = createPinia();
+    setActivePinia(pinia);
+    useAuthStore().user = { maNhanVien: 1, vaiTro: "ADMIN", quyen: [] };
+  });
+  it("renders trangThai as Vietnamese InvoiceState label, not raw code", () => {
+    const booking = {
+      maDon: 10, trangThai: "IN_PROGRESS",
+      thuCung: [{ maChiTietDon: 1, tenThuCung: "Milo", trangThai: "READY" }],
+      hoaDon: { maHoaDon: 88, soHoaDon: "HD-088", trangThai: "UNPAID", tongTien: 100000, cocKhauTru: 0, conPhaiTra: 100000, qr: null, dongTien: [] },
+    };
+    const wrapper = mount(LiveSpaInvoice, { props: { booking }, global: { plugins: [pinia] } });
+    expect(wrapper.text()).toContain("Chờ thanh toán");
+    expect(wrapper.text()).not.toMatch(/UNPAID|REVOKED/);
+    wrapper.unmount();
+  });
+
+  it("renders InvoiceLineType loaiKhoan as Vietnamese label, not raw code", () => {
+    const booking = {
+      maDon: 10, trangThai: "IN_PROGRESS", thuCung: [],
+      hoaDon: {
+        maHoaDon: 88, soHoaDon: "HD-088", trangThai: "UNPAID", tongTien: 500000, cocKhauTru: 0, conPhaiTra: 500000, qr: null,
+        dongTien: [
+          { maDongHoaDon: 1, loaiKhoan: "HOTEL", tenPet: "Milo", tenKhoan: "Hotel", soLuong: 1, donGia: 200000, thanhTien: 200000 },
+          { maDongHoaDon: 2, loaiKhoan: "PHU_PHI", tenPet: "Milo", tenKhoan: "Phụ phí", soLuong: 1, donGia: 50000, thanhTien: 50000 },
+          { maDongHoaDon: 3, loaiKhoan: "SPA", tenPet: "Milo", tenKhoan: "Tắm", soLuong: 1, donGia: 250000, thanhTien: 250000 },
+        ],
+      },
+    };
+    const wrapper = mount(LiveSpaInvoice, { props: { booking }, global: { plugins: [pinia] } });
+    expect(wrapper.text()).toContain("Lưu trú Hotel");
+    expect(wrapper.text()).not.toContain("HOTEL");
+    expect(wrapper.text()).toContain("Phụ phí");
+    expect(wrapper.text()).not.toContain("PHU_PHI");
+    expect(wrapper.text()).toContain("Dịch vụ Spa");
     wrapper.unmount();
   });
 });

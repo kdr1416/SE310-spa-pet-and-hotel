@@ -15,6 +15,9 @@
         <span v-if="IS_MOCK_ENABLED">Bản mock không gửi email.</span>
         <span v-else-if="created.emailDelivery === 'FAILED'">Đã lưu lịch hẹn nhưng chưa gửi được email. Hãy lưu mã tra cứu này.</span>
       </p>
+      <div v-if="created.tienCoc" data-testid="booking-tien-coc" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        Đơn yêu cầu đặt cọc: <strong>{{ formatCurrency(created.tienCoc.soTienYeuCau) }}</strong>.<span v-if="created.tienCoc.hetHanAt"> Hạn thanh toán: {{ formatDateTime(created.tienCoc.hetHanAt) }}.</span>
+      </div>
       <PaymentQrPanel
         v-if="IS_MOCK_ENABLED"
         :code="created.trackingCode"
@@ -33,5 +36,6 @@ import { ref } from "vue";
 import { IS_MOCK_ENABLED } from "@/services/api/httpClient";
 import BookingForm from "@/components/booking/BookingForm.vue";
 import PaymentQrPanel from "@/components/booking/PaymentQrPanel.vue";
+import { formatCurrency, formatDateTime } from "@/utils/formatters";
 const created = ref(null);
 </script>

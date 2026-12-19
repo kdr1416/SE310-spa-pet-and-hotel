@@ -282,17 +282,14 @@ public sealed class BookingCreateService(
                 if (total > 99_999_999_999_999m)
                     return Invalid("Tổng giá trị đơn đặt lịch vượt quá giới hạn.");
 
-                // Check deposit configuration
-                var settingRow = await db.CauHinhHeThongSet.AsNoTracking()
-                    .FirstOrDefaultAsync(c => c.Khoa == "EXTENSION_SETTINGS", cancellationToken);
-                var requireDeposit = false;
-                if (settingRow is not null && !string.IsNullOrWhiteSpace(settingRow.GiaTri))
+                // Spa-only bookings never need the deposit policy, so a broken setting must not block them.
+                var depositMode = hasHotel ? await HotelDepositSetting.ReadAsync(db, cancellationToken) : HotelDepositMode.Off;
+                if (depositMode == HotelDepositMode.Invalid)
                 {
-                    using var doc = JsonDocument.Parse(settingRow.GiaTri);
-                    var cocHotel = doc.RootElement.TryGetProperty("cocHotel", out var ch) && ch.GetBoolean();
-                    var giuCho = doc.RootElement.TryGetProperty("giuCho", out var gc) && gc.GetBoolean();
-                    requireDeposit = cocHotel && giuCho;
+                    logger.LogError("EXTENSION_SETTINGS has an invalid hotel deposit policy; hotel booking rejected.");
+                    return TemporaryFailure();
                 }
+                var requireDeposit = depositMode == HotelDepositMode.Required;
 
                 var booking = BuildBooking(request, fingerprint, proof, intake, slots.Values, services, combos, roomTypes, sizes, total, actorId, now, hasHotel && requireDeposit);
                 db.DonDatLichSet.Add(booking);
@@ -631,8 +628,8 @@ public sealed class BookingCreateService(
             var deposit = new TienCoc
             {
                 CoSoTinhSnapshot = total,
-                TyLe = 0.30m,
-                SoTienYeuCau = Math.Round(total * 0.30m, 0, MidpointRounding.AwayFromZero),
+                TyLe = HotelDepositSetting.Rate,
+                SoTienYeuCau = Math.Round(total * HotelDepositSetting.Rate, 0, MidpointRounding.AwayFromZero),
                 HetHanAt = now.AddMinutes(30),
                 TrangThaiYeuCau = DepositRequestState.CHO_THU,
                 CreatedAt = now,
