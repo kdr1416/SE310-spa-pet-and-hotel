@@ -9,6 +9,7 @@ beforeEach(async () => {
   client = (await import("../../src/services/api/httpClient")).default;
   ({ useAuthStore } = await import("../../src/stores/auth"));
   pinia = createPinia(); setActivePinia(pinia);
+  useAuthStore().sessionStatus = "ready";
   useAuthStore().user = { maNhanVien: 72, vaiTro: "STAFF", isActive: true, quyen: ["CARE_UPDATE", "INVOICE_CREATE", "INVOICE_COLLECT", "PET_HANDOVER"] };
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });

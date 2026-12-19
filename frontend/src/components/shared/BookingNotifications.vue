@@ -35,6 +35,8 @@ async function refresh() {
   try {
     const role = auth.user?.vaiTro;
     await auth.initAuth();
+    // Verification only interrupted (network/503): keep the session; App shows the retry notice, never /login.
+    if (auth.sessionStatus === 'unavailable') { bookings.value = []; total.value = 0; return; }
     if (!auth.isAuthenticated) { bookings.value = []; total.value = 0; await router.replace('/login'); return; }
     if (role !== auth.user.vaiTro) { open.value = false; await router.replace(auth.isAdmin ? '/admin/overview' : '/staff/overview'); }
     if (auth.can('BOOKING_MANAGE')) {
