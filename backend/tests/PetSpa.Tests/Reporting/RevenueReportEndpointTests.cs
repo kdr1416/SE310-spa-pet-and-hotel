@@ -26,6 +26,264 @@ public class RevenueReportEndpointTests
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 25, 3, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public async Task E72_ClassifiesPaidCustomersAndMatchesRevenueAtVietnameseMidnight()
+    {
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            SeedBase(db);
+            var existing = db.KhachHangSet.Find(1)!;
+            existing.SoDienThoai = "0901234567";
+            db.KhachHangSet.Add(new KhachHang { Id = 2, HoTen = "Khách mới", SoDienThoai = "+84906123456" });
+            var newCustomerBooking = Booking(3);
+            newCustomerBooking.KhachHangId = 2;
+            db.DonDatLichSet.AddRange(Booking(2), newCustomerBooking);
+            var before = new DateTimeOffset(2026, 11, 20, 16, 59, 59, TimeSpan.Zero);
+            var start = before.AddSeconds(1);
+
+            db.ChiTietDonSet.Add(new ChiTietDon { Id = 1, DonDatLichId = 2 });
+            db.DichVuTrongDonSet.AddRange(
+                new DichVuTrongDon { Id = 1, ChiTietDonId = 1, ComboId = 9, TenSnapshot = "Combo tắm" },
+                new DichVuTrongDon { Id = 2, ChiTietDonId = 1, DichVuId = 9, TenSnapshot = "Tắm lẻ" },
+                new DichVuTrongDon
+                {
+                    Id = 3, ChiTietDonId = 1, DichVuId = 10, TenSnapshot = "Dịch vụ đã hủy",
+                    TrangThai = OrderServiceState.HUY
+                });
+            db.HoaDonSet.AddRange(Invoice(1, before, 10), Invoice(2, start, 80), Invoice(3, start, 20));
+            db.CtHoaDonSet.AddRange(Line(1, 30), Line(2, 30), Line(3, 20));
+            db.SaveChanges();
+        });
+        using var admin = AuthorizedClient(factory, 1);
+        const string range = "?tuNgay=2026-11-21&denNgay=2026-11-21";
+        using var response = await admin.GetAsync("/api/admin/reports/customers" + range + "&nhom=nam");
+        using var revenue = await admin.GetAsync(Revenue + range);
+        response.EnsureSuccessStatusCode();
+        revenue.EnsureSuccessStatusCode();
+
+        var body = await response.Content.ReadAsStringAsync();
+        body.Should().NotContain("0901234567");
+        using var json = JsonDocument.Parse(body);
+        AssertNoEmailExposure(json.RootElement);
+        using var revenueJson = JsonDocument.Parse(await revenue.Content.ReadAsStringAsync());
+        var data = json.RootElement.GetProperty("data");
+        data.GetProperty("khachMoi").GetInt32().Should().Be(1);
+        data.GetProperty("khachQuayLai").GetInt32().Should().Be(1);
+        var customers = data.GetProperty("topKhach").EnumerateArray().ToArray();
+        customers.Select(item => item.GetProperty("soDienThoai").GetString()).Should().Equal("090****567", "090****456");
+        var revenueTotal = revenueJson.RootElement.GetProperty("data").GetProperty("tongQuan").GetProperty("doanhThu").GetDecimal();
+        customers.Sum(item => item.GetProperty("tongTien").GetDecimal()).Should().Be(revenueTotal).And.Be(100);
+        var services = data.GetProperty("topDichVu").EnumerateArray().ToArray();
+        services.Select(item => item.GetProperty("loai").GetString()).Should().Equal("COMBO", "DICH_VU");
+        services.Select(item => item.GetProperty("soLuot").GetInt32()).Should().Equal(1, 1);
+        services.Select(item => item.GetProperty("doanhThu").GetDecimal()).Should().Equal(30m, 30m);
+
+        static HoaDon Invoice(int id, DateTimeOffset at, decimal amount) => new()
+        {
+            Id = id, MaHoaDon = $"HD{id}", DonDatLichId = id, TaoBoiId = 1, TrangThai = InvoiceState.PAID,
+            PaidAt = at, TongTien = amount, ConPhaiTra = amount
+        };
+        static CtHoaDon Line(int serviceId, decimal amount) => new()
+        {
+            Id = serviceId, HoaDonId = 2, DichVuTrongDonId = serviceId, LoaiKhoan = "SPA", SoLuong = 1, ThanhTien = amount
+        };
+    }
+
+    [Fact]
+    public async Task E72_ChecksPermissionAndUsesTheUngroupedRangeLimit()
+    {
+        using var factory = AuthApplicationFactory.Create(SeedBase);
+        using var guest = factory.CreateClient();
+        using var staff = AuthorizedClient(factory, 2);
+        using var admin = AuthorizedClient(factory, 1);
+        const string path = "/api/admin/reports/customers";
+        using var unauthenticated = await guest.GetAsync(path);
+        using var forbidden = await staff.GetAsync(path);
+        using var missing = await admin.GetAsync(path);
+        using var tooLong = await admin.GetAsync(path + "?tuNgay=2026-07-01&denNgay=2026-10-01&nhom=tuan");
+        using var empty = await admin.GetAsync(path + "?tuNgay=2026-07-01&denNgay=2026-09-30&nhom=nam");
+        unauthenticated.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        forbidden.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        missing.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        tooLong.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        empty.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await empty.Content.ReadAsStringAsync());
+        var data = json.RootElement.GetProperty("data");
+        data.GetProperty("topKhach").GetArrayLength().Should().Be(0);
+        data.GetProperty("topDichVu").GetArrayLength().Should().Be(0);
+        var ruiRo = data.GetProperty("ruiRo");
+        ruiRo.ValueKind.Should().Be(JsonValueKind.Object);
+        ruiRo.GetProperty("warning").GetInt32().Should().Be(0);
+        ruiRo.GetProperty("blocked").GetInt32().Should().Be(0);
+        ruiRo.GetProperty("datNguongDeXuat").GetInt32().Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(-89, null, 1)]
+    [InlineData(-90, null, 0)]
+    [InlineData(-4, 23 * 60 + 59, 1)]
+    [InlineData(-4, 24 * 60, 0)]
+    [InlineData(-4, 24 * 60 + 1, 0)]
+    public async Task E72_ComputesCurrentRiskSnapshotEvenWhenPeriodHasNoInvoices(
+        int slotDayOffset, int? minutesBeforeStart, int expectedSuggested)
+    {
+        using var factory = CreateFactory(db =>
+        {
+            SeedBase(db);
+            db.CauHinhHeThongSet.Add(new CauHinhHeThong
+            {
+                Khoa = "CUSTOMER_RISK_THRESHOLD",
+                GiaTri = "2",
+                SuaBoiId = 1,
+                PhienBan = 1
+            });
+
+            // Same phone 0901111111 with WARNING + BLOCKED => D10 resolves to 1 BLOCKED (and excludes from datNguongDeXuat).
+            var cust1 = db.KhachHangSet.Find(1)!;
+            cust1.SoDienThoai = "0901111111";
+            cust1.MucCanhBao = CustomerRiskLevel.WARNING;
+            cust1.CanhBaoAt = FixedNow.AddDays(-2);
+
+            db.KhachHangSet.AddRange(
+                new KhachHang
+                {
+                    Id = 2, HoTen = "Khách 2", SoDienThoai = "0901111111",
+                    MucCanhBao = CustomerRiskLevel.BLOCKED, CanhBaoAt = FixedNow.AddDays(-1)
+                },
+                new KhachHang
+                {
+                    Id = 3, HoTen = "Khách 3", SoDienThoai = "0902222222",
+                    MucCanhBao = CustomerRiskLevel.WARNING, CanhBaoAt = FixedNow.AddDays(-1)
+                },
+                new KhachHang { Id = 4, HoTen = "Khách 4", SoDienThoai = "0903333333", MucCanhBao = CustomerRiskLevel.NONE },
+                new KhachHang { Id = 5, HoTen = "Khách 5", SoDienThoai = "0904444444", MucCanhBao = CustomerRiskLevel.NONE },
+                new KhachHang
+                {
+                    Id = 6, HoTen = "Khách 6", SoDienThoai = "0905555555",
+                    MucCanhBao = CustomerRiskLevel.NONE, DeletedAt = FixedNow.AddDays(-1)
+                },
+                new KhachHang { Id = 7, HoTen = "Khách 7", MucCanhBao = CustomerRiskLevel.WARNING },
+                new KhachHang { Id = 8, HoTen = "Khách 8", SoDienThoai = "", MucCanhBao = CustomerRiskLevel.WARNING },
+                new KhachHang { Id = 9, HoTen = "Khách 9", SoDienThoai = "  ", MucCanhBao = CustomerRiskLevel.BLOCKED });
+
+            var slot = db.KhungGioDatLichSet.Find(1)!; // 2026-11-20, within 90 days of FixedNow (2026-11-25)
+            var start = new DateTimeOffset(2026, 11, 20, 1, 0, 0, TimeSpan.Zero);
+            var boundaryStart = FixedNow.AddDays(slotDayOffset).AddHours(-2);
+            var boundarySlot = new KhungGioDatLich
+            {
+                Id = 2, Ngay = DateOnly.FromDateTime(boundaryStart.ToOffset(TimeSpan.FromHours(7)).DateTime), CaLamViecId = 1
+            };
+            db.KhungGioDatLichSet.Add(boundarySlot);
+
+            db.DonDatLichSet.AddRange(
+                // Phone 0901111111 (already flagged) => 2 violations still excluded from datNguongDeXuat
+                new DonDatLich { Id = 2, KhachHangId = 1, KhungGioId = slot.Id, TrackingCode = "BK000002", TrangThai = BookingState.CANCELLED, LoaiHuy = CancellationType.NO_SHOW, BatDauDuKien = start, MocCuoiCa = start.AddHours(4), RequestId = Guid.NewGuid() },
+                new DonDatLich { Id = 3, KhachHangId = 1, KhungGioId = slot.Id, TrackingCode = "BK000003", TrangThai = BookingState.CANCELLED, LoaiHuy = CancellationType.NO_SHOW, BatDauDuKien = start, MocCuoiCa = start.AddHours(4), RequestId = Guid.NewGuid() },
+                // This phone reaches the threshold only if the boundary booking counts.
+                new DonDatLich { Id = 4, KhachHangId = 4, KhungGioId = slot.Id, TrackingCode = "BK000004", TrangThai = BookingState.CANCELLED, LoaiHuy = CancellationType.NO_SHOW, BatDauDuKien = start, MocCuoiCa = start.AddHours(4), RequestId = Guid.NewGuid() },
+                new DonDatLich
+                {
+                    Id = 5, KhachHangId = 4, KhungGioId = boundarySlot.Id, TrackingCode = "BK000005",
+                    TrangThai = BookingState.CANCELLED,
+                    LoaiHuy = minutesBeforeStart.HasValue ? CancellationType.CUSTOMER_CANCELLED : CancellationType.NO_SHOW,
+                    HuyAt = minutesBeforeStart is int minutes ? boundaryStart.AddMinutes(-minutes) : null,
+                    BatDauDuKien = boundaryStart, MocCuoiCa = boundaryStart.AddHours(4), RequestId = Guid.NewGuid()
+                },
+                // Phone 0904444444 => 1 NO_SHOW < threshold 2 => not suggested
+                new DonDatLich { Id = 6, KhachHangId = 5, KhungGioId = slot.Id, TrackingCode = "BK000006", TrangThai = BookingState.CANCELLED, LoaiHuy = CancellationType.NO_SHOW, BatDauDuKien = start, MocCuoiCa = start.AddHours(4), RequestId = Guid.NewGuid() },
+                // Phone 0905555555 (deleted) => excluded
+                new DonDatLich { Id = 7, KhachHangId = 6, KhungGioId = slot.Id, TrackingCode = "BK000007", TrangThai = BookingState.CANCELLED, LoaiHuy = CancellationType.NO_SHOW, BatDauDuKien = start, MocCuoiCa = start.AddHours(4), RequestId = Guid.NewGuid() },
+                new DonDatLich { Id = 8, KhachHangId = 6, KhungGioId = slot.Id, TrackingCode = "BK000008", TrangThai = BookingState.CANCELLED, LoaiHuy = CancellationType.NO_SHOW, BatDauDuKien = start, MocCuoiCa = start.AddHours(4), RequestId = Guid.NewGuid() });
+            db.SaveChanges();
+        });
+
+        using var admin = AuthorizedClient(factory, 1);
+        // Period with zero invoices (future range) still returns current ruiRo snapshot.
+        using var response = await admin.GetAsync("/api/admin/reports/customers?tuNgay=2030-01-01&denNgay=2030-01-05");
+        response.EnsureSuccessStatusCode();
+
+        using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        var data = json.RootElement.GetProperty("data");
+        data.GetProperty("khachMoi").GetInt32().Should().Be(0);
+        data.GetProperty("khachQuayLai").GetInt32().Should().Be(0);
+        data.GetProperty("topKhach").GetArrayLength().Should().Be(0);
+        data.GetProperty("topDichVu").GetArrayLength().Should().Be(0);
+
+        var ruiRo = data.GetProperty("ruiRo");
+        ruiRo.GetProperty("warning").GetInt32().Should().Be(3);
+        ruiRo.GetProperty("blocked").GetInt32().Should().Be(2);
+        ruiRo.GetProperty("datNguongDeXuat").GetInt32().Should().Be(expectedSuggested);
+    }
+
+    [Fact]
+    public async Task E72_SanitizesAtSymbolsInCustomerAndServiceNames()
+    {
+        using var factory = CreateFactory(db =>
+        {
+            SeedBase(db);
+            var cust1 = db.KhachHangSet.Find(1)!;
+            cust1.HoTen = "Nam (nam@abc.com)";
+            cust1.SoDienThoai = "0901234567";
+
+            db.KhachHangSet.Add(new KhachHang { Id = 2, HoTen = "khach@example.com", SoDienThoai = "0907654321" });
+            var booking2 = Booking(2);
+            booking2.KhachHangId = 2;
+            db.DonDatLichSet.Add(booking2);
+
+            db.ChiTietDonSet.Add(new ChiTietDon { Id = 1, DonDatLichId = 1 });
+            db.DichVuTrongDonSet.AddRange(
+                new DichVuTrongDon { Id = 1, ChiTietDonId = 1, DichVuId = 9, TenSnapshot = "Tắm spa z@test.vn" },
+                new DichVuTrongDon { Id = 2, ChiTietDonId = 1, DichVuId = 10, TenSnapshot = "Tắm spa a@test.vn" });
+
+            var paidAt = new DateTimeOffset(2026, 11, 20, 4, 0, 0, TimeSpan.Zero);
+            db.HoaDonSet.AddRange(
+                new HoaDon { Id = 1, MaHoaDon = "HD1", DonDatLichId = 1, TaoBoiId = 1, TrangThai = InvoiceState.PAID, PaidAt = paidAt, TongTien = 200_000m, ConPhaiTra = 200_000m },
+                new HoaDon { Id = 2, MaHoaDon = "HD2", DonDatLichId = 2, TaoBoiId = 1, TrangThai = InvoiceState.PAID, PaidAt = paidAt, TongTien = 200_000m, ConPhaiTra = 200_000m });
+            db.CtHoaDonSet.AddRange(
+                new CtHoaDon { Id = 1, HoaDonId = 1, DichVuTrongDonId = 1, LoaiKhoan = "SPA", SoLuong = 1, ThanhTien = 100_000m },
+                new CtHoaDon { Id = 2, HoaDonId = 1, DichVuTrongDonId = 2, LoaiKhoan = "SPA", SoLuong = 1, ThanhTien = 100_000m });
+            db.SaveChanges();
+        });
+
+        using var admin = AuthorizedClient(factory, 1);
+        using var response = await admin.GetAsync("/api/admin/reports/customers?tuNgay=2026-11-20&denNgay=2026-11-20");
+        response.EnsureSuccessStatusCode();
+
+        using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        AssertNoEmailExposure(json.RootElement);
+        var data = json.RootElement.GetProperty("data");
+        var topCustomers = data.GetProperty("topKhach").EnumerateArray().ToArray();
+        topCustomers.Select(customer => customer.GetProperty("maKhachHang").GetInt32()).Should().Equal(1, 2);
+        topCustomers[0].GetProperty("hoTen").GetString().Should().Be("Nam ([đã ẩn])");
+        topCustomers[1].GetProperty("hoTen").GetString().Should().Be("[đã ẩn]");
+
+        var topServices = data.GetProperty("topDichVu").EnumerateArray().ToArray();
+        topServices.Select(service => service.GetProperty("ma").GetInt32()).Should().Equal(10, 9);
+        topServices.Select(service => service.GetProperty("ten").GetString()).Should().Equal("Tắm spa [đã ẩn]", "Tắm spa [đã ẩn]");
+    }
+
+    private static void AssertNoEmailExposure(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (var property in element.EnumerateObject())
+                {
+                    property.Name.Should().NotContain("@");
+                    string.Equals(property.Name, "email", StringComparison.OrdinalIgnoreCase).Should().BeFalse();
+                    AssertNoEmailExposure(property.Value);
+                }
+                break;
+            case JsonValueKind.Array:
+                foreach (var item in element.EnumerateArray())
+                    AssertNoEmailExposure(item);
+                break;
+            case JsonValueKind.String:
+                element.GetString().Should().NotContain("@");
+                break;
+        }
+    }
+
+    [Fact]
     public async Task E70_ChecksAuthenticationAndPermissionBeforeDateValidation()
     {
         using var factory = AuthApplicationFactory.Create(SeedBase);
