@@ -347,4 +347,86 @@ public sealed class OtpAndUnlockPostgresTests
             trackingCode = targetCode
         })).StatusCode.Should().Be(HttpStatusCode.OK);
     }
+
+    [Fact]
+    public async Task E51_Postgres_UnlocksOnlyExactPair_MappedIpv6Matches_OneAudit_PermissionEnforced()
+    {
+        await using var fixture = await FoundationTestSupport.CreateAsync(BaseNow);
+        const string phoneA = "0905551001";
+        const string phoneB = "0905551002";
+
+        using var hostIp1 = fixture.Host.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+            s.AddSingleton<IStartupFilter>(new FixedRemoteIpStartupFilter("198.51.100.77"))));
+        using var hostIp2 = fixture.Host.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+            s.AddSingleton<IStartupFilter>(new FixedRemoteIpStartupFilter("198.51.100.88"))));
+        using var ip1 = hostIp1.CreateClient();
+        using var ip2 = hostIp2.CreateClient();
+        using var admin = await fixture.AdminClientAsync();
+
+        async Task LockAsync(HttpClient client, string phone)
+        {
+            for (var i = 0; i < 5; i++)
+                await client.PostAsJsonAsync("/api/tracking/lookup", new { soDienThoai = phone, trackingCode = "BADCODE1" });
+        }
+
+        async Task<HttpStatusCode> ProbeAsync(HttpClient client, string phone) =>
+            (await client.PostAsJsonAsync("/api/tracking/lookup", new { soDienThoai = phone, trackingCode = "BADCODE1" })).StatusCode;
+
+        // Pairs: (ip1, A) target; (ip2, A) same phone other IP; (ip1, B) same IP other phone.
+        await LockAsync(ip1, phoneA);
+        await LockAsync(ip2, phoneA);
+        await LockAsync(ip1, phoneB);
+        (await ProbeAsync(ip1, phoneA)).Should().Be(HttpStatusCode.TooManyRequests);
+        (await ProbeAsync(ip2, phoneA)).Should().Be(HttpStatusCode.TooManyRequests);
+        (await ProbeAsync(ip1, phoneB)).Should().Be(HttpStatusCode.TooManyRequests);
+
+        // A staff account without TRACKING_UNLOCK gets 403 and changes nothing.
+        HttpClient staff;
+        await using (var db = fixture.Database.CreateContext())
+        {
+            var account = await db.NhanVienSet.SingleAsync(x => x.TenDangNhap == "staff2");
+            using var scope = fixture.Host.Services.CreateScope();
+            var token = scope.ServiceProvider.GetRequiredService<PetSpa.Api.Services.Identity.ITokenService>().GenerateToken(account).Token;
+            staff = fixture.Host.CreateClient();
+            staff.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        }
+        using (staff)
+        {
+            (await staff.PostAsJsonAsync("/api/admin/tracking/unlock", new
+            {
+                requestId = Guid.NewGuid(),
+                soDienThoai = phoneA,
+                ip = "198.51.100.77",
+                lyDo = "Không có quyền"
+            }, JsonOptions)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+        (await ProbeAsync(ip1, phoneA)).Should().Be(HttpStatusCode.TooManyRequests);
+
+        // Unlock with an IPv4-mapped IPv6 literal must hit the (198.51.100.77, A) pair only.
+        var requestId = Guid.NewGuid();
+        var body = new
+        {
+            requestId,
+            soDienThoai = phoneA,
+            ip = "::ffff:198.51.100.77",
+            lyDo = "Khách gọi hotline xác nhận"
+        };
+        (await admin.PostAsJsonAsync("/api/admin/tracking/unlock", body, JsonOptions)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var replay = await admin.PostAsJsonAsync("/api/admin/tracking/unlock", body, JsonOptions);
+        replay.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await replay.Content.ReadFromJsonAsync<ApiResponse<Acknowledged>>(JsonOptions))!.Message.Should().Be("Yêu cầu đã được thực hiện.");
+
+        (await ProbeAsync(ip1, phoneA)).Should().Be(HttpStatusCode.NotFound); // unlocked, wrong code still 404
+        (await ProbeAsync(ip2, phoneA)).Should().Be(HttpStatusCode.TooManyRequests);
+        (await ProbeAsync(ip1, phoneB)).Should().Be(HttpStatusCode.TooManyRequests);
+
+        await using var verify = fixture.Database.CreateContext();
+        var audits = await verify.AuditLogSet.AsNoTracking().Where(a => a.HanhDong == "TRACKING_UNLOCK").ToListAsync();
+        audits.Should().ContainSingle();
+        audits[0].RequestId.Should().Be(requestId);
+        audits[0].Fingerprint.Should().NotBeNullOrEmpty();
+        var adminId = await verify.NhanVienSet.Where(x => x.TenDangNhap == "admin").Select(x => x.Id).SingleAsync();
+        var openedBy = await verify.BaoVeTrackingSet.AsNoTracking().Where(x => x.MoBoiId != null).ToListAsync();
+        openedBy.Should().ContainSingle().Which.MoBoiId.Should().Be(adminId);
+    }
 }
