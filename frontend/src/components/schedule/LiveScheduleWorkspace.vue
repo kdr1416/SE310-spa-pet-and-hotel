@@ -22,7 +22,7 @@
           <button
             type="button"
             data-testid="calendar-view-week"
-            class="rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
+            class="min-h-11 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
             :class="calendarView === 'week' ? 'bg-white text-slate-900 shadow-2xs' : 'text-stone-600 hover:text-slate-900'"
             :aria-pressed="calendarView === 'week'"
             @click="switchCalendarView('week')"
@@ -32,7 +32,7 @@
           <button
             type="button"
             data-testid="calendar-view-month"
-            class="rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
+            class="min-h-11 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
             :class="calendarView === 'month' ? 'bg-white text-slate-900 shadow-2xs' : 'text-stone-600 hover:text-slate-900'"
             :aria-pressed="calendarView === 'month'"
             @click="switchCalendarView('month')"

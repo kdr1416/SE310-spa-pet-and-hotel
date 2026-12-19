@@ -45,7 +45,7 @@
           <p class="eyebrow">Dịch vụ của chúng mình</p>
           <h2 class="mt-2">Chọn điều bé cần</h2>
         </div>
-        <RouterLink to="/services" class="font-bold text-primary-700"
+        <RouterLink to="/services" class="inline-flex min-h-11 items-center font-bold text-primary-700"
           >Xem tất cả dịch vụ →</RouterLink
         >
       </div>

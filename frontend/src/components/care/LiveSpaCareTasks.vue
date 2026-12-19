@@ -10,7 +10,7 @@
           <span class="text-xs">Trạng thái:</span>
           <select
             :value="store.careQuery.trangThai ?? ''"
-            class="field !h-9 !py-0 text-xs"
+            class="field !h-11 !py-0 text-xs"
             :disabled="locked"
             @change="load({ trangThai: $event.target.value || undefined })"
           >

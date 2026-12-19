@@ -8,7 +8,7 @@
           <button
             type="button"
             data-testid="view-board"
-            class="rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
+            class="min-h-11 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
             :class="viewMode === 'board' ? 'bg-white text-slate-900 shadow-2xs' : 'text-stone-600 hover:text-slate-900'"
             :aria-pressed="viewMode === 'board'"
             @click="viewMode = 'board'"
@@ -18,7 +18,7 @@
           <button
             type="button"
             data-testid="view-list"
-            class="rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
+            class="min-h-11 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
             :class="viewMode === 'list' ? 'bg-white text-slate-900 shadow-2xs' : 'text-stone-600 hover:text-slate-900'"
             :aria-pressed="viewMode === 'list'"
             @click="viewMode = 'list'"
@@ -32,7 +32,7 @@
           <button
             type="button"
             data-testid="scope-mine"
-            class="rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
+            class="min-h-11 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
             :class="scopeFilter === 'mine' ? 'bg-white text-slate-900 shadow-2xs' : 'text-stone-600 hover:text-slate-900'"
             :aria-pressed="scopeFilter === 'mine'"
             @click="scopeFilter = 'mine'"
@@ -42,7 +42,7 @@
           <button
             type="button"
             data-testid="scope-all"
-            class="rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
+            class="min-h-11 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
             :class="scopeFilter === 'all' ? 'bg-white text-slate-900 shadow-2xs' : 'text-stone-600 hover:text-slate-900'"
             :aria-pressed="scopeFilter === 'all'"
             @click="scopeFilter = 'all'"
@@ -59,7 +59,7 @@
           id="care-shift-filter"
           v-model="shiftFilter"
           data-testid="filter-shift"
-          class="field !h-8 !py-0 text-xs"
+          class="field !h-11 !py-0 text-xs"
         >
           <option value="">Tất cả các ca</option>
           <option v-for="shiftName in availableShifts" :key="shiftName" :value="shiftName">
