@@ -8,6 +8,8 @@ using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Enums;
+using PetSpa.Core.DTOs.Notification;
+using PetSpa.Core.Interfaces.Notification;
 
 namespace PetSpa.Api.Services.Booking;
 
@@ -20,10 +22,9 @@ public sealed record OtpResult<T>(
 
 public sealed class OtpService(
     PetSpaDbContext db,
-    IEmailSender emailSender,
+    IEmailOutbox emailOutbox,
     OtpCodeDeriver codeDeriver,
-    TimeProvider clock,
-    ILogger<OtpService> logger)
+    TimeProvider clock)
 {
     private static readonly TimeSpan OtpTtl = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ResendCooldown = TimeSpan.FromSeconds(60);
@@ -49,9 +50,6 @@ public sealed class OtpService(
                 return existingReplay;
 
             OtpChallenge challenge;
-            string otpCode;
-            string? recipientToSend;
-            bool isDummyChallenge;
 
             await using (var transaction = db.Database.IsRelational()
                 ? await db.Database.BeginTransactionAsync(ct)
@@ -99,8 +97,8 @@ public sealed class OtpService(
                 }
 
                 int? matchedCustomerId = null;
-                recipientToSend = null;
-                isDummyChallenge = false;
+                string? recipientToSend = null;
+                var isDummyChallenge = false;
 
                 if (scope == OtpScope.EXISTING_PETS)
                 {
@@ -127,7 +125,7 @@ public sealed class OtpService(
                 }
 
                 var secretKey = codeDeriver.GetSecretKey();
-                otpCode = codeDeriver.Derive(request.RequestId);
+                var otpCode = codeDeriver.Derive(request.RequestId);
                 var otpDigest = isDummyChallenge
                     ? Convert.ToHexString(RandomNumberGenerator.GetBytes(32))
                     : HashOtp(secretKey, request.RequestId, otpCode);
@@ -152,38 +150,12 @@ public sealed class OtpService(
 
                 db.OtpChallengeSet.Add(challenge);
                 await db.SaveChangesAsync(ct);
+                // Same transaction as the challenge: the mail exists iff the challenge does. The worker sends it (D21 exception).
+                if (!isDummyChallenge && recipientToSend is not null)
+                    await emailOutbox.EnqueueAsync(new EnqueueEmailRequest("OTP_CHALLENGE")
+                    { ChallengeId = challenge.RequestId, MucDich = scope.ToString(), Recipient = recipientToSend }, ct);
                 if (transaction is not null)
                     await transaction.CommitAsync(CancellationToken.None);
-            }
-
-            // Deliver OTP via MailKit outside the DB transaction / advisory locks.
-            if (!isDummyChallenge && recipientToSend is not null)
-            {
-                using var smtpTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                smtpTimeout.CancelAfter(TimeSpan.FromSeconds(8));
-                try
-                {
-                    await emailSender.SendOtpAsync(recipientToSend, otpCode, scope, challenge.HetHanAt, smtpTimeout.Token);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception failure)
-                {
-                    logger.LogWarning("OtpEmailDeliveryFailed ChallengeId: {ChallengeId} Scope: {Scope} FailureType: {FailureType}",
-                        challenge.RequestId, scope, failure.GetType().Name);
-
-                    // EXISTING_PETS must NEVER expose 503 oracle distinguishing existing vs non-existing customer profiles.
-                    if (scope == OtpScope.BOOKING)
-                    {
-                        db.OtpChallengeSet.Remove(challenge);
-                        await db.SaveChangesAsync(CancellationToken.None);
-                        return new OtpResult<OtpChallengeDto>(StatusCodes.Status503ServiceUnavailable,
-                            ErrorCode: "TEMPORARY_FAILURE",
-                            Message: "Chưa thể gửi mã OTP qua email. Vui lòng thử lại sau.");
-                    }
-                }
             }
 
             var dto = new OtpChallengeDto(challenge.RequestId, challenge.HetHanAt, (int)ResendCooldown.TotalSeconds);

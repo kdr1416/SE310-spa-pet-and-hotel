@@ -28,30 +28,25 @@ public sealed class OtpAndUnlockPostgresTests
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    private sealed class RecordingOtpEmailSender : IEmailSender
+    private sealed class FailingOutbox : PetSpa.Core.Interfaces.Notification.IEmailOutbox
     {
-        public bool FailNextOtp { get; set; }
-        public Func<Task>? BeforeOtpReturn { get; set; }
-        public List<(string Recipient, string OtpCode, OtpScope Scope)> SentOtps { get; } = [];
+        public Task<bool> EnqueueAsync(PetSpa.Core.DTOs.Notification.EnqueueEmailRequest request, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("outbox down");
+    }
 
-        public Task SendTrackingCodeAsync(string recipient, string trackingCode, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task SendBookingConfirmedAsync(string recipient, string trackingCode, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task SendTrackingResendAsync(string recipient, string trackingCode, CancellationToken ct) => Task.CompletedTask;
-        public Task SendRefundConfirmedAsync(string recipient, string trackingCode, int refundId, decimal amount, DateTimeOffset refundedAt, CancellationToken ct) => Task.CompletedTask;
-
-        public async Task SendOtpAsync(string recipient, string otpCode, OtpScope scope, DateTimeOffset expiresAt, CancellationToken cancellationToken)
+    // E39 enqueues an OTP_CHALLENGE outbox row; the code is derived from the challenge id (never stored).
+    private static async Task<List<(string Recipient, string OtpCode, OtpScope Scope, Guid ChallengeId)>> SentOtpsAsync(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> host)
+    {
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpa.Api.Data.PetSpaDbContext>();
+        var deriver = scope.ServiceProvider.GetRequiredService<OtpCodeDeriver>();
+        var rows = await db.EmailOutboxSet.AsNoTracking().Where(x => x.Loai == "OTP_CHALLENGE").OrderBy(x => x.Id).ToListAsync();
+        return rows.Select(x =>
         {
-            if (BeforeOtpReturn is not null)
-                await BeforeOtpReturn();
-
-            if (FailNextOtp)
-            {
-                FailNextOtp = false;
-                throw new InvalidOperationException("SMTP timeout");
-            }
-
-            SentOtps.Add((recipient, otpCode, scope));
-        }
+            using var payload = JsonDocument.Parse(x.Payload);
+            var id = payload.RootElement.GetProperty("challengeId").GetGuid();
+            return (x.NguoiNhan, deriver.Derive(id), Enum.Parse<OtpScope>(payload.RootElement.GetProperty("mucDich").GetString()!), id);
+        }).ToList();
     }
 
     private sealed class FixedRemoteIpStartupFilter(string ipAddress) : IStartupFilter
@@ -68,9 +63,8 @@ public sealed class OtpAndUnlockPostgresTests
     }
 
     [Fact]
-    public async Task E39_DoesNotLeakProfileOnSmtpError_EnforcesPhoneBurstLock_AndCommitsBeforeSmtp()
+    public async Task E39_EnqueuesOutboxInSameTransaction_RollsBackWhenEnqueueFails_AndEnforcesPhoneBurstLock()
     {
-        var sender = new RecordingOtpEmailSender();
         await using var fixture = await FoundationTestSupport.CreateAsync(BaseNow);
 
         await using (var db = fixture.Database.CreateContext())
@@ -84,49 +78,46 @@ public sealed class OtpAndUnlockPostgresTests
             await db.SaveChangesAsync();
         }
 
-        using var host = fixture.Host.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
-        {
-            s.Replace(ServiceDescriptor.Singleton<IEmailSender>(sender));
-        }));
+        using var host = fixture.Host;
         using var client = host.CreateClient();
 
-        // SMTP happens AFTER commit: while SMTP waits, a concurrent DB reader immediately sees committed otp_challenge row.
-        var enteredSmtp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var finishSmtp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        sender.BeforeOtpReturn = async () =>
-        {
-            enteredSmtp.TrySetResult();
-            await finishSmtp.Task;
-        };
-
-        var slowReqId = Guid.NewGuid();
-        var slowTask = client.PostAsJsonAsync("/api/otp/challenges", new
-        {
-            requestId = slowReqId,
-            mucDich = "EXISTING_PETS",
-            soDienThoai = "0901112223",
-            email = "vip@example.test"
-        });
-
-        await enteredSmtp.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await using (var observerDb = fixture.Database.CreateContext())
-        {
-            (await observerDb.OtpChallengeSet.AsNoTracking().AnyAsync(c => c.RequestId == slowReqId)).Should().BeTrue();
-        }
-        finishSmtp.TrySetResult();
-        (await slowTask).StatusCode.Should().Be(HttpStatusCode.Accepted);
-
-        // Even when EXISTING_PETS hits SMTP failure later, response stays 202 (no oracle)
-        sender.BeforeOtpReturn = null;
-        sender.FailNextOtp = true;
-        fixture.Clock.UtcNow = BaseNow.AddSeconds(61);
+        // Challenge row and OTP_CHALLENGE outbox row commit together; no SMTP is involved in the request.
+        var okId = Guid.NewGuid();
         (await client.PostAsJsonAsync("/api/otp/challenges", new
         {
-            requestId = Guid.NewGuid(),
+            requestId = okId,
             mucDich = "EXISTING_PETS",
             soDienThoai = "0901112223",
             email = "vip@example.test"
         })).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var sent = await SentOtpsAsync(host);
+        sent.Should().ContainSingle(x => x.ChallengeId == okId && x.Recipient == "vip@example.test" && x.Scope == OtpScope.EXISTING_PETS);
+        await using (var observerDb = fixture.Database.CreateContext())
+        {
+            (await observerDb.OtpChallengeSet.AsNoTracking().AnyAsync(c => c.RequestId == okId)).Should().BeTrue();
+        }
+
+        // If the enqueue fails the whole E39 transaction rolls back: no challenge row, no mail.
+        using var failingHost = fixture.Host.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+        {
+            s.Replace(ServiceDescriptor.Scoped<PetSpa.Core.Interfaces.Notification.IEmailOutbox, FailingOutbox>());
+        }));
+        using var failingClient = failingHost.CreateClient();
+        var failedId = Guid.NewGuid();
+        fixture.Clock.UtcNow = BaseNow.AddSeconds(61);
+        var failed = await failingClient.PostAsJsonAsync("/api/otp/challenges", new
+        {
+            requestId = failedId,
+            mucDich = "EXISTING_PETS",
+            soDienThoai = "0901112223",
+            email = "vip@example.test"
+        });
+        failed.IsSuccessStatusCode.Should().BeFalse();
+        await using (var observerDb = fixture.Database.CreateContext())
+        {
+            (await observerDb.OtpChallengeSet.AsNoTracking().AnyAsync(c => c.RequestId == failedId)).Should().BeFalse();
+        }
+        (await SentOtpsAsync(host)).Should().HaveCount(1);
 
         // Concurrent/burst guard across same phone + different emails (limit 5 in 15m -> 6th fails 429)
         const string burstPhone = "0905556667";
@@ -155,7 +146,6 @@ public sealed class OtpAndUnlockPostgresTests
     [Fact]
     public async Task E39_E40_E41_And_BookingProofService_WorkEndToEndWithClockSyncOnPostgres()
     {
-        var sender = new RecordingOtpEmailSender();
         await using var fixture = await FoundationTestSupport.CreateAsync(BaseNow);
 
         int petId;
@@ -178,10 +168,7 @@ public sealed class OtpAndUnlockPostgresTests
             petId = pet.Id;
         }
 
-        using var host = fixture.Host.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
-        {
-            s.Replace(ServiceDescriptor.Singleton<IEmailSender>(sender));
-        }));
+        using var host = fixture.Host;
         using var client = host.CreateClient();
 
         var existingId = Guid.NewGuid();
@@ -202,16 +189,17 @@ public sealed class OtpAndUnlockPostgresTests
             email = "lan@example.test"
         })).StatusCode.Should().Be(HttpStatusCode.Accepted);
 
+        var sentOtps = await SentOtpsAsync(host);
         var petProof = (await (await client.PostAsJsonAsync("/api/otp/verify", new
         {
             challengeId = existingId,
-            maOtp = sender.SentOtps[0].OtpCode
+            maOtp = sentOtps[0].OtpCode
         })).Content.ReadFromJsonAsync<ApiResponse<OtpProofDto>>(JsonOptions))!.Data!.Proof;
 
         var bookingProof = (await (await client.PostAsJsonAsync("/api/otp/verify", new
         {
             challengeId = bookingId,
-            maOtp = sender.SentOtps[1].OtpCode
+            maOtp = sentOtps[1].OtpCode
         })).Content.ReadFromJsonAsync<ApiResponse<OtpProofDto>>(JsonOptions))!.Data!.Proof;
 
         // E41 rejects BOOKING proof with 403, accepts EXISTING_PETS proof

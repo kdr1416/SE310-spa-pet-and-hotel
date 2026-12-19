@@ -32,27 +32,19 @@ public sealed class OtpAndUnlockEndpointTests
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
     };
 
-    private sealed class RecordingOtpEmailSender : IEmailSender
+    // E39 no longer talks to SMTP: the mail is an OTP_CHALLENGE outbox row whose code is derived from the challenge id.
+    private static List<(string Recipient, string OtpCode, OtpScope Scope)> SentOtps(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory)
     {
-        public bool FailNextOtp { get; set; }
-        public List<(string Recipient, string OtpCode, OtpScope Scope)> SentOtps { get; } = [];
-
-        public Task SendTrackingCodeAsync(string recipient, string trackingCode, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task SendBookingConfirmedAsync(string recipient, string trackingCode, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task SendTrackingResendAsync(string recipient, string trackingCode, CancellationToken ct) => Task.CompletedTask;
-        public Task SendRefundConfirmedAsync(string recipient, string trackingCode, int refundId, decimal amount, DateTimeOffset refundedAt, CancellationToken ct) => Task.CompletedTask;
-
-        public Task SendOtpAsync(string recipient, string otpCode, OtpScope scope, DateTimeOffset expiresAt, CancellationToken cancellationToken)
-        {
-            if (FailNextOtp)
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        var deriver = scope.ServiceProvider.GetRequiredService<OtpCodeDeriver>();
+        return db.EmailOutboxSet.AsNoTracking().Where(x => x.Loai == "OTP_CHALLENGE").OrderBy(x => x.Id).AsEnumerable()
+            .Select(x =>
             {
-                FailNextOtp = false;
-                throw new InvalidOperationException("SMTP down");
-            }
-
-            SentOtps.Add((recipient, otpCode, scope));
-            return Task.CompletedTask;
-        }
+                using var payload = JsonDocument.Parse(x.Payload);
+                var challengeId = payload.RootElement.GetProperty("challengeId").GetGuid();
+                return (x.NguoiNhan, deriver.Derive(challengeId), Enum.Parse<OtpScope>(payload.RootElement.GetProperty("mucDich").GetString()!));
+            }).ToList();
     }
 
     private static string CreateToken(int employeeId, Role role)
@@ -157,12 +149,7 @@ public sealed class OtpAndUnlockEndpointTests
     [Fact]
     public async Task E39_E40_E41_ExistingPetsFlowReturnsCustomerPetsWithoutExposingOtpOrMaster()
     {
-        var emailSender = new RecordingOtpEmailSender();
-        using var baseFactory = AuthApplicationFactory.Create(SeedData);
-        using var factory = baseFactory.WithWebHostBuilder(b => b.ConfigureServices(s =>
-        {
-            s.Replace(ServiceDescriptor.Singleton<IEmailSender>(emailSender));
-        }));
+        using var factory = AuthApplicationFactory.Create(SeedData);
         using var client = factory.CreateClient();
 
         var requestId = Guid.NewGuid();
@@ -181,15 +168,15 @@ public sealed class OtpAndUnlockEndpointTests
         challengeEnv.Data!.ChallengeId.Should().Be(requestId);
         challengeEnv.Data.GuiLaiSau.Should().BeGreaterThan(0);
 
-        emailSender.SentOtps.Should().HaveCount(1);
-        var sentOtp = emailSender.SentOtps[0];
+        SentOtps(factory).Should().HaveCount(1);
+        var sentOtp = SentOtps(factory)[0];
         sentOtp.Recipient.Should().Be("master@petspa.vn");
         sentOtp.OtpCode.Should().MatchRegex("^[0-9]{6}$");
 
         // Idempotent replay with same requestId -> 200, no second email
         var replay = await client.PostAsJsonAsync("/api/otp/challenges", sendPayload);
         replay.StatusCode.Should().Be(HttpStatusCode.OK);
-        emailSender.SentOtps.Should().HaveCount(1);
+        SentOtps(factory).Should().HaveCount(1);
 
         // Resend cooldown with new requestId -> 429 RATE_LIMITED + Retry-After
         var tooSoon = await client.PostAsJsonAsync("/api/otp/challenges", new
@@ -244,12 +231,7 @@ public sealed class OtpAndUnlockEndpointTests
     [Fact]
     public async Task E39_DoesNotRevealMissingOrAmbiguousCustomerAndE41RejectsBookingScopedProof()
     {
-        var emailSender = new RecordingOtpEmailSender();
-        using var baseFactory = AuthApplicationFactory.Create(SeedData);
-        using var factory = baseFactory.WithWebHostBuilder(b => b.ConfigureServices(s =>
-        {
-            s.Replace(ServiceDescriptor.Singleton<IEmailSender>(emailSender));
-        }));
+        using var factory = AuthApplicationFactory.Create(SeedData);
         using var client = factory.CreateClient();
 
         // Unknown email for EXISTING_PETS -> generic 202, NO email sent
@@ -262,7 +244,7 @@ public sealed class OtpAndUnlockEndpointTests
             email = "wrong@petspa.vn"
         });
         unknownRes.StatusCode.Should().Be(HttpStatusCode.Accepted);
-        emailSender.SentOtps.Should().BeEmpty();
+        SentOtps(factory).Should().BeEmpty();
 
         // Ambiguous customer pair -> generic 202, NO email sent
         var dupId = Guid.NewGuid();
@@ -274,7 +256,7 @@ public sealed class OtpAndUnlockEndpointTests
             email = "dup@petspa.vn"
         });
         dupRes.StatusCode.Should().Be(HttpStatusCode.Accepted);
-        emailSender.SentOtps.Should().BeEmpty();
+        SentOtps(factory).Should().BeEmpty();
 
         // BOOKING scope works with ANY new email, but resulting proof is rejected by E41
         var bookingChallengeId = Guid.NewGuid();
@@ -286,12 +268,12 @@ public sealed class OtpAndUnlockEndpointTests
             email = "newcustomer@petspa.vn"
         });
         sendBooking.StatusCode.Should().Be(HttpStatusCode.Accepted);
-        emailSender.SentOtps.Should().HaveCount(1);
+        SentOtps(factory).Should().HaveCount(1);
 
         var verifyBooking = await client.PostAsJsonAsync("/api/otp/verify", new
         {
             challengeId = bookingChallengeId,
-            maOtp = emailSender.SentOtps[0].OtpCode
+            maOtp = SentOtps(factory)[0].OtpCode
         });
         verifyBooking.StatusCode.Should().Be(HttpStatusCode.OK);
         var bookingProof = (await verifyBooking.Content.ReadFromJsonAsync<ApiResponse<OtpProofDto>>(JsonOptions))!.Data!.Proof;
@@ -308,12 +290,7 @@ public sealed class OtpAndUnlockEndpointTests
     [Fact]
     public async Task E40_BlocksAfterFiveWrongAttemptsWithRateLimitAndRetryAfter()
     {
-        var emailSender = new RecordingOtpEmailSender();
-        using var baseFactory = AuthApplicationFactory.Create(SeedData);
-        using var factory = baseFactory.WithWebHostBuilder(b => b.ConfigureServices(s =>
-        {
-            s.Replace(ServiceDescriptor.Singleton<IEmailSender>(emailSender));
-        }));
+        using var factory = AuthApplicationFactory.Create(SeedData);
         using var client = factory.CreateClient();
 
         var challengeId = Guid.NewGuid();
@@ -324,7 +301,7 @@ public sealed class OtpAndUnlockEndpointTests
             soDienThoai = "0911111111",
             email = "lock@petspa.vn"
         });
-        var realCode = emailSender.SentOtps.Single().OtpCode;
+        var realCode = SentOtps(factory).Single().OtpCode;
         var badCode = realCode == "999999" ? "888888" : "999999";
 
         for (var i = 1; i <= 4; i++)
@@ -465,32 +442,10 @@ public sealed class OtpAndUnlockEndpointTests
     }
 
     [Fact]
-    public async Task E39_RollsBackOnSmtpFailure_AndProofIntegratesWithBookingProofService()
+    public async Task E39_EnqueuesOutboxMail_AndProofIntegratesWithBookingProofService()
     {
-        var emailSender = new RecordingOtpEmailSender { FailNextOtp = true };
-        using var baseFactory = AuthApplicationFactory.Create(SeedData);
-        using var factory = baseFactory.WithWebHostBuilder(b => b.ConfigureServices(s =>
-        {
-            s.Replace(ServiceDescriptor.Singleton<IEmailSender>(emailSender));
-        }));
+        using var factory = AuthApplicationFactory.Create(SeedData);
         using var client = factory.CreateClient();
-
-        // SMTP failure on E39 -> 503 TEMPORARY_FAILURE and does NOT persist unsent challenge
-        var failedId = Guid.NewGuid();
-        var smtpFail = await client.PostAsJsonAsync("/api/otp/challenges", new
-        {
-            requestId = failedId,
-            mucDich = "BOOKING",
-            soDienThoai = "0901234567",
-            email = "master@petspa.vn"
-        });
-        smtpFail.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
-
-        using (var checkScope = factory.Services.CreateScope())
-        {
-            var checkDb = checkScope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
-            (await checkDb.OtpChallengeSet.AnyAsync(c => c.RequestId == failedId)).Should().BeFalse();
-        }
 
         // Now send BOTH BOOKING and EXISTING_PETS OTPs and verify compatibility with BookingProofService
         var bookingOtpId = Guid.NewGuid();
@@ -511,25 +466,19 @@ public sealed class OtpAndUnlockEndpointTests
             email = "master@petspa.vn"
         })).StatusCode.Should().Be(HttpStatusCode.Accepted);
 
-        // SMTP failure on EXISTING_PETS MUST still return generic 202 Accepted (no error oracle!)
-        using (var custScope = factory.Services.CreateScope())
-        {
-            var custDb = custScope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
-            custDb.KhachHangSet.Add(new KhachHang { Id = 10, HoTen = "Oracle Test", SoDienThoai = "0907778889", Email = "oracle@petspa.vn" });
-            await custDb.SaveChangesAsync();
-        }
-        emailSender.FailNextOtp = true;
-        var existingPetsSmtpFail = await client.PostAsJsonAsync("/api/otp/challenges", new
+        // Dummy challenge for an unknown customer MUST still return generic 202 (no error oracle) and enqueue nothing.
+        var existingPetsUnknown = await client.PostAsJsonAsync("/api/otp/challenges", new
         {
             requestId = Guid.NewGuid(),
             mucDich = "EXISTING_PETS",
             soDienThoai = "0907778889",
             email = "oracle@petspa.vn"
         });
-        existingPetsSmtpFail.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        existingPetsUnknown.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        SentOtps(factory).Should().HaveCount(2);
 
-        var bookingVerify = await client.PostAsJsonAsync("/api/otp/verify", new { challengeId = bookingOtpId, maOtp = emailSender.SentOtps[0].OtpCode });
-        var petVerify = await client.PostAsJsonAsync("/api/otp/verify", new { challengeId = petOtpId, maOtp = emailSender.SentOtps[1].OtpCode });
+        var bookingVerify = await client.PostAsJsonAsync("/api/otp/verify", new { challengeId = bookingOtpId, maOtp = SentOtps(factory)[0].OtpCode });
+        var petVerify = await client.PostAsJsonAsync("/api/otp/verify", new { challengeId = petOtpId, maOtp = SentOtps(factory)[1].OtpCode });
         var bookingProof = (await bookingVerify.Content.ReadFromJsonAsync<ApiResponse<OtpProofDto>>(JsonOptions))!.Data!.Proof;
         var petProof = (await petVerify.Content.ReadFromJsonAsync<ApiResponse<OtpProofDto>>(JsonOptions))!.Data!.Proof;
 
