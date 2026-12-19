@@ -86,6 +86,8 @@ Effort ≈ 1,5–2 ngày. Rủi ro chính: spec Vitest cũ assert chuỗi cũ. R
 
 ### Task 4a: Backend — chính sách cọc public trong E02 (Q-1) · S
 
+> **Superseded by W1-A (870c4ff).** Thiết kế `RequiresAsync(...) : Task<bool>` dưới đây coi cấu hình hỏng là `false`, tức âm thầm tắt cọc. Bản hiện hành là `HotelDepositSetting.ReadAsync(...) : Task<HotelDepositMode>` với `HotelDepositMode { Off, Required, Invalid }`: `Invalid` làm đơn Hotel bị từ chối 503 và Catalog trả `yeuCauCocHotel: null`. Xem Amendment S3-UX Q-1 trong `docs/design/api-contract.md`. Nội dung task giữ nguyên để làm lịch sử.
+
 **Files:**
 - Create: `backend/src/PetSpa.Api/Services/Booking/HotelDepositSetting.cs`
 - Modify: `backend/src/PetSpa.Api/Services/Booking/BookingCreateService.cs:284-296,634-635`
@@ -204,17 +206,20 @@ Phần trên là **kế hoạch gốc**, giữ nguyên để đối chiếu. Ph�
 | W1-D | Nhãn enum/ngày/tiền ở hóa đơn, cọc/hoàn cọc, filter đơn; không đổi value. Bỏ đổi select ở ServiceForm vì contract cho phép free text | f1d170c |
 | W1-E | Lỗi check-in theo từng bé (`checkinErrors[petId]`), gồm TEMPORARY_FAILURE và ASSIGNMENT_UNAVAILABLE | cf1fbe3 |
 | W1-F | Self-review: `formatDuration` thống nhất ("X ngày Y giờ"); phát hiện trên trình duyệt: ngày ISO trên card đơn và tiêu đề "Cọc 30%" cứng | 1eba718, 58b9044 |
+| Review độc lập | Khôi phục assertion "30%" bị nới lỏng ở 8a25580 | 986171b |
+| M11 | Summary lỗi đồng bộ với validation client sau lần submit đầu: xóa lỗi đã sửa, đánh lại số pet, ẩn khi hết lỗi, không focus lại, giữ nguyên lỗi server | f7f549c |
+| M12 | Tracking: heading "Thông tin đặt cọc" cho mọi trạng thái; hạn chỉ hiện khi CHO_THU | f7f549c |
 
-**Gate thực tế:**
-1. Test mục tiêu: PASS. Mỗi lỗi mới đều có test fail trước khi sửa.
-2. `dotnet test` toàn bộ trên PostgreSQL tạm: 1380/1380 PASS (chạy sau 870c4ff; backend không đổi sau đó).
-3. `npm test`: 69 file / 731 test PASS.
-4. `npm run build`: PASS.
-5. `git diff --check 31506f8..HEAD`: sạch.
-6. Trình duyệt (FE 5181 → API 5122 → DB tạm): xem audit §8.1.
-7. E02/E30r/E04 với cọc BẬT/TẮT, Tracking, form nội bộ: PASS.
+**Gate thực tế** (revision ghi rõ từng dòng, chi tiết ở audit §8):
+1. Test mục tiêu: PASS. Mỗi lỗi sửa đều có test RED trước rồi mới GREEN, gồm M11 (3 test RED; test giữ lỗi server xanh từ đầu, giữ lại làm guard) và M12 (4 test RED).
+2. `dotnet test` toàn bộ trên PostgreSQL tạm: 1380/1380 PASS ở `870c4ff`. Backend không đổi sau đó nên không chạy lại.
+3. `npm test`: 731/731 PASS ở `58b9044`; **739/739 PASS ở `f7f549c`**.
+4. `npm run build`: PASS ở `58b9044` và `f7f549c`.
+5. `git diff --check`: sạch ở `f7f549c`.
+6. Trình duyệt (FE 5181 → API 5122 → DB tạm): chạy trên `004794e`…`58b9044`, xem audit §8.1. **Không** chạy lại cho `986171b`/`f7f549c`; M11/M12 chưa kiểm trên trình duyệt.
+7. E02/E30r/E04 với cọc BẬT/TẮT, Tracking, form nội bộ: PASS trên trình duyệt ở revision của dòng 6.
 8. Regression đầy đủ đến thanh toán/bàn giao/đánh giá: **Blocked**, vì không có ca APPROVED vào giờ kiểm. Xem audit §8.3.
-9. Review độc lập: xem báo cáo bàn giao.
+9. Review độc lập (`31506f8..58b9044` + docs): APPROVE với 2 góp ý nhỏ. Một góp ý đã sửa ở `986171b`; còn lại test 503 với `giuCho: null` chưa thêm (logic đã có test ở Catalog). Tech Lead review: APPROVE WITH MINOR FIXES → M11, M12, L06–L08.
 
 **Effort thực tế:** khoảng 2,5 ngày (kế hoạch 1,5–2). Phần vượt là vòng corrective W1-A..F và việc dựng môi trường kiểm chứng cô lập.
 
@@ -250,8 +255,15 @@ Phần trên là **kế hoạch gốc**, giữ nguyên để đối chiếu. Ph�
 
 ### Gói 2C — Lễ tân (Must sau khi 2A xác nhận) · M
 - **Ứng viên** (audit §8.2):
-  - Filter thiếu "Tất cả" ở `LiveBookingWorkspace.vue`.
-  - Thông báo "Đã xác nhận thu cọc." vẫn còn sau thao tác khác ở `LiveSpaBookingDetail.vue` (bug).
+  - Filter thiếu "Tất cả" ở `LiveBookingWorkspace.vue`. Trước khi sửa phải xác minh:
+    - Backend list đơn chấp nhận việc bỏ tham số trạng thái.
+    - Store không tự chèn `PENDING` khi trạng thái rỗng.
+    - FE không gửi enum `ALL` hay value mới.
+    - Đổi filter thì reset pagination về trang đầu.
+    - Quyền xem đơn giữ nguyên.
+
+    Nếu backend không hỗ trợ bỏ trạng thái thì dừng và báo lại, không thêm endpoint.
+  - Thông báo "Đã xác nhận thu cọc." vẫn còn sau khi xác nhận đơn ở `LiveSpaBookingDetail.vue` (bug). **Must** nếu tái hiện được trên trình duyệt.
   - Card hiện "Phòng #1" thay cho tên phòng.
 - **Task gốc:** T13 (thứ bậc nút hủy/no-show/phụ phí).
 - **Hạng mục cần 2A xác nhận:**
@@ -265,7 +277,10 @@ Phần trên là **kế hoạch gốc**, giữ nguyên để đối chiếu. Ph�
   - Không còn hiện id kỹ thuật.
 - **Test:** `LiveBookingWorkspace.spec.js`, `LiveSpaBookingDetail.spec.js`, cộng trình duyệt ở 1366/768.
 
-### Gói 2D — KTV Spa (Should) · S–M
+### Gói 2D — KTV Spa (Should; một phần thành Must sau khi xác minh) · S–M
+- **Nâng Must:** nếu 2A xác minh được một trong hai vấn đề sau thì mục đó thành Must:
+  - Cảnh báo sức khỏe/dị ứng không thấy được trên card mà không mở chi tiết.
+  - Nhãn vai trò hiển thị sai hoặc là mã thô.
 - **Phạm vi:**
   - Nhãn vai trò.
   - Cảnh báo sức khỏe và dị ứng nổi bật trên card.
@@ -305,6 +320,12 @@ Phần trên là **kế hoạch gốc**, giữ nguyên để đối chiếu. Ph�
 - **Việc:** chạy T15.
 - **Retest:** mọi QA-S3 và UX-S3 ID, gồm các mục Partial/Blocked ở audit §8.
 - **Phạm vi:** desktop và mobile, đủ 4 vai trò (Customer, Lễ tân, KTV, Admin).
+- **Điều kiện Go:**
+  - Không còn lỗi Critical/High mở, không còn blocker trên luồng demo chính.
+  - Mọi mục Must có bằng chứng retest: revision, viewport, vai trò, kết quả.
+  - Mục không kiểm được ghi rõ **Blocked** kèm lý do, không ghi Pass.
+  - Tài chính (cọc, hoàn cọc, hóa đơn, thanh toán) và luồng xuyên vai trò (Customer → Lễ tân → KTV → thanh toán → bàn giao → đánh giá) được kiểm trên backend live cô lập, không chỉ mock.
+  - Unit test không thay cho kiểm trên trình duyệt với mục UX.
 - **Kết quả:** quyết định demo Go/No-Go, ghi vào audit.
 
 **Thứ tự:** 2A → (2B song song với 2C/2D/2E theo kết quả 2A) → 2F → 2G. 2C và 2F cùng sửa `LiveSpaBookingDetail.vue` (check-in), nên làm tuần tự.

@@ -185,7 +185,18 @@ Cần một môi trường cô lập: một Neon branch riêng hoặc DB local, 
 
 Phần này **bổ sung** cho baseline ở §0–§7, không thay thế. Baseline vẫn phản ánh trạng thái `31506f8`.
 
-**Môi trường kiểm chứng:** FE cô lập 127.0.0.1:5181 → API 127.0.0.1:5122 (Staging) → PostgreSQL tạm `127.0.0.1:55432/petspa_verify`. Không chạm 5173/5022, không chạm Neon, SMTP để trống nên không gửi email thật. Dữ liệu test tạo trong DB tạm và đã xóa cùng cluster sau khi kiểm.
+**Môi trường kiểm chứng:** FE cô lập 127.0.0.1:5181 → API 127.0.0.1:5122 (Staging) → PostgreSQL tạm `127.0.0.1:55432/petspa_verify`. Không chạm 5173/5022, không chạm Neon, SMTP để trống nên không gửi email thật. Dữ liệu test chỉ nằm trong DB tạm. Cluster đã dừng; thư mục `D:/pgtmp-s3uiux` chờ người dùng tự xóa vì cơ chế an toàn chặn agent xóa.
+
+**Revision của từng loại kiểm chứng (L08):**
+
+| Kiểm chứng | Revision | Kết quả |
+|---|---|---|
+| Backend `dotnet test` toàn bộ (PostgreSQL tạm) | `870c4ff` | 1380/1380 PASS. Backend không đổi sau commit này nên không chạy lại |
+| Trình duyệt (các mục ở §8.1) | `004794e`…`58b9044` | Như §8.1. **Không** chạy lại trên `986171b` hay `f7f549c` vì môi trường cô lập đã tắt |
+| Vitest toàn bộ + `npm run build` | `58b9044` | 731/731 PASS, build PASS |
+| Vitest một file `LiveHotelComboBooking.spec.js` | `986171b` | 11/11 PASS (chỉ đổi assertion trong test) |
+| Vitest toàn bộ + `npm run build` + `git diff --check` | `f7f549c` (M11/M12) | 739/739 PASS, build PASS, diff sạch |
+| M11/M12 trên trình duyệt | — | **Chưa kiểm**, chỉ có unit test |
 
 **Trạng thái:** Resolved = đã sửa và kiểm bằng test + trình duyệt · Partial = đã sửa, chỉ kiểm bằng unit test hoặc chỉ kiểm được một phần trên trình duyệt · Expected = đúng theo thiết kế/quyết định · Deferred = sang Wave 2 hoặc backlog · Blocked = không kiểm được trong môi trường hiện có.
 
@@ -210,6 +221,8 @@ Phần này **bổ sung** cho baseline ở §0–§7, không thay thế. Baselin
 | UX-011, UX-012 | Content | WP-A · T2 | 9eef1c2 | `AdminSettings.spec.js` | — | Resolved (unit test) |
 | UX-014 | UX | WP-G · T7 + W1-E | 4a9267a, cf1fbe3 | `LiveSpaCheckin.spec.js` (409, TEMPORARY_FAILURE, ASSIGNMENT_UNAVAILABLE, lỗi reload theo từng bé) | Thông điệp chặn theo bé hiện khi không có ca; nhánh lỗi server/mạng chưa kích hoạt được | Partial |
 | UX-016 | Privacy | — | — | — | — | Expected (Q-3) |
+| M11 (review TL) | Bug: summary giữ lỗi đã sửa | WP-B · W1-B | f7f549c | `LiveSpaBookingForm.spec.js` (4 test "M11": sửa từng field, sửa hết, xóa/thêm pet, giữ lỗi server) | Chưa kiểm | Partial (unit test) |
+| M12 (review TL) | Content: heading "Yêu cầu đặt cọc" sai nghĩa khi đã thu/hết hạn/hủy | WP-C · W1-C | f7f549c | `Tracking.spec.js` ("M12" × CHO_THU, DA_DAP_UNG, HET_HAN, HUY) | Chưa kiểm | Partial (unit test) |
 | UX-001, 005, 006, 007, 008, 017–021 | UX/A11y | Wave 2 | — | — | — | Deferred (Wave 2) |
 
 ### 8.2 Ứng viên mới phát hiện trên trình duyệt (chưa sửa, đưa vào Wave 2)
