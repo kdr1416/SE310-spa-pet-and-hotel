@@ -9,7 +9,7 @@
     <template v-if="invoice">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <p>
-          Hóa đơn {{ invoice.soHoaDon ?? invoice.maHoaDon }} · {{ invoice.trangThai }}
+          Hóa đơn {{ invoice.soHoaDon ?? invoice.maHoaDon }} · {{ formatEnumLabel("InvoiceState", invoice.trangThai) }}
           <span v-if="invoice.thayTheHoaDon" data-testid="replaces-invoice" class="badge ml-2">Thay thế hóa đơn #{{ invoice.thayTheHoaDon }}</span>
         </p>
         <button v-if="auth.can('INVOICE_CREATE')" type="button" data-testid="reload-invoice" class="btn" :disabled="locked || loading" @click="reload">Tải lại hóa đơn</button>
@@ -30,7 +30,7 @@
           </thead>
           <tbody>
             <tr v-for="line in invoice.dongTien" :key="line.maDongHoaDon">
-              <td><span class="badge">{{ line.loaiKhoan ?? 'SPA' }}</span></td>
+              <td><span class="badge">{{ formatEnumLabel("InvoiceLineType", line.loaiKhoan ?? "SPA") }}</span></td>
               <td>{{ line.tenPet ?? '—' }}</td>
               <td>{{ line.tenKhoan }}<p v-if="line.dienGiai" class="muted text-xs">{{ line.dienGiai }}</p></td>
               <td>{{ line.size ?? '—' }}</td>
@@ -53,7 +53,7 @@
       </template>
 
       <form v-if="invoice.trangThai === 'UNPAID' && auth.can('INVOICE_REVOKE')" data-testid="revoke-invoice-form" class="space-y-3 rounded-xl border border-amber-200 p-3" @submit.prevent="revokeInvoice">
-        <label class="label">Lý do thu hồi hóa đơn (UNPAID → REVOKED) *
+        <label class="label">Lý do thu hồi hóa đơn chưa thanh toán *
           <input v-model="revokeReason" data-testid="revoke-reason" class="field" maxlength="1000" required :disabled="locked || loading" />
         </label>
         <button type="submit" class="btn-danger" data-testid="revoke-invoice-btn" :disabled="busy || loading || createUncertain || payUncertain || handoverUncertain">
@@ -87,7 +87,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { bookingService } from "@/services/api/bookingService";
 import { useAuthStore } from "@/stores/auth";
 import { useSpaCommand } from "@/composables/useSpaCommand";
-import { formatCurrency as money } from "@/utils/formatters";
+import { formatCurrency as money, formatEnumLabel } from "@/utils/formatters";
 const props = defineProps({ booking: { type: Object, required: true } }), emit = defineEmits(["changed", "busy"]);
 const auth = useAuthStore(), creation = useSpaCommand(), payment = useSpaCommand(), delivery = useSpaCommand(), revocation = useSpaCommand();
 const { busy: createBusy, uncertain: createUncertain } = creation, { busy: payBusy, uncertain: payUncertain } = payment;
@@ -125,7 +125,7 @@ async function revokeInvoice() {
     invoice.value = response.data;
     revokeReason.value = "";
     error.value = "";
-    message.value = "Đã thu hồi hóa đơn (REVOKED). Bạn có thể chỉnh sửa phụ phí và lập hóa đơn mới.";
+    message.value = "Đã thu hồi hóa đơn. Bạn có thể chỉnh sửa phụ phí và lập hóa đơn mới.";
     emit("changed", { invoice: response.data });
   } catch (e) { await failed(e); }
 }

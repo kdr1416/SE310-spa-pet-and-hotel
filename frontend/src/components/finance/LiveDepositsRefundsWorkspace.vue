@@ -18,15 +18,15 @@
         <label class="label">Trạng thái
           <select v-model="depositStatus" class="field" @change="loadDeposits">
             <option value="">Tất cả</option>
-            <option v-for="s in ['CHO_THU','DA_DAP_UNG','HET_HAN','HUY']" :key="s" :value="s">{{ s }}</option>
+            <option v-for="s in ['CHO_THU','DA_DAP_UNG','HET_HAN','HUY']" :key="s" :value="s">{{ formatEnumLabel("DepositRequestState", s) }}</option>
           </select>
         </label>
       </div>
       <p v-if="loading" role="status">Đang tải danh sách cọc…</p>
       <article v-for="dep in deposits" :key="dep.maTienCoc" class="rounded-xl border border-primary-100 p-4 space-y-2 text-sm">
-        <p class="font-bold">Cọc #{{ dep.maTienCoc }} · Đơn #{{ dep.maDon }} · {{ dep.trangThaiYeuCau }}</p>
+        <p class="font-bold">Cọc #{{ dep.maTienCoc }} · Đơn #{{ dep.maDon }} · {{ formatEnumLabel("DepositRequestState", dep.trangThaiYeuCau) }}</p>
         <p>Yêu cầu: {{ money(dep.soTienYeuCau) }} · Thực nhận: {{ money(dep.thucNhan) }} · Khấu trừ: {{ money(dep.khauTru) }} · Dành hoàn: {{ money(dep.danhHoan) }} · Đã hoàn: {{ money(dep.daHoan) }}</p>
-        <p class="muted">Hạn cọc: {{ dep.hetHanAt }}</p>
+        <p class="muted">Hạn cọc: {{ formatDateTime(dep.hetHanAt) }}</p>
         <div class="flex flex-wrap gap-2">
           <button v-if="dep.trangThaiYeuCau === 'CHO_THU'" type="button" class="btn" :data-testid="`open-receipt-${dep.maTienCoc}`" @click="openReceipt(dep)">Ghi nhận thu cọc</button>
           <button v-if="auth.can('DEPOSIT_REFUND') && dep.thucNhan > dep.khauTru + dep.daHoan" type="button" class="btn" :data-testid="`open-create-refund-${dep.maTienCoc}`" @click="openCreateRefund(dep)">Tạo lệnh hoàn cọc</button>
@@ -68,16 +68,16 @@
         <label class="label">Trạng thái
           <select v-model="refundStatus" class="field" @change="loadRefunds">
             <option value="">Tất cả</option>
-            <option value="CHO_HOAN">CHO_HOAN</option>
-            <option value="DA_HOAN">DA_HOAN</option>
+            <option value="CHO_HOAN">{{ formatEnumLabel("RefundState", "CHO_HOAN") }}</option>
+            <option value="DA_HOAN">{{ formatEnumLabel("RefundState", "DA_HOAN") }}</option>
           </select>
         </label>
       </div>
       <p v-if="loading" role="status">Đang tải danh sách hoàn cọc…</p>
       <article v-for="refItem in refunds" :key="refItem.maHoanCoc" class="rounded-xl border border-primary-100 p-4 space-y-2 text-sm">
-        <p class="font-bold">Hoàn #{{ refItem.maHoanCoc }} · Cọc #{{ refItem.maTienCoc }} · {{ refItem.trangThai }}</p>
+        <p class="font-bold">Hoàn #{{ refItem.maHoanCoc }} · Cọc #{{ refItem.maTienCoc }} · {{ formatEnumLabel("RefundState", refItem.trangThai) }}</p>
         <p>Số tiền: {{ money(refItem.soTien) }} · Lý do: {{ refItem.lyDo }}</p>
-        <p v-if="refItem.thamChieu" class="muted">Tham chiếu: {{ refItem.thamChieu }} · Thời điểm: {{ refItem.hoanAt }}</p>
+        <p v-if="refItem.thamChieu" class="muted">Tham chiếu: {{ refItem.thamChieu }} · Thời điểm: {{ formatDateTime(refItem.hoanAt) }}</p>
         <button v-if="refItem.trangThai === 'CHO_HOAN'" type="button" class="btn-primary" :data-testid="`open-confirm-refund-${refItem.maHoanCoc}`" @click="openConfirmRefund(refItem)">
           Xác nhận đã hoàn tiền
         </button>
@@ -105,7 +105,7 @@ import { useAuthStore } from "@/stores/auth";
 import { financeService } from "@/services/api/financeService";
 import { useSpaCommand } from "@/composables/useSpaCommand";
 import { validateImage } from "@/utils/bookingRules";
-import { formatCurrency as money } from "@/utils/formatters";
+import { formatCurrency as money, formatDateTime, formatEnumLabel } from "@/utils/formatters";
 
 const auth = useAuthStore();
 const subTab = ref(auth.can("DEPOSIT_CONFIRM") ? "deposits" : "refunds");
