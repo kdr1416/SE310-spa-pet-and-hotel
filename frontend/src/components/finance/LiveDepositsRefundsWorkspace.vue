@@ -2,7 +2,7 @@
   <div class="space-y-6">
     <div class="flex flex-wrap gap-2">
       <button v-if="auth.can('DEPOSIT_CONFIRM')" type="button" class="btn" :aria-pressed="subTab === 'deposits'" @click="subTab = 'deposits'; loadDeposits()">
-        Danh sách Cọc 30%
+        Danh sách tiền cọc
       </button>
       <button v-if="auth.can('DEPOSIT_REFUND')" type="button" class="btn" :aria-pressed="subTab === 'refunds'" @click="subTab = 'refunds'; loadRefunds()">
         Lệnh hoàn cọc
@@ -14,7 +14,7 @@
 
     <section v-if="subTab === 'deposits' && auth.can('DEPOSIT_CONFIRM')" class="panel space-y-4">
       <div class="flex flex-wrap items-end justify-between gap-3">
-        <h2>Đối soát Cọc 30%</h2>
+        <h2>Đối soát tiền cọc</h2>
         <label class="label">Trạng thái
           <select v-model="depositStatus" class="field" @change="loadDeposits">
             <option value="">Tất cả</option>

@@ -113,3 +113,14 @@ it("W1-D status filter dropdown shows Vietnamese BookingState labels, not raw en
   expect(texts.some(t => t.includes("Hoàn thành"))).toBe(true);
   wrapper.unmount();
 });
+
+it("W1-D booking card shows the date as dd/MM/yyyy, not the raw ISO date", async () => {
+  const wrapper = mount(Workspace, {
+    global: { plugins: [pinia], stubs: { Dialog: { props: ["visible"], template: '<section v-if="visible"><slot /></section>' }, LiveSpaBookingDetail: true } },
+  });
+  await flushPromises();
+  const card = wrapper.get("article").text();
+  expect(card).toContain("01/01/2035");
+  expect(card).not.toContain("2035-01-01");
+  wrapper.unmount();
+});

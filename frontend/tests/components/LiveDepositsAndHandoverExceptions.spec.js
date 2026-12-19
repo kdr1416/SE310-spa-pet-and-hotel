@@ -130,6 +130,7 @@ describe("Cụm 3 components — Staff inline E42 & Admin refund retry", () => {
     expect(text).toContain("Chờ thu cọc");
     expect(text).not.toContain("CHO_THU");
     expect(text).not.toContain("2026-12-20T05:00:00");
+    expect(text).not.toContain("30%"); // rate comes from server policy, never hard-coded
     wrapper.unmount();
   });
 
