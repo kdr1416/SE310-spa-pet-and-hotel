@@ -152,6 +152,7 @@ import {
   LayoutDashboard,
   ExternalLink,
   LogOut,
+  Mail,
   User,
 } from "lucide-vue-next";
 import { useAuthStore } from "@/stores/auth";
@@ -170,6 +171,9 @@ const menuGroups = computed(() => {
         items: [
           { to: "/admin/overview", label: "Tổng quan", icon: LayoutDashboard },
           { to: "/admin/dashboard", label: "Thống kê", icon: BarChart3 },
+          ...(auth.can("REPORT_VIEW")
+            ? [{ to: "/admin/reports", label: "Báo cáo", icon: BarChart3 }]
+            : []),
           { to: "/admin/bookings", label: "Lịch booking", icon: CalendarDays },
           { to: "/admin/staff-schedule", label: "Lịch nhân viên", icon: CalendarDays },
           ...(auth.can("REPORT_VIEW")
@@ -184,9 +188,16 @@ const menuGroups = computed(() => {
         title: "Quản trị & Hệ thống",
         items: [
           { to: "/admin/finance", label: "Tài chính & khiếu nại", icon: Receipt },
-          { to: "/admin/staff", label: "Quản lý nhân viên", icon: Users },
+          ...(auth.can("EMPLOYEE_PERMISSIONS_MANAGE")
+            ? [{ to: "/admin/staff", label: "Quản lý nhân viên", icon: Users }]
+            : []),
           { to: "/admin/settings", label: "Cài đặt hệ thống", icon: Settings },
+          ...(auth.can("EMAIL_OUTBOX_MANAGE")
+            ? [{ to: "/admin/email-outbox", label: "Hàng đợi email", icon: Mail }]
+            : []),
           { to: "/admin/account", label: "Tài khoản", icon: User },
+          { to: "/admin/services", label: "Dịch vụ & combo", icon: HeartHandshake },
+          { to: "/admin/shifts-slots", label: "Ca & slot", icon: CalendarDays },
         ],
       },
     ];

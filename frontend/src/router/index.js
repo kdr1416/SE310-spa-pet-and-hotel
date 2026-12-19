@@ -112,7 +112,7 @@ const routes = [
       {
         path: "staff",
         component: () => import("@/views/admin/AdminStaffView.vue"),
-        meta: { capability: "STAFF_MANAGE", title: "Quản lý nhân viên" },
+        meta: { capability: "EMPLOYEE_PERMISSIONS_MANAGE", title: "Quản lý nhân viên" },
       },
       {
         path: "settings",
@@ -130,12 +130,31 @@ const routes = [
         meta: { capability: "REPORT_VIEW", title: "KPI nhân viên" },
       },
       {
+        path: "reports",
+        component: () => import("@/views/admin/AdminReportsView.vue"),
+        meta: { capability: "REPORT_VIEW", title: "Báo cáo" },
+      },
+      {
         path: "customer-risk",
         component: () => import("@/views/admin/AdminCustomerRiskView.vue"),
         meta: { capability: "CUSTOMER_RISK_MANAGE", title: "Khách cần lưu ý" },
       },
-      { path: "services", redirect: "/admin/finance" },
-      { path: "shifts-slots", redirect: "/admin/settings" },
+      {
+        path: "services",
+        component: () => import("@/views/admin/AdminServicesView.vue"),
+        meta: { capability: "SYSTEM_MANAGE", title: "Dịch vụ & combo" },
+      },
+      {
+        path: "shifts-slots",
+        component: () => import("@/views/admin/AdminShiftsSlotsView.vue"),
+        meta: { capability: "SYSTEM_MANAGE", title: "Ca & slot" },
+      },
+      {
+        path: "email-outbox",
+        name: "admin-email-outbox",
+        component: () => import("@/views/admin/AdminEmailOutboxView.vue"),
+        meta: { capability: "EMAIL_OUTBOX_MANAGE", title: "Hàng đợi email" },
+      },
     ],
   },
   {
@@ -153,6 +172,7 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore();
   await auth.initAuth();
   document.title = (to.meta.title || "PetSpa") + " · PetSpa & Hotel";
+  if (to.meta.requiresAuth && auth.sessionStatus === "unavailable") return true;
   if (to.meta.requiresAuth && !auth.isAuthenticated)
     return { path: "/login", query: { redirect: to.fullPath } };
   const home = auth.isAdmin ? "/admin/overview"

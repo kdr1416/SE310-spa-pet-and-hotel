@@ -27,6 +27,14 @@ using PetSpa.Core.Services;
 
 JwtSecurityTokenHandler.DefaultInboundClaimTypeMap.Clear();
 
+if (args is ["prepare-demo", .. var demoArgs])
+{
+    var demo = WebApplication.CreateBuilder(Array.Empty<string>());
+    Environment.ExitCode = await DemoScheduleCommand.RunAsync(demo.Configuration, demo.Environment.EnvironmentName,
+        demoArgs, DateTimeOffset.UtcNow, Console.Out);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
@@ -90,6 +98,7 @@ builder.Services.AddRateLimiter(options =>
 PetSpa.Api.Extensions.RateLimitingExtensions.AddPublicBookingRateLimiting(builder.Services);
 
 builder.Services.AddScoped<ITokenService, TokenService>();
+builder.Services.AddEmployeePermissions();
 builder.Services.AddScoped<IAvailabilityService, AvailabilityService>();
 builder.Services.AddScoped<SpaCapacityCalculator>();
 builder.Services.AddScoped<HotelCapacityCalculator>();
@@ -113,6 +122,7 @@ builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
 PetSpa.Api.Extensions.NotificationExtensions.AddNotificationOutbox(builder.Services);
 builder.Services.AddScoped<CareOperation>();
 builder.Services.AddReporting();
+builder.Services.AddScoped<PetSpa.Api.Services.Overview.OverviewService>();
 builder.Services.AddScoped<ICheckinService, CheckinService>();
 builder.Services.AddScoped<ICareService, CareService>();
 builder.Services.AddScoped<IHandoverService, HandoverService>();
@@ -177,7 +187,8 @@ builder.Services.AddCors(options =>
         policy.WithOrigins("http://localhost:5173", "http://127.0.0.1:5173")
               .AllowAnyHeader()
               .AllowAnyMethod()
-              .AllowCredentials();
+              .AllowCredentials()
+              .WithExposedHeaders("ETag");
     });
 });
 

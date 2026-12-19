@@ -9,7 +9,16 @@
         @click="selectTab(t.id)"
       >
         {{ t.label }}</button
-      ><button class="btn ml-auto" :disabled="busy" @click="load">
+      >
+      <RouterLink
+        v-if="canViewReports"
+        to="/admin/reports?tab=revenue"
+        class="btn ml-auto"
+        data-testid="finance-revenue-report-link"
+      >
+        Xem báo cáo doanh thu
+      </RouterLink>
+      <button class="btn" :class="{ 'ml-auto': !canViewReports }" :disabled="busy" @click="load">
         Tải lại
       </button>
     </nav>
@@ -38,44 +47,19 @@
         </form>
       </div>
     </section>
-    <section v-if="tab === 'invoices'" class="panel">
-      <h2>Danh sách hóa đơn snapshot</h2>
-      <div class="table-wrap mt-5">
-        <table>
-          <thead>
-            <tr>
-              <th>Đơn</th>
-              <th>Thời điểm</th>
-              <th>Số tiền</th>
-              <th>Trạng thái</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="b in data.bookings.filter((b) => b.hoaDon)" :key="b.id">
-              <td>
-                <strong>{{ b.trackingCode }}</strong>
-                <details class="mt-3">
-                  <summary>Khoản mục</summary>
-                  <p
-                    v-for="line in b.hoaDon.ctHoaDonList"
-                    :key="line.id"
-                    class="muted"
-                  >
-                    {{ line.tenKhoanMuc }} ·
-                    {{ formatCurrency(line.donGiaSnapshot) }}
-                  </p>
-                </details>
-              </td>
-              <td>{{ formatDateTime(b.hoaDon.createdAt) }}</td>
-              <td>{{ formatCurrency(b.hoaDon.tongThanhToan) }}</td>
-              <td>{{ b.hoaDon.trangThaiThanhToan }}</td>
-            </tr>
-            <tr v-if="!data.bookings.some((b) => b.hoaDon)">
-              <td colspan="4" class="muted">Chưa có hóa đơn.</td>
-            </tr>
-          </tbody>
-        </table>
+    <section v-if="tab === 'invoices'" class="panel space-y-3" data-testid="finance-invoices-redirect">
+      <h2>Báo cáo hóa đơn &amp; doanh thu</h2>
+      <p class="muted">
+        Số liệu hóa đơn, doanh thu, thực thu và công nợ được tổng hợp trực tiếp từ dữ liệu thực tế tại màn Báo cáo.
+      </p>
+      <div v-if="canViewReports">
+        <RouterLink to="/admin/reports?tab=revenue" class="btn-primary">
+          Xem báo cáo doanh thu
+        </RouterLink>
       </div>
+      <p v-else class="muted">
+        Tài khoản của bạn chưa có quyền xem báo cáo. Liên hệ quản trị viên để được cấp quyền.
+      </p>
     </section>
     <section v-if="tab === 'requests'" class="panel">
       <LiveDepositsRefundsWorkspace v-if="!IS_MOCK_ENABLED" />
@@ -238,7 +222,7 @@
   </div>
 </template>
 <script setup>
-import { ref, reactive, onMounted } from "vue";
+import { ref, reactive, computed, onMounted } from "vue";
 import { financeService } from "@/services/api/financeService";
 import { bookingService } from "@/services/api/bookingService";
 import { IS_MOCK_ENABLED } from "@/services/api/httpClient";
@@ -246,6 +230,7 @@ import { useAction } from "@/composables/useAction";
 import { formatCurrency, formatDateTime } from "@/utils/formatters";
 import ActionFeedback from "@/components/shared/ActionFeedback.vue";
 import LiveDepositsRefundsWorkspace from "@/components/finance/LiveDepositsRefundsWorkspace.vue";
+import { useAuthStore } from "@/stores/auth";
 const data = ref({
     catalog: { services: [], combos: [], rooms: [] },
     bookings: [],
@@ -260,6 +245,9 @@ const data = ref({
   resolutions = reactive({}),
   surcharge = reactive({ id: null, name: "", amount: 0 }),
   { busy, error, message, perform } = useAction();
+const auth = useAuthStore();
+// Chỉ hiện link sang màn Báo cáo khi user có REPORT_VIEW, tránh dẫn tới trang bị chặn.
+const canViewReports = computed(() => auth.can("REPORT_VIEW"));
 const tabs = [
     { id: "prices", label: "Giá dịch vụ / combo" },
     { id: "invoices", label: "Hóa đơn" },

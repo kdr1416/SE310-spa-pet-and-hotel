@@ -68,6 +68,21 @@ public sealed class AdminCapacityEndpointTests
         return client;
     }
 
+    private static async Task<int> AuditCountAsync(WebApplicationFactory<Program> factory, Guid requestId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        return await db.AuditLogSet.CountAsync(a => a.RequestId == requestId);
+    }
+
+    private static async Task<PetSpa.Core.DTOs.Booking.BookingShiftOption> GetShiftOptionAsync(HttpClient client, DateOnly day, int shiftId)
+    {
+        var response = await client.GetAsync($"/api/booking-options?ngay={day:yyyy-MM-dd}");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = (await response.Content.ReadFromJsonAsync<ApiResponse<PetSpa.Core.DTOs.Booking.BookingOptions>>(JsonOptions))!.Data!;
+        return body.Ca.Single(c => c.MaCa == shiftId);
+    }
+
     private static void SeedData(PetSpaDbContext db)
     {
         var today = HcmToday();
@@ -234,9 +249,11 @@ public sealed class AdminCapacityEndpointTests
         settings.Extension.PhienBan.Should().Be(3);
 
         // 2. E33 Room patch: cannot reduce below 2 held rooms; reducing to 2 succeeds; replay & conflict
+        var tooLowRoomReq = Guid.NewGuid();
         var tooLowRoom = await admin.PatchAsJsonAsync("/api/admin/room-types/1",
-            new { requestId = Guid.NewGuid(), soLuongPhong = 1 }, JsonOptions);
+            new { requestId = tooLowRoomReq, soLuongPhong = 1 }, JsonOptions);
         tooLowRoom.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await AuditCountAsync(factory, tooLowRoomReq)).Should().Be(0, "a rejected mutation must not write an audit row");
         (await tooLowRoom.Content.ReadFromJsonAsync<ApiResponse<CatalogRoomTypeDto>>(JsonOptions))!
             .ErrorCode.Should().Be("CAPACITY_EXCEEDED");
 
@@ -248,9 +265,23 @@ public sealed class AdminCapacityEndpointTests
         roomDto.SoLuongPhong.Should().Be(2);
         roomDto.GiaMoiDem.Should().Be(550_000m);
 
+        (await AuditCountAsync(factory, roomReqId)).Should().Be(1);
         (await admin.PatchAsJsonAsync("/api/admin/room-types/1", roomOkPayload, JsonOptions)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await AuditCountAsync(factory, roomReqId)).Should().Be(1, "an idempotent replay must not add an audit row");
         (await admin.PatchAsJsonAsync("/api/admin/room-types/1", new { requestId = roomReqId, soLuongPhong = 3 }, JsonOptions))
             .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await AuditCountAsync(factory, roomReqId)).Should().Be(1, "an idempotency conflict must not add an audit row");
+
+        // Existing bookings keep the price snapshot taken at booking time (D-snapshot): the new 550k/night rate
+        // must not leak into the confirmed stay booked at 500k/night.
+        using (var snapshotScope = factory.Services.CreateScope())
+        {
+            var snapshotDb = snapshotScope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            (await snapshotDb.ChiTietDonSet.Where(c => c.DonDatLichId == 10).Select(c => c.GiaPhongCamKet).ToListAsync())
+                .Should().OnlyContain(price => price == 500_000m);
+            (await snapshotDb.DonDatLichSet.SingleAsync(b => b.Id == 10)).TongTamTinh.Should().Be(2_000_000m);
+            (await snapshotDb.LoaiPhongSet.SingleAsync(r => r.Id == 1)).GiaMoiDem.Should().Be(550_000m);
+        }
 
         // 3. E34c Slot update: cannot set tongSlot < 3 or tranPhut < 180 on slot today+2; upserting missing slot works
         var lowSlot = await admin.PutAsJsonAsync($"/api/admin/slots/{today.AddDays(2):yyyy-MM-dd}/1", new SlotWriteRequest
@@ -260,16 +291,22 @@ public sealed class AdminCapacityEndpointTests
         lowSlot.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await lowSlot.Content.ReadFromJsonAsync<ApiResponse<SlotDto>>(JsonOptions))!.ErrorCode.Should().Be("CAPACITY_EXCEEDED");
 
-        var upsertSlot = await admin.PutAsJsonAsync($"/api/admin/slots/{today.AddDays(11):yyyy-MM-dd}/1", new SlotWriteRequest
+        var upsertSlotReq = Guid.NewGuid();
+        var upsertSlotBody = new SlotWriteRequest
         {
-            RequestId = Guid.NewGuid(), MoNhanKhach = false, TongSlot = 8, TranPhut = 480
-        }, JsonOptions);
+            RequestId = upsertSlotReq, MoNhanKhach = false, TongSlot = 8, TranPhut = 480
+        };
+        var upsertSlot = await admin.PutAsJsonAsync($"/api/admin/slots/{today.AddDays(11):yyyy-MM-dd}/1", upsertSlotBody, JsonOptions);
         upsertSlot.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await AuditCountAsync(factory, upsertSlotReq)).Should().Be(1);
+        (await admin.PutAsJsonAsync($"/api/admin/slots/{today.AddDays(11):yyyy-MM-dd}/1", upsertSlotBody, JsonOptions))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await AuditCountAsync(factory, upsertSlotReq)).Should().Be(1, "an idempotent replay must not add an audit row");
         var slotDto = (await upsertSlot.Content.ReadFromJsonAsync<ApiResponse<SlotDto>>(JsonOptions))!.Data!;
         slotDto.MoNhanKhach.Should().BeFalse();
         slotDto.TongSlot.Should().Be(8);
 
-        // 4. E34b Shift update: reducing below 3/180 or changing hours to overlap Shift 2 (13:00-17:00) -> 409 CAPACITY_EXCEEDED
+        // 4. E34b Shift update: reducing below 3/180 -> 409 CAPACITY_EXCEEDED (the overlap branch is covered in isolation below)
         var lowShift = await admin.PutAsJsonAsync("/api/admin/shifts/1", new ShiftWriteRequest
         {
             RequestId = Guid.NewGuid(), TenCa = "Ca Sáng", GioBatDau = new TimeOnly(8, 0), GioKetThuc = new TimeOnly(12, 0),
@@ -277,19 +314,17 @@ public sealed class AdminCapacityEndpointTests
         }, JsonOptions);
         lowShift.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
-        var overlapShift = await admin.PutAsJsonAsync("/api/admin/shifts/1", new ShiftWriteRequest
+        var shiftReq = Guid.NewGuid();
+        var shiftBody = new ShiftWriteRequest
         {
-            RequestId = Guid.NewGuid(), TenCa = "Ca Sáng", GioBatDau = new TimeOnly(9, 0), GioKetThuc = new TimeOnly(14, 0),
-            SucChuaPet = 6, TranPhut = 360, DangHoatDong = true
-        }, JsonOptions);
-        overlapShift.StatusCode.Should().Be(HttpStatusCode.Conflict);
-
-        var shiftOk = await admin.PutAsJsonAsync("/api/admin/shifts/1", new ShiftWriteRequest
-        {
-            RequestId = Guid.NewGuid(), TenCa = "Ca Sáng Mở Rộng", GioBatDau = new TimeOnly(8, 0), GioKetThuc = new TimeOnly(12, 0),
+            RequestId = shiftReq, TenCa = "Ca Sáng Mở Rộng", GioBatDau = new TimeOnly(8, 0), GioKetThuc = new TimeOnly(12, 0),
             SucChuaPet = 10, TranPhut = 600, DangHoatDong = true
-        }, JsonOptions);
+        };
+        var shiftOk = await admin.PutAsJsonAsync("/api/admin/shifts/1", shiftBody, JsonOptions);
         shiftOk.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await AuditCountAsync(factory, shiftReq)).Should().Be(1);
+        (await admin.PutAsJsonAsync("/api/admin/shifts/1", shiftBody, JsonOptions)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await AuditCountAsync(factory, shiftReq)).Should().Be(1, "an idempotent replay must not add an audit row");
         (await shiftOk.Content.ReadFromJsonAsync<ApiResponse<ShiftDto>>(JsonOptions))!.Data!.SucChuaPet.Should().Be(10);
 
         // 5. E56 Holiday: active check-in on today+2 and active check-out on today+4 -> 409 CAPACITY_EXCEEDED
@@ -307,24 +342,47 @@ public sealed class AdminCapacityEndpointTests
 
         // D17: today+3 is stay-through (in on today+2, out on today+4), so marking today+3 as holiday SUCCEEDS!
         var stayThroughDay = today.AddDays(3);
-        var holidayOk = await admin.PutAsJsonAsync($"/api/admin/holidays/{stayThroughDay:yyyy-MM-dd}", new HolidayWriteRequest
+        (await admin.PutAsJsonAsync($"/api/admin/slots/{stayThroughDay:yyyy-MM-dd}/1", new SlotWriteRequest
         {
-            RequestId = Guid.NewGuid(), NghiNhanKhach = true, LyDo = "Bảo trì định kỳ"
-        }, JsonOptions);
+            RequestId = Guid.NewGuid(), MoNhanKhach = true, TongSlot = 6, TranPhut = 360
+        }, JsonOptions)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // E64 reflects the new configuration: renamed shift 1 (E34b) with an open slot on the stay-through day.
+        var optionsOpen = await GetShiftOptionAsync(admin, stayThroughDay, shiftId: 1);
+        optionsOpen.TenCa.Should().Be("Ca Sáng Mở Rộng");
+        optionsOpen.MaKhungGio.Should().NotBeNull();
+        optionsOpen.MoNhanKhach.Should().BeTrue();
+
+        var holidayReq = Guid.NewGuid();
+        var holidayBody = new HolidayWriteRequest { RequestId = holidayReq, NghiNhanKhach = true, LyDo = "Bảo trì định kỳ" };
+        var holidayOk = await admin.PutAsJsonAsync($"/api/admin/holidays/{stayThroughDay:yyyy-MM-dd}", holidayBody, JsonOptions);
         holidayOk.StatusCode.Should().Be(HttpStatusCode.OK);
         var hDto = (await holidayOk.Content.ReadFromJsonAsync<ApiResponse<HolidayDto>>(JsonOptions))!.Data!;
         hDto.NghiNhanKhach.Should().BeTrue();
+        (await AuditCountAsync(factory, holidayReq)).Should().Be(1);
+        (await admin.PutAsJsonAsync($"/api/admin/holidays/{stayThroughDay:yyyy-MM-dd}", holidayBody, JsonOptions))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await AuditCountAsync(factory, holidayReq)).Should().Be(1, "an idempotent replay must not add an audit row");
 
-        // E64 BookingOptions sees today+3 closed; Clearing holiday re-opens it!
-        var optionsClosed = await admin.GetAsync($"/api/booking-options?ngay={stayThroughDay:yyyy-MM-dd}");
-        optionsClosed.StatusCode.Should().Be(HttpStatusCode.OK);
+        // E64 sees the holiday: the slot still exists but no longer accepts customers.
+        var optionsClosed = await GetShiftOptionAsync(admin, stayThroughDay, shiftId: 1);
+        optionsClosed.MaKhungGio.Should().Be(optionsOpen.MaKhungGio);
+        optionsClosed.MoNhanKhach.Should().BeFalse();
 
+        // E64 also reflects E34c: the slot upserted on today+11 is closed while shift 2 has no slot that day.
+        var optionsUpserted = await GetShiftOptionAsync(admin, today.AddDays(11), shiftId: 1);
+        optionsUpserted.MaKhungGio.Should().NotBeNull();
+        optionsUpserted.MoNhanKhach.Should().BeFalse();
+
+        var clearReq = Guid.NewGuid();
         var clearHoliday = await admin.PutAsJsonAsync($"/api/admin/holidays/{stayThroughDay:yyyy-MM-dd}", new HolidayWriteRequest
         {
-            RequestId = Guid.NewGuid(), NghiNhanKhach = false, LyDo = "Mở lại lịch nhận"
+            RequestId = clearReq, NghiNhanKhach = false, LyDo = "Mở lại lịch nhận"
         }, JsonOptions);
         clearHoliday.StatusCode.Should().Be(HttpStatusCode.OK);
         (await clearHoliday.Content.ReadFromJsonAsync<ApiResponse<HolidayDto>>(JsonOptions))!.Data!.NghiNhanKhach.Should().BeFalse();
+        (await AuditCountAsync(factory, clearReq)).Should().Be(1);
+        (await GetShiftOptionAsync(admin, stayThroughDay, shiftId: 1)).MoNhanKhach.Should().BeTrue("clearing the holiday re-opens the slot");
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
@@ -377,5 +435,83 @@ public sealed class AdminCapacityEndpointTests
             SucChuaPet = 6, TranPhut = 360, DangHoatDong = false
         }, JsonOptions);
         deactivate.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task E34b_RejectsTimeChangeOnlyBecauseItOverlapsAnApprovedShiftOfTheSameEmployee()
+    {
+        // No counters and no active booking on shift 1: the overlap branch is the ONLY possible reason for a 409.
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            SeedData(db);
+            db.ChiTietDonSet.RemoveRange(db.ChiTietDonSet.Where(c => c.DonDatLichId == 10));
+            db.DonDatLichSet.Remove(db.DonDatLichSet.Single(b => b.Id == 10));
+            var slot = db.KhungGioDatLichSet.Single(k => k.Id == 1);
+            slot.SlotDaDat = 0;
+            slot.PhutDaGiu = 0;
+            db.SaveChanges();
+        });
+        using var admin = CreateClient(factory, 1, Role.ADMIN);
+
+        // Shift 1 08:00-12:00 -> 09:00-14:00 overlaps shift 2 (13:00-17:00) for employee #2 on today+5.
+        var overlapReq = Guid.NewGuid();
+        var overlap = await admin.PutAsJsonAsync("/api/admin/shifts/1", new ShiftWriteRequest
+        {
+            RequestId = overlapReq, TenCa = "Ca Sáng", GioBatDau = new TimeOnly(9, 0), GioKetThuc = new TimeOnly(14, 0),
+            SucChuaPet = 6, TranPhut = 360, DangHoatDong = true
+        }, JsonOptions);
+        overlap.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var body = (await overlap.Content.ReadFromJsonAsync<ApiResponse<ShiftDto>>(JsonOptions))!;
+        body.ErrorCode.Should().Be("CAPACITY_EXCEEDED");
+        body.Message.Should().Contain("chồng lấn", "only the overlap guard may reject this request");
+        (await AuditCountAsync(factory, overlapReq)).Should().Be(0);
+
+        // Control: same shape of change without overlap (07:00-12:00 ends before shift 2) succeeds.
+        var noOverlap = await admin.PutAsJsonAsync("/api/admin/shifts/1", new ShiftWriteRequest
+        {
+            RequestId = Guid.NewGuid(), TenCa = "Ca Sáng", GioBatDau = new TimeOnly(7, 0), GioKetThuc = new TimeOnly(12, 0),
+            SucChuaPet = 6, TranPhut = 360, DangHoatDong = true
+        }, JsonOptions);
+        noOverlap.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Theory]
+    [InlineData("{not json")]
+    [InlineData("[]")]
+    [InlineData("{\"otpEmail\":\"yes\",\"cocHotel\":1,\"giuCho\":null}")]
+    public async Task E34a_FallsBackToDefaultsWhenExtensionSettingsAreMalformed(string storedValue)
+    {
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            SeedData(db);
+            var row = db.CauHinhHeThongSet.Single(c => c.Khoa == "EXTENSION_SETTINGS");
+            row.GiaTri = storedValue;
+            db.SaveChanges();
+        });
+        using var admin = CreateClient(factory, 1, Role.ADMIN);
+
+        var response = await admin.GetAsync("/api/admin/capacity-settings");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var data = (await response.Content.ReadFromJsonAsync<ApiResponse<CapacitySettingsDto>>(JsonOptions))!.Data!;
+        data.Extension.Should().Be(new ExtensionSettingsDto(false, false, false, 3));
+        data.Ca.Should().HaveCount(2, "the rest of the settings page must stay usable");
+    }
+
+    [Fact]
+    public async Task E33_TreatsDecimalPricesWithDifferentScaleAsTheSameIdempotentRequest()
+    {
+        using var factory = AuthApplicationFactory.Create(SeedData);
+        using var admin = CreateClient(factory, 1, Role.ADMIN);
+        var requestId = Guid.NewGuid();
+
+        static StringContent Raw(Guid id, string price) => new(
+            $"{{\"requestId\":\"{id}\",\"giaMoiDem\":{price}}}", Encoding.UTF8, "application/json");
+
+        (await admin.PatchAsync("/api/admin/room-types/1", Raw(requestId, "550000"))).StatusCode.Should().Be(HttpStatusCode.OK);
+        var replay = await admin.PatchAsync("/api/admin/room-types/1", Raw(requestId, "550000.00"));
+
+        replay.StatusCode.Should().Be(HttpStatusCode.OK, "5 and 5.00 are the same number, not a different payload");
+        (await AuditCountAsync(factory, requestId)).Should().Be(1);
     }
 }

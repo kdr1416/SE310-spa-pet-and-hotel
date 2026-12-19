@@ -70,6 +70,8 @@ public sealed class AntiSpamEndpointTests
         db.NhanVienSet.Add(staff);
         db.QuyenSet.Add(new Quyen { MaQuyen = "BOOKING_CREATE", TenQuyen = "BOOKING_CREATE" });
         db.NhanVienQuyenSet.Add(new NhanVienQuyen { NhanVienId = 2, MaQuyen = "BOOKING_CREATE" });
+        db.QuyenSet.Add(new Quyen { MaQuyen = "CARE_UPDATE", TenQuyen = "CARE_UPDATE" });
+        db.NhanVienQuyenSet.Add(new NhanVienQuyen { NhanVienId = 2, MaQuyen = "CARE_UPDATE" });
 
         db.CauHinhHeThongSet.Add(new CauHinhHeThong
         {
@@ -84,7 +86,8 @@ public sealed class AntiSpamEndpointTests
         for (var i = 0; i < bands.Length; i++)
             db.HeSoCanNangSet.Add(new HeSoCanNang { Id = i + 1, MaSize = bands[i].Code, CanNangTu = bands[i].From, CanNangDen = bands[i].To });
 
-        db.DichVuSet.Add(new DichVu { Id = 1, TenDichVu = "Tắm Spa", LoaiDichVu = "SPA", ThoiLuongPhut = 60, IsActive = true });
+        // One 240-minute shift must accommodate all 11 successful bookings in the IP limit test.
+        db.DichVuSet.Add(new DichVu { Id = 1, TenDichVu = "Tắm Spa", LoaiDichVu = "SPA", ThoiLuongPhut = 15, IsActive = true });
         for (var i = 1; i <= 4; i++)
             db.BangGiaSizeSet.Add(new BangGiaSize { DichVuId = 1, SizeId = i, DonGia = 100_000m * i });
 
