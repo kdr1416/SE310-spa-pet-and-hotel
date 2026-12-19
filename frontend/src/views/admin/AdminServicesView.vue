@@ -1,6 +1,6 @@
 <template>
   <section class="space-y-4" :aria-busy="loading">
-    <h1>Dịch vụ &amp; combo</h1>
+    <h2>Dịch vụ &amp; combo</h2>
 
     <div role="tablist" aria-label="Cấu hình dịch vụ" class="flex flex-wrap gap-2">
       <button

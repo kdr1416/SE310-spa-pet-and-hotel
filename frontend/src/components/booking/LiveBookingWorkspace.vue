@@ -1,6 +1,6 @@
 <template>
   <div class="space-y-5" :aria-busy="loading">
-    <h1>Lịch hẹn Spa</h1>
+    <h2>Lịch hẹn Spa</h2>
     <div v-if="error" role="alert" class="panel text-red-800">{{ error }}</div>
     <p v-if="message" role="status">{{ message }}</p>
     <div class="flex flex-wrap items-end gap-3">

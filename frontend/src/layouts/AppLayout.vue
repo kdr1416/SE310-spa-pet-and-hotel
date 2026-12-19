@@ -17,7 +17,7 @@
                 PetSpa <span class="text-primary-500">&</span> Hotel
               </span>
               <span class="block text-[9.5px] font-extrabold uppercase tracking-widest text-stone-400">
-                Workspace Hub
+                Không gian làm việc
               </span>
             </div>
           </RouterLink>
@@ -43,7 +43,7 @@
           <!-- User profile pill -->
           <div class="inline-flex items-center gap-2.5 rounded-2xl border border-primary-200 bg-gradient-to-r from-pastel-orange to-white px-3.5 py-1.5 shadow-2xs">
             <span class="relative flex h-2 w-2">
-              <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
+              <span class="absolute inline-flex h-full w-full animate-ping rounded-full motion-reduce:animate-none bg-emerald-400 opacity-75"></span>
               <span class="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
             </span>
             <span class="font-heading text-xs font-black text-slate-800">{{ auth.userName }}</span>
@@ -111,7 +111,7 @@
               <span class="brand-squircle h-6 w-6">
                 <PawPrint :size="13" />
               </span>
-              <span>PetSpa Hub</span>
+              <span>Không gian làm việc</span>
             </div>
             <span class="flex h-2 w-2 rounded-full bg-emerald-500" title="Hệ thống sẵn sàng"></span>
           </div>
@@ -132,6 +132,9 @@
           </span>
           <h1 class="mt-2.5 font-heading text-2xl font-black text-slate-900 md:text-3xl">{{ route.meta.title }}</h1>
         </div>
+        <p v-if="deniedNotice" data-testid="access-denied" role="alert" class="panel mb-4 border-amber-200 bg-amber-50 text-sm font-semibold text-amber-900">
+          Bạn không có quyền truy cập trang này. Hệ thống đã chuyển bạn về trang làm việc chính.
+        </p>
         <RouterView />
       </main>
     </div>
@@ -139,7 +142,7 @@
 </template>
 
 <script setup>
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   PawPrint,
@@ -162,6 +165,15 @@ import BookingNotifications from '@/components/shared/BookingNotifications.vue';
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
+const deniedNotice = ref(false);
+watch(() => route.query.denied, value => {
+  if (value !== "1") return;
+  deniedNotice.value = true;
+  const query = { ...route.query };
+  delete query.denied;
+  router.replace({ query });
+}, { immediate: true });
+watch(() => route.path, () => { deniedNotice.value = false; });
 
 const menuGroups = computed(() => {
   if (auth.isAdmin) {

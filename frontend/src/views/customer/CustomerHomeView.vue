@@ -36,12 +36,6 @@
         blob="https://kombai-assets.b-cdn.net/generated_assets/9a265b3efd3e4452867970f49de59adf.jpg"
         alt="Chú chó thư giãn trong bồn tắm tại spa"
       />
-      <div class="absolute bottom-5 left-5 right-5 rounded-2xl bg-white/95 p-4">
-        <p class="font-heading">Một ngày thật vui</p>
-        <p class="muted">
-          Tiến độ và nhật ký chăm sóc trong cùng một lịch hẹn.
-        </p>
-      </div>
     </div>
   </section>
   <section class="border-y border-primary-100 bg-white">

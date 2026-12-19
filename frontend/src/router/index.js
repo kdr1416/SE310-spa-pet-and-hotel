@@ -184,6 +184,7 @@ router.beforeEach(async (to) => {
     (to.meta.roles && !to.meta.roles.includes(auth.user?.vaiTro)) ||
     (to.meta.capability && !auth.can(to.meta.capability))
   )
-    return home;
+    // denied=1 lets AppLayout explain the redirect; home itself never gets it (no loop).
+    return to.path === home ? home : { path: home, query: { denied: "1" } };
 });
 export default router;

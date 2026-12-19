@@ -2,7 +2,7 @@
   <div class="space-y-5" :aria-busy="loading || actionBusy || logBusy || itemBusy">
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 class="font-heading text-xl font-black text-slate-900">Công việc chăm sóc</h1>
+        <h2 class="font-heading text-xl font-black text-slate-900">Công việc chăm sóc</h2>
         <p class="muted text-sm">Theo dõi tiến độ chăm sóc thú cưng theo từng trạng thái và ca làm việc.</p>
       </div>
       <div class="flex flex-wrap items-center gap-2.5">

@@ -1,6 +1,6 @@
 <template>
   <section class="space-y-4" :aria-busy="loading || searching">
-    <h1>Khách cần lưu ý</h1>
+    <h2>Khách cần lưu ý</h2>
 
     <section v-if="auth.can('CUSTOMER_LOOKUP')" class="panel space-y-3">
       <h2 class="text-base font-semibold">Tìm khách theo số điện thoại</h2>

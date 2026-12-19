@@ -321,8 +321,8 @@
           <article
             v-for="item in selectedCellItems"
             :key="item.maDangKy"
-            class="rounded-lg border border-stone-200 border-l-4 p-3 space-y-2 text-xs"
-            :class="item.trangThai === 'APPROVED' ? 'border-l-emerald-600' : 'border-l-amber-500'"
+            class="rounded-lg border p-3 space-y-2 text-xs"
+            :class="item.trangThai === 'APPROVED' ? 'border-emerald-200 bg-emerald-50/60' : 'border-amber-200 bg-amber-50/60'"
           >
             <div class="flex items-center justify-between gap-2">
               <strong class="text-slate-900">{{ employeeLabel(item) }}</strong>
@@ -363,8 +363,8 @@
           <div data-testid="shift-register-section" class="space-y-3">
             <article
               v-if="selectedCellItems.length"
-              class="rounded-lg border border-stone-200 border-l-4 p-3 space-y-2 text-xs"
-              :class="selectedCellItems[0].trangThai === 'APPROVED' ? 'border-l-emerald-600' : 'border-l-amber-500'"
+              class="rounded-lg border p-3 space-y-2 text-xs"
+              :class="selectedCellItems[0].trangThai === 'APPROVED' ? 'border-emerald-200 bg-emerald-50/60' : 'border-amber-200 bg-amber-50/60'"
             >
               <div class="flex items-center justify-between gap-2">
                 <strong class="text-slate-900">

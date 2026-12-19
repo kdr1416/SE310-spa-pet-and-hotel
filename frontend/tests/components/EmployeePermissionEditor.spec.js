@@ -252,7 +252,10 @@ it("changes role through E60 with canonical body and blocks demotion while Admin
   const w = await open({ employeeId: 5, mode: "role" });
   expect(w.find("input[data-grant]").exists()).toBe(false);
   await w.get('select[name="vaiTro"]').setValue("STAFF");
-  expect(w.get('[data-testid="diff"]').text()).toContain("ADMIN");
+  expect(w.get('[data-testid="diff"]').text()).toContain("Quản trị viên → Nhân viên");
+  expect(w.get('[data-testid="diff"]').text()).not.toMatch(/\b(ADMIN|STAFF)\b/);
+  expect(w.get('select[name="vaiTro"]').text()).not.toMatch(/\b(ADMIN|STAFF)\b/);
+  expect(w.get('[data-testid="role-note"]').text()).not.toMatch(/\bSTAFF\b/);
   expect(w.get('[data-testid="role-note"]').text()).toContain("không tự thêm hoặc gỡ quyền");
   await fillReason(w, "Chuyển bộ phận");
   await w.get('[data-action="review"]').trigger("click");

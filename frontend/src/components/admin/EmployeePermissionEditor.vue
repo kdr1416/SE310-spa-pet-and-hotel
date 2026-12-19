@@ -58,11 +58,11 @@
             <label class="label">
               Vai trò mới
               <select v-model="role" name="vaiTro" class="field" :disabled="locked">
-                <option value="ADMIN">{{ roleLabel("ADMIN") }} (ADMIN)</option>
-                <option value="STAFF">{{ roleLabel("STAFF") }} (STAFF)</option>
+                <option value="ADMIN">{{ roleLabel("ADMIN") }}</option>
+                <option value="STAFF">{{ roleLabel("STAFF") }}</option>
               </select>
             </label>
-            <p data-testid="role-note" class="muted">Đổi vai trò không tự thêm hoặc gỡ quyền đã cấp. Muốn hạ xuống STAFF, hãy gỡ các quyền chỉ dành cho Admin trước.</p>
+            <p data-testid="role-note" class="muted">Đổi vai trò không tự thêm hoặc gỡ quyền đã cấp. Muốn hạ xuống Nhân viên, hãy gỡ các quyền chỉ dành cho Admin trước.</p>
             <p v-if="demoteBlockers.length" data-testid="demote-blocker" role="alert" class="error">
               Không thể hạ vai trò khi còn quyền chỉ dành cho Admin: {{ demoteBlockers.join(", ") }}.
             </p>
@@ -78,7 +78,7 @@
               Admin vẫn giữ các quyền ngầm định ngoài danh sách này theo cấu hình hiện hành.
             </p>
           </template>
-          <p v-else>Vai trò: {{ roleLabel(employee.vaiTro) }} ({{ employee.vaiTro }}) → {{ roleLabel(role) }} ({{ role }})</p>
+          <p v-else>Vai trò: {{ roleLabel(employee.vaiTro) }} → {{ roleLabel(role) }}</p>
         </div>
 
         <div v-if="confirming" data-testid="confirmation" class="panel space-y-2 !p-4 md:!p-4" role="group" aria-label="Xác nhận thay đổi">

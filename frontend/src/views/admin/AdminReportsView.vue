@@ -2,7 +2,7 @@
   <section class="space-y-6" :aria-busy="loading">
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h1>Báo cáo quản trị</h1>
+        <h2>Báo cáo quản trị</h2>
         <p class="muted mt-1">
           Theo dõi doanh thu, vận hành, KPI nhân viên và khách hàng theo ngày Việt Nam.
         </p>
