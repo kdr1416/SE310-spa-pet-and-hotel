@@ -268,7 +268,7 @@
           </ul></template
         >
         <div v-if="booking.tienCoc" data-testid="tracking-tien-coc" class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-          <p class="font-semibold">Yêu cầu đặt cọc</p>
+          <p class="font-semibold">Thông tin đặt cọc</p>
           <p class="mt-1">{{ formatCurrency(booking.tienCoc.soTienYeuCau) }}</p>
           <p class="muted mt-1">{{ formatEnumLabel("DepositRequestState", booking.tienCoc.trangThaiYeuCau) }}</p>
           <p v-if="booking.tienCoc.trangThaiYeuCau === 'CHO_THU' && booking.tienCoc.hetHanAt" class="muted mt-1">Hạn thanh toán: {{ formatDateTime(booking.tienCoc.hetHanAt) }}</p>

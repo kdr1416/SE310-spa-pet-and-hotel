@@ -290,3 +290,36 @@ it("deposit DA_DAP_UNG shows label without hetHanAt deadline", async () => {
   expect(block.text()).not.toContain("Hạn thanh toán");
   w.unmount();
 });
+
+// M12: neutral heading for every deposit state; deadline only while CHO_THU
+describe("M12 deposit block heading and deadline per state", () => {
+  it.each([
+    ["CHO_THU", "Chờ thu cọc", true],
+    ["DA_DAP_UNG", "Đã nhận đủ cọc", false],
+    ["HET_HAN", "Hết hạn cọc", false],
+    ["HUY", "Hủy yêu cầu cọc", false],
+  ])("%s", async (state, label, showsDeadline) => {
+    lookup.mockResolvedValueOnce({
+      data: {
+        id: `dep-${state}`,
+        trackingCode: "TRK-DEMO",
+        trangThai: "PENDING",
+        khachHang: { tenKhachHang: "Demo", soDienThoai: "0900000000" },
+        chiTietDonList: [],
+        requests: [],
+        tienCoc: { soTienYeuCau: 300000, trangThaiYeuCau: state, hetHanAt: "2026-12-25T10:00:00+07:00" },
+      },
+    });
+    const w = mount(Tracking, { global: { plugins: [createPinia()], stubs: { RouterLink: true } } });
+    await flushPromises();
+    await w.get("#tracking-phone").setValue("0900000000");
+    await w.get("[data-testid=lookup-form]").trigger("submit");
+    await flushPromises();
+    const text = w.get("[data-testid=tracking-tien-coc]").text();
+    expect(text).toContain("Thông tin đặt cọc");
+    expect(text).not.toContain("Yêu cầu đặt cọc");
+    expect(text).toContain(label);
+    expect(text.includes("Hạn thanh toán")).toBe(showsDeadline);
+    w.unmount();
+  });
+});

@@ -362,6 +362,7 @@ const newPet = (preset = null) => ({
 });
 const pets = ref([newPet()]), error = ref(""), errors = ref([]), errorSummary = ref(null);
 const fieldErrors = ref({});
+const clientSummary = ref(false); // true while the summary holds client-validation errors (not server errors)
 const busy = ref(false), uncertain = ref(false), availabilityState = ref("idle"), submitted = ref(false);
 const contactTouched = ref({ phone: false, email: false });
 const phoneError = computed(() => {
@@ -526,7 +527,7 @@ async function handleAddCheckoutDay(ngay) {
   }
 }
 
-async function showError(e) { error.value = e.message || "Không thể xử lý yêu cầu."; errors.value = e.errors ?? []; await nextTick(); errorSummary.value?.focus(); }
+async function showError(e) { clientSummary.value = false; error.value = e.message || "Không thể xử lý yêu cầu."; errors.value = e.errors ?? []; await nextTick(); errorSummary.value?.focus(); }
 
 function scheduleCheck() {
   if (checkTimer) {
@@ -555,15 +556,20 @@ watch(contact, () => {
   if (!uncertain.value) command = null;
 }, { deep: true, flush: "sync" });
 
-// Clear individual field errors as user fixes them (only after first submit attempt)
+// After the first submit, drop errors the user has fixed (inline and summary). Errors not yet
+// reported (e.g. a pet added later) wait for the next submit; server summaries are left alone.
 watch([pets, slot, checkoutDate, contact], () => {
-  if (!submitted.value || !Object.keys(fieldErrors.value).length) return;
-  const { fe } = validateForm();
+  if (!submitted.value) return;
+  const { list, fe } = validateForm();
   const next = {};
   for (const key of Object.keys(fieldErrors.value)) {
     if (fe[key]) next[key] = fe[key];
   }
   fieldErrors.value = next;
+  if (!clientSummary.value) return;
+  const shown = new Set(errors.value.map(e => e.id));
+  errors.value = list.filter(e => shown.has(e.id));
+  if (!errors.value.length) { error.value = ""; clientSummary.value = false; }
 }, { deep: true, flush: "sync" });
 
 function toPositiveNumber(value) {
@@ -689,7 +695,7 @@ function validateForm() {
 async function submit() {
   submitted.value = true;
   if (busy.value || availabilityState.value === "checking") return;
-  error.value = ""; errors.value = [];
+  error.value = ""; errors.value = []; clientSummary.value = false;
   if (!uncertain.value) {
     const { list, fe } = validateForm();
     if (list.length) {
@@ -698,6 +704,7 @@ async function submit() {
       if (list.some(e => e.id === "contact-email")) contactTouched.value.email = true;
       error.value = "Có lỗi nhập liệu, vui lòng kiểm tra:";
       errors.value = list;
+      clientSummary.value = true;
       await nextTick();
       errorSummary.value?.focus();
       return;
