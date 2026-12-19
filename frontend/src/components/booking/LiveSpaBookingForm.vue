@@ -3,6 +3,7 @@
     class="grid items-start gap-5"
     :class="internalMode ? 'grid-cols-1' : 'lg:grid-cols-[1fr_340px]'"
     :aria-busy="busy"
+    novalidate
     @submit.prevent="submit"
   >
     <div class="space-y-5 min-w-0">
@@ -29,7 +30,7 @@
       <fieldset v-for="(pet, i) in pets" :key="pet.key" class="panel space-y-4 min-w-0" :disabled="busy || uncertain">
         <div class="flex items-center justify-between gap-2">
           <legend class="text-sm font-semibold">
-            1. Thú cưng {{ i + 1 }}
+            Thú cưng {{ i + 1 }}
             <span v-if="pet.maThuCung" class="ml-1.5 text-xs font-normal text-stone-600">
               {{ pet.tenThuCung }} · {{ pet.loaiPet === "MEO" ? "Mèo" : "Chó" }} · Hồ sơ đã lưu
             </span>
@@ -57,8 +58,10 @@
               step="0.1"
               required
               :placeholder="pet.lastWeight != null ? `Lần trước: ${pet.lastWeight} kg` : ''"
-              :aria-invalid="submitted && !(pet.canNangKhaiBao > 0) ? 'true' : undefined"
+              :aria-invalid="fieldErrors[`pet-${i}-weight`] ? 'true' : undefined"
+              :aria-describedby="fieldErrors[`pet-${i}-weight`] ? `pet-${i}-weight-error` : undefined"
             />
+            <p v-if="fieldErrors[`pet-${i}-weight`]" :id="`pet-${i}-weight-error`" class="error text-sm mt-1">{{ fieldErrors[`pet-${i}-weight`] }}</p>
           </label>
         </div>
 
@@ -240,7 +243,7 @@
 
       <!-- Step 3: Contact (public mode only; internalMode uses Step 0) -->
       <fieldset v-if="!internalMode" class="panel grid gap-4 sm:grid-cols-3 min-w-0" :disabled="busy || uncertain">
-        <legend class="text-sm font-semibold">3. Thông tin liên hệ</legend>
+        <legend class="text-sm font-semibold">Thông tin liên hệ</legend>
         <label class="label">
           Họ và tên *
           <input v-model="contact.hoTen" data-testid="name" class="field min-h-[44px]" required maxlength="100" autocomplete="name" />
@@ -348,6 +351,7 @@ const newPet = (preset = null) => ({
   vaccinationFile: null,
 });
 const pets = ref([newPet()]), error = ref(""), errors = ref([]), errorSummary = ref(null);
+const fieldErrors = ref({});
 const busy = ref(false), uncertain = ref(false), availabilityState = ref("idle"), submitted = ref(false);
 const contactTouched = ref({ phone: false, email: false });
 const phoneError = computed(() => {
@@ -613,10 +617,44 @@ async function check() {
     }
   }
 }
+function validateForm() {
+  const list = [], fe = {};
+  for (let i = 0; i < pets.value.length; i++) {
+    const pet = pets.value[i];
+    if (!pet.maThuCung && !String(pet.tenThuCung ?? "").trim()) {
+      list.push({ id: `pet-${i}-name`, message: "Nhập tên thú cưng" });
+      fe[`pet-${i}-name`] = "Tên thú cưng là bắt buộc";
+    }
+    if (!(pet.canNangKhaiBao > 0)) {
+      list.push({ id: `pet-${i}-weight`, message: "Nhập cân nặng" });
+      fe[`pet-${i}-weight`] = "Cân nặng phải lớn hơn 0";
+    }
+  }
+  if (!slot.value) list.push({ id: "slot-picker", message: "Chọn ngày" });
+  if (!props.internalMode) {
+    if (!String(contact.value.hoTen ?? "").trim()) list.push({ id: "contact-name", message: "Nhập họ và tên" });
+    if (!/^[0-9]{10}$/.test(String(contact.value.soDienThoai ?? "").trim())) list.push({ id: "contact-phone", message: "Nhập số điện thoại" });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(contact.value.email ?? "").trim())) list.push({ id: "contact-email", message: "Nhập email hợp lệ" });
+  }
+  return { list, fe };
+}
+
 async function submit() {
   submitted.value = true;
   if (busy.value || availabilityState.value === "checking") return;
   error.value = ""; errors.value = [];
+  if (!uncertain.value) {
+    const { list, fe } = validateForm();
+    if (list.length) {
+      fieldErrors.value = fe;
+      error.value = "Có lỗi nhập liệu, vui lòng kiểm tra:";
+      errors.value = list;
+      await nextTick();
+      errorSummary.value?.focus();
+      return;
+    }
+    fieldErrors.value = {};
+  }
   try {
     if (!command) {
       const payload = demand();

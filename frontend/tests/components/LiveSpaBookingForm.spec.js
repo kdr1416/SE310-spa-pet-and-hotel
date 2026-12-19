@@ -254,6 +254,46 @@ it("preserves input after failed submit", async () => {
   wrapper.unmount();
 });
 
+it("submit form trống hiển thị summary tiếng Việt và không gọi API", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(wrapper.find('[role=alert]').exists()).toBe(true);
+  expect(wrapper.text()).toContain("Nhập tên thú cưng");
+  expect(wrapper.text()).toContain("Nhập cân nặng");
+  expect(wrapper.text()).toContain("Chọn ngày");
+  expect(wrapper.text()).toContain("Nhập số điện thoại");
+  expect(api.createCustomerBooking).toHaveBeenCalledTimes(0);
+});
+
+it("cân nặng 0 có lỗi inline gắn aria-describedby", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  await wrapper.get('[data-testid="weight"]').setValue("0");
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  const weightInput = wrapper.get('[data-testid="weight"]');
+  const describedBy = weightInput.attributes("aria-describedby");
+  expect(describedBy).toBeTruthy();
+  expect(wrapper.get(`#${describedBy}`).text()).toContain("Cân nặng phải lớn hơn 0");
+});
+
+it("internalMode không đòi thông tin liên hệ", async () => {
+  const wrapper = mount(LiveSpaBookingForm, { props: { internalMode: true } });
+  await flushPromises();
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(wrapper.text()).not.toContain("số điện thoại");
+});
+
+it("legend không có số thứ tự sai", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  await wrapper.get("button[type=button]").trigger("click");
+  expect(wrapper.text()).not.toMatch(/1\. Thú cưng 2/);
+});
+
 it("giải thích cắt tỉa nằm trong combo", async () => {
   const wrapper = mount(LiveSpaBookingForm);
   await flushPromises();
