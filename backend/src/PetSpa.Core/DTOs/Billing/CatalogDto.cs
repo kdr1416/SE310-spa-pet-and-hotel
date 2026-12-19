@@ -44,10 +44,17 @@ public class CatalogSizeBandDto
     public decimal? DenKg { get; set; } // Null đối với size XL
 }
 
+public class CatalogDepositPolicyDto
+{
+    public bool YeuCauCocHotel { get; set; }
+    public decimal TyLe { get; set; }
+}
+
 public class CatalogDto
 {
     public List<CatalogServiceItemDto> DichVu { get; set; } = [];
     public List<CatalogComboDto> Combo { get; set; } = [];
     public List<CatalogRoomTypeDto> LoaiPhong { get; set; } = [];
     public List<CatalogSizeBandDto> KhoangSize { get; set; } = [];
+    public CatalogDepositPolicyDto ChinhSachCoc { get; set; } = new();
 }
