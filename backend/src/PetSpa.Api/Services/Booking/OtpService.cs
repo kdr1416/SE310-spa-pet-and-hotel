@@ -331,10 +331,11 @@ public sealed class OtpService(
             existing.Email.Equals(email, StringComparison.OrdinalIgnoreCase) &&
             existing.SoDienThoai == phone)
         {
-            var remainingCooldown = Math.Max(0, (int)Math.Ceiling((existing.GuiLaiSau - now).TotalSeconds));
+            // Immutable creation-time values: E40 later overwrites HetHanAt with the proof expiry, so derive from CreatedAt.
+            var cooldown = Math.Max(0, (int)Math.Ceiling((existing.GuiLaiSau - existing.CreatedAt).TotalSeconds));
             return new OtpResult<OtpChallengeDto>(
                 StatusCodes.Status200OK,
-                new OtpChallengeDto(existing.RequestId, existing.HetHanAt, remainingCooldown),
+                new OtpChallengeDto(existing.RequestId, existing.CreatedAt + OtpTtl, cooldown),
                 "Yêu cầu đã được thực hiện.");
         }
 

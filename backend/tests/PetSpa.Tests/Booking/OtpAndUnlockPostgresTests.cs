@@ -234,6 +234,48 @@ public sealed class OtpAndUnlockPostgresTests
     }
 
     [Fact]
+    public async Task E39_Replay_ReturnsChallengeExpiryAndCooldown_EvenAfterVerifyAndTimePasses()
+    {
+        await using var fixture = await FoundationTestSupport.CreateAsync(BaseNow);
+        await using (var settingsDb = fixture.Database.CreateContext())
+            await OtpTestSettings.SetAsync(settingsDb, OtpTestSettings.On);
+        using var host = fixture.Host;
+        using var client = host.CreateClient();
+        var id = Guid.NewGuid();
+        var body = new { requestId = id, mucDich = "BOOKING", soDienThoai = "0906667778", email = "replay@example.test" };
+
+        var first = await client.PostAsJsonAsync("/api/otp/challenges", body);
+        first.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var firstDto = (await first.Content.ReadFromJsonAsync<ApiResponse<OtpChallengeDto>>(JsonOptions))!.Data!;
+        firstDto.HetHanAt.Should().Be(BaseNow.AddMinutes(5));
+        firstDto.GuiLaiSau.Should().Be(60);
+
+        // Replay before verify: same result, even though the resend cooldown has already elapsed.
+        fixture.Clock.UtcNow = BaseNow.AddSeconds(90);
+        var early = await client.PostAsJsonAsync("/api/otp/challenges", body);
+        early.StatusCode.Should().Be(HttpStatusCode.OK);
+        var earlyDto = (await early.Content.ReadFromJsonAsync<ApiResponse<OtpChallengeDto>>(JsonOptions))!.Data!;
+        earlyDto.HetHanAt.Should().Be(firstDto.HetHanAt);
+        earlyDto.GuiLaiSau.Should().Be(60);
+
+        // E40 stretches the stored expiry to the proof expiry; replay must still report the challenge expiry.
+        fixture.Clock.UtcNow = BaseNow.AddMinutes(2);
+        var code = (await SentOtpsAsync(host)).Single().OtpCode;
+        (await client.PostAsJsonAsync("/api/otp/verify", new { challengeId = id, maOtp = code })).StatusCode.Should().Be(HttpStatusCode.OK);
+        fixture.Clock.UtcNow = BaseNow.AddMinutes(3);
+        var replay = await client.PostAsJsonAsync("/api/otp/challenges", body);
+        replay.StatusCode.Should().Be(HttpStatusCode.OK);
+        var replayEnv = await replay.Content.ReadFromJsonAsync<ApiResponse<OtpChallengeDto>>(JsonOptions);
+        replayEnv!.Message.Should().Be("Yêu cầu đã được thực hiện.");
+        replayEnv.Data!.HetHanAt.Should().Be(BaseNow.AddMinutes(5));
+        replayEnv.Data.GuiLaiSau.Should().Be(60);
+
+        // Same requestId with different data is still an idempotency conflict.
+        (await client.PostAsJsonAsync("/api/otp/challenges", new { requestId = id, mucDich = "BOOKING", soDienThoai = "0906667778", email = "other@example.test" }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
     public async Task E51_UnlocksSpecificPairOnPostgres_EnforcesPermissionAndIdempotency()
     {
         await using var fixture = await FoundationTestSupport.CreateAsync(BaseNow);
