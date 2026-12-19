@@ -122,10 +122,10 @@ Các dòng planned chưa xác nhận implementation. E67–E68 đã có code R1 
 | E66 | POST | /api/admin/email-outbox/{id}/retry | SYSTEM_CONFIG | EmailOutboxRetry | EmailOutboxItem | 200 | planned |
 | E67 | GET | /api/admin/customers/risk | CUSTOMER_RISK_MANAGE | CustomerRiskQuery | PageCustomerRiskItem | 200 | implemented (R1) |
 | E68 | PUT | /api/admin/customers/{id}/risk-flag | CUSTOMER_RISK_MANAGE | CustomerRiskFlagUpdate | CustomerRiskItem | 200 | implemented (R1) |
-| E69 | GET | /api/admin/reports/staff-kpi | REPORT_READ | ReportPeriodQuery | StaffKpiReport | 200 | implemented (A2) |
+| E69 | GET | /api/admin/reports/staff-kpi | REPORT_READ | ReportPeriodQuery | StaffKpiReport | 200 | implemented (A2 + B4) |
 | E70 | GET | /api/admin/reports/revenue | REPORT_READ | ReportPeriodQuery | RevenueReport | 200 | implemented (B1) |
 | E71 | GET | /api/admin/reports/operations | REPORT_READ | ReportPeriodQuery | OperationsReport | 200 | implemented (B2) |
-| E72 | GET | /api/admin/reports/customers | REPORT_READ | CustomerReportQuery | CustomersReport | 200 | planned |
+| E72 | GET | /api/admin/reports/customers | REPORT_READ | CustomerReportQuery | CustomersReport | 200 | implemented (B5) |
 | E30r | GET | /api/admin/catalog | SYSTEM_CONFIG | None | Catalog (gồm cả mục dangHoatDong=false) | 200 | implemented (C4a) |
 | E34d | GET | /api/admin/slots | SYSTEM_CONFIG | AdminSlotQuery | Slot[] | 200 | implemented (C4a) |
 
@@ -143,7 +143,8 @@ Các dòng planned chưa xác nhận implementation. E67–E68 đã có code R1 
 | DateQuery | tuNgay:date; denNgay:date |
 | OverviewQuery (E37) | tuNgay?:date; denNgay?:date. Vắng cả hai key = hôm nay Asia/Ho_Chi_Minh; có một key thì phải đủ hai giá trị hợp lệ (thiếu, rỗng, sai yyyy-MM-dd → VALIDATION_FAILED). 1–90 ngày bao gồm hai đầu; đảo ngày, vượt 90 ngày hoặc ngoài phạm vi biểu diễn → INVALID_DATE_RANGE. Kiểm tra quyền trước validation. Khoảng ngày chỉ lọc doanhThu. |
 | AdminSlotQuery (E34d) | tuNgay:date; denNgay:date, cả hai bắt buộc, `yyyy-MM-dd`, 1–31 ngày bao gồm hai đầu. Kiểm tra quyền trước validation. Thiếu, rỗng, sai format ⇒ VALIDATION_FAILED; `denNgay < tuNgay` hoặc vượt 31 ngày ⇒ INVALID_DATE_RANGE (field `denNgay`). Chỉ trả slot đã tồn tại, sắp `ngay`, `gioBatDau` của ca, `maCa`. |
-| ReportPeriodQuery | tuNgay:date; denNgay:date; nhom?:ngay/tuan/thang=ngay (bao gồm hai đầu; tối đa 92 ngày cho ngay, 366 ngày cho tuan/thang). E69 Wave 1 chưa dùng nhom (bổ sung Wave 3). |
+| ReportPeriodQuery | tuNgay:date; denNgay:date; nhom?:ngay/tuan/thang=ngay (bao gồm hai đầu; tối đa 92 ngày cho ngay, 366 ngày cho tuan/thang). E69 Wave 1 không truyền `nhom` giữ nguyên shape cũ; truyền `nhom` trả thêm `chuoi[]` và `diemDanhGiaTb` (Wave 3 B4). |
+| CustomerReportQuery | tuNgay:date; denNgay:date (tối đa 92 ngày; bỏ qua `nhom` nếu được gửi theo R7.0). |
 | BookingQuery | trang?:int>=1=1; kichThuocTrang?:int[1,100]=20; tuNgay?:date; denNgay?:date; trangThai?:code |
 | CustomerQuery | soDienThoai:text(10 chữ số) |
 | ShiftQuery | ngay:date; maCa:id; maChiTietDon?:id (loại dòng pet này khỏi soPetTrongCa) |
@@ -241,8 +242,14 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | BookingShiftOption | maCa:id; tenCa:text; gioBatDau:time; gioKetThuc:time; maKhungGio:id hoặc null; moNhanKhach:bool |
 | PageBookingPet | items:CareTaskBookingPet[]; trang:int; kichThuocTrang:int; tongSo:int |
 | ShiftRegistration | maDangKy:id; maNhanVien:id; ngay:date; maCa:id; trangThai:PENDING/APPROVED/REJECTED; lyDoDieuChuyen:text hoặc null; tenNhanVien:text hoặc null (E27 điền tên nhân viên; các command khác trả null); soPetDuocGan:int (chỉ E27, đếm pet khác CANCELLED gán cho nhân viên trong ngày và ca của đăng ký) |
-| StaffKpiReport | items:StaffKpiItem[] (nhân viên đang hoạt động, theo maNhanVien tăng dần) |
+| StaffKpiReport | items:StaffKpiItem[] (nhân viên đang hoạt động, theo maNhanVien tăng dần; khi truyền `nhom`, mỗi phần tử là StaffKpiGroupedItem) |
 | StaffKpiItem | maNhanVien:id; tenNhanVien:text; soCaApproved:int; soPetHoanTat:int; phutDichVu:int; petTrenCa:number hoặc null (2 chữ số thập phân, null khi 0 ca); tyLeDungHan:number[0,1] hoặc null (ReadyAt ≤ MocCuoiCa trên pet có phút dịch vụ > 0, null khi mẫu số 0). Pet hoàn tất tính theo ReadyAt ngày Việt Nam và người phụ trách hiện tại. |
+| StaffKpiGroupedItem | Kế thừa StaffKpiItem (chỉ trả khi E69 có `nhom`); bổ sung chuoi:StaffKpiBucket[]; diemDanhGiaTb:number hoặc null (hiện null khi chưa có dữ liệu đánh giá gắn nhân viên). |
+| StaffKpiBucket | kyTuNgay:date; kyDenNgay:date; soCaApproved:int; soPetHoanTat:int; phutDichVu:int; petTrenCa:number hoặc null |
+| CustomersReport | khachMoi:int; khachQuayLai:int; topDichVu:TopReportService[]; topKhach:TopReportCustomer[]; ruiRo:CustomerReportRisk (luôn trả ảnh chụp rủi ro hiện tại kể cả khi không có hóa đơn PAID trong kỳ) |
+| TopReportService | ma:id; loai:DICH_VU/COMBO; ten:text (đã che token chứa `@` bằng `[đã ẩn]` theo AC7.6); soLuot:int; doanhThu:money |
+| TopReportCustomer | maKhachHang:id; hoTen:text (đã che token chứa `@` bằng `[đã ẩn]` theo AC7.6); soDienThoai:text hoặc null (đã mask `PhoneMask` theo R7.0); soLuot:int; tongTien:money |
+| CustomerReportRisk | warning:int; blocked:int (theo D10, mỗi SĐT có cờ chỉ tính một lần, `BLOCKED > WARNING`; hồ sơ thiếu SĐT hoặc SĐT chỉ có khoảng trắng được tính riêng theo ID); datNguongDeXuat:int (số SĐT chưa gắn cờ có tổng `NO_SHOW` + `CUSTOMER_CANCELLED` hủy trước giờ bắt đầu dự kiến < 24 giờ trong cửa sổ 90 ngày theo E67 ≥ `CUSTOMER_RISK_THRESHOLD`, mặc định 2). Ảnh chụp lúc gọi, không lọc theo `tuNgay`/`denNgay`. |
 | RevenueReport | tongQuan:RevenueOverview; chuoi:RevenueBucket[] |
 | RevenueOverview | doanhThu:money; doanhThuTheoLoai:RevenueByType; thucThu:money; thuCoc:money; thuHoaDon:money; hoanCoc:money; congNo:RevenueDebtSnapshot; soHoaDon:int; giaTriTrungBinh:money hoặc null; soSanhKyTruoc:RevenueComparisonSet |
 | RevenueByType | spa:money; hotel:money; phuPhi:money |

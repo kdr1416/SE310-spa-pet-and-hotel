@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PetSpa.Api.Data;
+using PetSpa.Api.Services.Booking;
 using PetSpa.Api.Services.Care;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Reporting;
@@ -8,7 +9,7 @@ using PetSpa.Core.Enums;
 
 namespace PetSpa.Api.Services.Reporting;
 
-public sealed class CustomerReportService(PetSpaDbContext db, CareOperation care)
+public sealed class CustomerReportService(PetSpaDbContext db, CareOperation care, TimeProvider clock)
 {
     public async Task<CustomerReportResult> GetAsync(int actorId, CustomerReportQuery query, CancellationToken ct)
     {
@@ -50,9 +51,10 @@ public sealed class CustomerReportService(PetSpaDbContext db, CareOperation care
         var customers = invoiceRows.Where(invoice => IsInPeriod(invoice.PaidAt, period))
             .GroupBy(invoice => invoice.KhachHangId).ToArray();
 
-        // Risk aggregates are pending alignment with R1. Distinguish unavailable from zero.
+        // R7.4: RuiRo is an at-call current snapshot, evaluated even when the period has zero invoices.
+        var riskSnapshot = await CustomerRiskService.GetRiskSnapshotAsync(db, clock, ct);
         if (customers.Length == 0)
-            return new(0, 0, [], [], RuiRo: null);
+            return new(0, 0, [], [], riskSnapshot);
 
         var customerIds = customers.Select(group => group.Key).ToArray();
         var periodStart = TimeZoneInfo.ConvertTimeToUtc(
@@ -65,12 +67,22 @@ public sealed class CustomerReportService(PetSpaDbContext db, CareOperation care
         var topCustomers = customers.Select(group =>
         {
             var customer = group.First();
-            return new TopReportCustomer(group.Key, customer.HoTen, PhoneMask.Mask(customer.SoDienThoai),
-                group.Count(), group.Sum(invoice => invoice.TongTien));
+            return new
+            {
+                MaKhachHang = group.Key,
+                customer.HoTen,
+                customer.SoDienThoai,
+                SoLuot = group.Count(),
+                TongTien = group.Sum(invoice => invoice.TongTien)
+            };
         }).OrderByDescending(customer => customer.TongTien)
           .ThenByDescending(customer => customer.SoLuot)
           .ThenBy(customer => customer.MaKhachHang)
-          .Take(10).ToArray();
+          .Take(10)
+          .Select(customer => new TopReportCustomer(
+              customer.MaKhachHang, DisplayTextSanitizer.MaskEmails(customer.HoTen),
+              PhoneMask.Mask(customer.SoDienThoai), customer.SoLuot, customer.TongTien))
+          .ToArray();
 
         var spaLines = await paidInWindow.SelectMany(invoice => invoice.CtHoaDonHoaDonItems)
             .Where(line => line.LoaiKhoan == "SPA" && line.DichVuTrongDon != null &&
@@ -88,20 +100,25 @@ public sealed class CustomerReportService(PetSpaDbContext db, CareOperation care
             }).ToListAsync(ct);
         var topServices = spaLines.Where(line => IsInPeriod(line.PaidAt, period))
             .GroupBy(line => new { line.DichVuId, line.ComboId })
-            .Select(group => new TopReportService(
-                group.Key.ComboId ?? group.Key.DichVuId!.Value,
-                group.Key.ComboId.HasValue ? "COMBO" : "DICH_VU",
-                group.OrderByDescending(line => line.PaidAt).ThenByDescending(line => line.Id).First().TenSnapshot,
-                group.Select(line => line.ServiceRowId).Distinct().Count(),
-                group.Sum(line => line.ThanhTien)))
+            .Select(group => new
+            {
+                Ma = group.Key.ComboId ?? group.Key.DichVuId!.Value,
+                Loai = group.Key.ComboId.HasValue ? "COMBO" : "DICH_VU",
+                Ten = group.OrderByDescending(line => line.PaidAt).ThenByDescending(line => line.Id).First().TenSnapshot,
+                SoLuot = group.Select(line => line.ServiceRowId).Distinct().Count(),
+                DoanhThu = group.Sum(line => line.ThanhTien)
+            })
             .OrderByDescending(service => service.SoLuot)
             .ThenByDescending(service => service.DoanhThu)
             .ThenBy(service => service.Ten, StringComparer.Create(System.Globalization.CultureInfo.GetCultureInfo("vi-VN"), false))
             .ThenBy(service => service.Loai, StringComparer.Ordinal)
             .ThenBy(service => service.Ma)
-            .Take(10).ToArray();
+            .Take(10)
+            .Select(service => new TopReportService(
+                service.Ma, service.Loai, DisplayTextSanitizer.MaskEmails(service.Ten), service.SoLuot, service.DoanhThu))
+            .ToArray();
 
-        return new(customers.Length - returning, returning, topServices, topCustomers, RuiRo: null);
+        return new(customers.Length - returning, returning, topServices, topCustomers, riskSnapshot);
     }
 
     private static bool IsInPeriod(DateTimeOffset paidAt, ReportPeriod period)
