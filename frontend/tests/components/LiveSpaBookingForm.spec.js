@@ -486,3 +486,84 @@ it("M11 server errors stay in the summary while the user edits", async () => {
   expect(summaryText(wrapper)).toContain("Dữ liệu không hợp lệ");
   expect(summaryText(wrapper)).toContain("Email đã bị chặn");
 });
+
+// M13: availability feedback lives apart from the client-validation summary
+const blocked = { success: true, data: { coTheDat: false, lyDo: "Ca này đã hết chỗ", slotConLai: 0, phutConLai: 0 } };
+async function submitWithoutName(wrapper) {
+  await wrapper.get('[data-testid="name"]').setValue("");
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(summaryText(wrapper)).toContain("Nhập họ và tên");
+}
+
+it("M13 an availability check does not wipe validation errors that still apply", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await fill(wrapper);
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  await submitWithoutName(wrapper);
+  await wrapper.get('[data-testid="weight"]').setValue("5");
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  expect(api.callOperation).toHaveBeenCalledTimes(2);
+  expect(summaryText(wrapper)).toContain("Nhập họ và tên");
+});
+
+it("M13 fixing input errors keeps the capacity warning", async () => {
+  api.callOperation.mockResolvedValue(blocked);
+  const wrapper = mount(LiveSpaBookingForm);
+  await fill(wrapper);
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  await submitWithoutName(wrapper);
+  await wrapper.get('[data-testid="name"]').setValue("Lan");
+  await flushPromises();
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+  expect(wrapper.text()).toContain("Ca này đã hết chỗ");
+});
+
+it("M13 a successful re-check clears the old capacity warning but keeps validation errors", async () => {
+  api.callOperation.mockResolvedValueOnce(blocked);
+  const wrapper = mount(LiveSpaBookingForm);
+  await fill(wrapper);
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  await submitWithoutName(wrapper);
+  await wrapper.get('[data-testid="weight"]').setValue("5");
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  expect(wrapper.text()).not.toContain("Ca này đã hết chỗ");
+  expect(summaryText(wrapper)).toContain("Nhập họ và tên");
+});
+
+it("M13 the capacity warning is not shown stale after pet, service or slot changes", async () => {
+  api.callOperation.mockResolvedValue(blocked);
+  const wrapper = mount(LiveSpaBookingForm);
+  await fill(wrapper);
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  expect(wrapper.text()).toContain("Ca này đã hết chỗ");
+  await wrapper.get('[data-testid="weight"]').setValue("5");
+  await vi.advanceTimersByTimeAsync(100);
+  expect(wrapper.text()).not.toContain("Ca này đã hết chỗ");
+  await vi.advanceTimersByTimeAsync(150);
+  await flushPromises();
+  expect(wrapper.text()).toContain("Ca này đã hết chỗ");
+  await wrapper.get('[data-testid="service-card-8"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.text()).not.toContain("Ca này đã hết chỗ");
+});
+
+it("M13 a failed availability check keeps validation errors and reports in the capacity status", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await fill(wrapper);
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  await submitWithoutName(wrapper);
+  api.callOperation.mockRejectedValueOnce(new Error("Mất kết nối khi kiểm tra"));
+  await wrapper.get('[data-testid="weight"]').setValue("5");
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  expect(summaryText(wrapper)).toContain("Nhập họ và tên");
+  expect(wrapper.get('[role="status"]').text()).toContain("Mất kết nối khi kiểm tra");
+});

@@ -196,7 +196,8 @@ Phần này **bổ sung** cho baseline ở §0–§7, không thay thế. Baselin
 | Vitest toàn bộ + `npm run build` | `58b9044` | 731/731 PASS, build PASS |
 | Vitest một file `LiveHotelComboBooking.spec.js` | `986171b` | 11/11 PASS (chỉ đổi assertion trong test) |
 | Vitest toàn bộ + `npm run build` + `git diff --check` | `f7f549c` (M11/M12) | 739/739 PASS, build PASS, diff sạch |
-| M11/M12 trên trình duyệt | — | **Chưa kiểm**, chỉ có unit test |
+| Vitest toàn bộ + `npm run build` + `git diff --check` | commit M13 `fix(booking): preserve validation and availability feedback independently` | 744/744 PASS, build PASS, diff sạch |
+| M11/M12/M13 trên trình duyệt | — | **Chưa kiểm**, chỉ có unit test |
 
 **Trạng thái:** Resolved = đã sửa và kiểm bằng test + trình duyệt · Partial = đã sửa, chỉ kiểm bằng unit test hoặc chỉ kiểm được một phần trên trình duyệt · Expected = đúng theo thiết kế/quyết định · Deferred = sang Wave 2 hoặc backlog · Blocked = không kiểm được trong môi trường hiện có.
 
@@ -223,6 +224,7 @@ Phần này **bổ sung** cho baseline ở §0–§7, không thay thế. Baselin
 | UX-016 | Privacy | — | — | — | — | Expected (Q-3) |
 | M11 (review TL) | Bug: summary giữ lỗi đã sửa | WP-B · W1-B | f7f549c | `LiveSpaBookingForm.spec.js` (4 test "M11": sửa từng field, sửa hết, xóa/thêm pet, giữ lỗi server) | Chưa kiểm | Partial (unit test) |
 | M12 (review TL) | Content: heading "Yêu cầu đặt cọc" sai nghĩa khi đã thu/hết hạn/hủy | WP-C · W1-C | f7f549c | `Tracking.spec.js` ("M12" × CHO_THU, DA_DAP_UNG, HET_HAN, HUY) | Chưa kiểm | Partial (unit test) |
+| M13 (review TL) | Bug: kiểm tra sức chứa xóa summary validation; cảnh báo hết chỗ ghi chung `error` nên bị xóa nhầm hoặc hiện stale | WP-B · W1-B | commit M13 | `LiveSpaBookingForm.spec.js` (5 test "M13": giữ validation khi re-check, giữ cảnh báo hết chỗ khi sửa input, re-check OK xóa cảnh báo cũ, không stale khi đổi pet/dịch vụ/ca, lỗi kiểm tra không xóa validation) | Chưa kiểm | Partial (unit test) |
 | UX-001, 005, 006, 007, 008, 017–021 | UX/A11y | Wave 2 | — | — | — | Deferred (Wave 2) |
 
 ### 8.2 Ứng viên mới phát hiện trên trình duyệt (chưa sửa, đưa vào Wave 2)

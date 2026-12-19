@@ -209,17 +209,18 @@ Phần trên là **kế hoạch gốc**, giữ nguyên để đối chiếu. Ph�
 | Review độc lập | Khôi phục assertion "30%" bị nới lỏng ở 8a25580 | 986171b |
 | M11 | Summary lỗi đồng bộ với validation client sau lần submit đầu: xóa lỗi đã sửa, đánh lại số pet, ẩn khi hết lỗi, không focus lại, giữ nguyên lỗi server | f7f549c |
 | M12 | Tracking: heading "Thông tin đặt cọc" cho mọi trạng thái; hạn chỉ hiện khi CHO_THU | f7f549c |
+| M13 | Cảnh báo sức chứa tách sang `availabilityError` (hiện trong vùng trạng thái sức chứa); kiểm tra sức chứa không xóa summary validation client; cảnh báo xóa khi input đổi hoặc re-check | commit M13 |
 
 **Gate thực tế** (revision ghi rõ từng dòng, chi tiết ở audit §8):
-1. Test mục tiêu: PASS. Mỗi lỗi sửa đều có test RED trước rồi mới GREEN, gồm M11 (3 test RED; test giữ lỗi server xanh từ đầu, giữ lại làm guard) và M12 (4 test RED).
+1. Test mục tiêu: PASS. Mỗi lỗi sửa đều có test RED trước rồi mới GREEN, gồm M11 (3 test RED; test giữ lỗi server xanh từ đầu, giữ lại làm guard) M12 (4 test RED) và M13 (5 test RED).
 2. `dotnet test` toàn bộ trên PostgreSQL tạm: 1380/1380 PASS ở `870c4ff`. Backend không đổi sau đó nên không chạy lại.
-3. `npm test`: 731/731 PASS ở `58b9044`; **739/739 PASS ở `f7f549c`**.
-4. `npm run build`: PASS ở `58b9044` và `f7f549c`.
-5. `git diff --check`: sạch ở `f7f549c`.
-6. Trình duyệt (FE 5181 → API 5122 → DB tạm): chạy trên `004794e`…`58b9044`, xem audit §8.1. **Không** chạy lại cho `986171b`/`f7f549c`; M11/M12 chưa kiểm trên trình duyệt.
+3. `npm test`: 731/731 PASS ở `58b9044`; **739/739 PASS ở `f7f549c`**; **744/744 PASS ở commit M13**.
+4. `npm run build`: PASS ở `58b9044`, `f7f549c` và commit M13.
+5. `git diff --check`: sạch ở `f7f549c` và commit M13.
+6. Trình duyệt (FE 5181 → API 5122 → DB tạm): chạy trên `004794e`…`58b9044`, xem audit §8.1. **Không** chạy lại cho `986171b`/`f7f549c`; M11/M12/M13 chưa kiểm trên trình duyệt.
 7. E02/E30r/E04 với cọc BẬT/TẮT, Tracking, form nội bộ: PASS trên trình duyệt ở revision của dòng 6.
 8. Regression đầy đủ đến thanh toán/bàn giao/đánh giá: **Blocked**, vì không có ca APPROVED vào giờ kiểm. Xem audit §8.3.
-9. Review độc lập (`31506f8..58b9044` + docs): APPROVE với 2 góp ý nhỏ. Một góp ý đã sửa ở `986171b`; còn lại test 503 với `giuCho: null` chưa thêm (logic đã có test ở Catalog). Tech Lead review: APPROVE WITH MINOR FIXES → M11, M12, L06–L08.
+9. Review độc lập (`31506f8..58b9044` + docs): APPROVE với 2 góp ý nhỏ. Một góp ý đã sửa ở `986171b`; còn lại test 503 với `giuCho: null` chưa thêm (logic đã có test ở Catalog). Tech Lead review: APPROVE WITH MINOR FIXES → M11, M12, L06–L08; vòng sau → M13.
 
 **Effort thực tế:** khoảng 2,5 ngày (kế hoạch 1,5–2). Phần vượt là vòng corrective W1-A..F và việc dựng môi trường kiểm chứng cô lập.
 

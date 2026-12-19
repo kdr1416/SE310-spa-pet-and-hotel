@@ -207,6 +207,7 @@
             <template v-else-if="availabilityState === 'blocked'">Chưa đủ chỗ cho lịch đã chọn. Vui lòng điều chỉnh ca hoặc phòng.</template>
             <template v-else-if="availabilityState === 'error'">Không kiểm tra được sức chứa. Bấm Cập nhật lại để thử.</template>
             <template v-else>Chọn thú cưng, dịch vụ và ca để tự động kiểm tra sức chứa.</template>
+            <span v-if="availabilityError" data-testid="availability-error" class="block font-medium text-red-700">{{ availabilityError }}</span>
           </span>
           <button
             type="button"
@@ -378,6 +379,7 @@ const emailError = computed(() => {
     : "Email chưa đúng định dạng.";
 });
 const availabilityInfo = ref(null);
+const availabilityError = ref(""); // capacity feedback, kept apart from the validation/server summary
 let inputSequence = 0, command = null, checkTimer = null;
 
 const selectedPetIds = computed(() => pets.value.map(pet => pet.maThuCung).filter(Boolean));
@@ -534,6 +536,7 @@ function scheduleCheck() {
     clearTimeout(checkTimer);
     checkTimer = null;
   }
+  availabilityError.value = "";
   if (!canCheck.value) {
     availabilityState.value = "idle";
     availabilityInfo.value = null;
@@ -624,7 +627,8 @@ async function check() {
     clearTimeout(checkTimer);
     checkTimer = null;
   }
-  const sequence = inputSequence; error.value = ""; availabilityState.value = "checking"; availabilityInfo.value = null;
+  const sequence = inputSequence; availabilityError.value = ""; availabilityState.value = "checking"; availabilityInfo.value = null;
+  if (!clientSummary.value) error.value = "";
   try {
     const response = await callOperation("checkAvailability", demand(), true);
     if (sequence !== inputSequence) return;
@@ -632,7 +636,7 @@ async function check() {
     if (!response.success) throw new Error(response.message || "Chưa thể kiểm tra sức chứa.");
     if (!response.data.coTheDat) {
       availabilityState.value = "blocked";
-      error.value = response.data.lyDo || "Chưa thể đặt ca này.";
+      availabilityError.value = response.data.lyDo || "Chưa thể đặt ca này.";
       return;
     }
     availabilityState.value = minutesInsufficient.value ? "blocked" : "ok";
@@ -640,7 +644,9 @@ async function check() {
   catch (e) {
     if (sequence === inputSequence) {
       availabilityState.value = "error";
-      await showError(e);
+      // Keep validation errors the user still has to fix; otherwise report as before.
+      if (clientSummary.value) availabilityError.value = e.message || "Chưa thể kiểm tra sức chứa.";
+      else await showError(e);
     }
   }
 }
