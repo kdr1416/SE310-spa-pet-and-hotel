@@ -308,3 +308,114 @@ it("disallows deprecated slate-900 border and ring classes", async () => {
   expect(wrapper.html()).not.toContain("border-slate-900");
   expect(wrapper.html()).not.toContain("ring-slate-900");
 });
+
+it("summary errors are <a href> links pointing to control ids", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  const alert = wrapper.get('[role="alert"]');
+  const links = alert.findAll("a[href]");
+  expect(links.length).toBeGreaterThan(0);
+  for (const link of links) {
+    const href = link.attributes("href");
+    expect(href).toMatch(/^#.+/);
+  }
+  expect(api.createCustomerBooking).not.toHaveBeenCalled();
+});
+
+it("service not selected shows inline error per pet", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  // fill name, weight, slot but not service
+  await wrapper.get('[data-testid="pet-name"]').setValue("Milo");
+  await wrapper.get('[data-testid="weight"]').setValue("5");
+  await wrapper.get('[data-testid="slot-2035-01-01-1"]').trigger("click");
+  await wrapper.get('[data-testid="name"]').setValue("Lan");
+  await wrapper.get('[data-testid="phone"]').setValue("0912345678");
+  await wrapper.get('[data-testid="email"]').setValue("lan@example.test");
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(wrapper.text()).toContain("Chọn ít nhất");
+  expect(api.createCustomerBooking).not.toHaveBeenCalled();
+});
+
+it("pet 2 error uses stable key after removing pet 1", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  await wrapper.findAll("button").find((b) => b.text().includes("Thêm thú cưng")).trigger("click");
+  await wrapper.findAll('[data-testid="pet-name"]')[0].setValue("Milo");
+  await wrapper.findAll('[data-testid="weight"]')[0].setValue("5");
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  const pet2Weight = wrapper.findAll('[data-testid="weight"]')[1];
+  const pet2Id = pet2Weight.attributes("id");
+  expect(pet2Weight.attributes("aria-invalid")).toBe("true");
+  expect(wrapper.findAll('[data-testid="weight"]')[0].attributes("aria-invalid")).toBeUndefined();
+  expect(wrapper.get('[role="alert"]').text()).toContain("Thú cưng 2: Nhập cân nặng");
+
+  await wrapper.findAll("button").find((b) => b.text() === "Xóa thú cưng 1").trigger("click");
+  await flushPromises();
+  const remaining = wrapper.findAll('[data-testid="weight"]');
+  expect(remaining).toHaveLength(1);
+  expect(remaining[0].attributes("id")).toBe(pet2Id);
+  expect(remaining[0].attributes("aria-invalid")).toBe("true");
+  expect(wrapper.get(`#${remaining[0].attributes("aria-describedby")}`).text()).toContain("Cân nặng");
+  expect(api.createCustomerBooking).not.toHaveBeenCalled();
+});
+
+it("summary link moves focus to the invalid field without hash navigation", async () => {
+  const wrapper = mount(LiveSpaBookingForm, { attachTo: document.body });
+  await flushPromises();
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  const link = wrapper.get('[role="alert"] a[href^="#pet-"][href$="-weight"]');
+  await link.trigger("click");
+  expect(document.activeElement).toBe(wrapper.get('[data-testid="weight"]').element);
+  expect(window.location.hash).toBe("");
+  wrapper.unmount();
+});
+
+it("rejects weight with more than 2 decimals per contract", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await fill(wrapper);
+  await wrapper.get('[data-testid="weight"]').setValue("4.555");
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(wrapper.text()).toContain("Cân nặng tối đa 2 chữ số thập phân");
+  expect(api.createCustomerBooking).not.toHaveBeenCalled();
+});
+
+it("fixing weight error clears its inline message", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  // Submit empty to trigger validation
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  const weightInput = wrapper.get('[data-testid="weight"]');
+  expect(weightInput.attributes("aria-invalid")).toBe("true");
+  // Fix the weight
+  await weightInput.setValue("5");
+  await flushPromises();
+  expect(weightInput.attributes("aria-invalid")).toBeFalsy();
+});
+
+it("hotel checkout before intake shows validation error", async () => {
+  const HotelCheckoutPicker = (await import("../../src/components/booking/HotelCheckoutPicker.vue")).default;
+  const wrapper = mount(LiveSpaBookingForm);
+  await fill(wrapper);
+  // Select a room
+  await wrapper.get('[data-testid="room-card-2"]').trigger("click");
+  await flushPromises();
+  // HotelCheckoutPicker is now rendered; override its model value to a date before slot
+  const picker = wrapper.findComponent(HotelCheckoutPicker);
+  expect(picker.exists()).toBe(true);
+  await picker.vm.$emit("update:modelValue", "2034-12-31");
+  await flushPromises();
+  await wrapper.get("form").trigger("submit");
+  await flushPromises();
+  expect(wrapper.text()).toContain("Ngày trả Hotel");
+  expect(api.createCustomerBooking).not.toHaveBeenCalled();
+});

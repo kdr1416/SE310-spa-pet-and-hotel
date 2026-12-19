@@ -115,7 +115,7 @@
             class="flex flex-wrap items-center justify-between gap-3 border-t border-primary-100 pt-4"
           >
             <p class="muted">
-              Cập nhật: {{ loadedAt ? formatDateTime(loadedAt) : "—" }}
+              Dữ liệu tải lúc {{ loadedAt ? formatDateTime(loadedAt) : "—" }}
             </p>
             <button class="btn" :disabled="store.loading" @click="refresh">
               Tải cập nhật
@@ -270,7 +270,8 @@
         <div v-if="booking.tienCoc" data-testid="tracking-tien-coc" class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
           <p class="font-semibold">Yêu cầu đặt cọc</p>
           <p class="mt-1">{{ formatCurrency(booking.tienCoc.soTienYeuCau) }}</p>
-          <p class="muted mt-1">{{ booking.tienCoc.trangThaiYeuCau }}</p>
+          <p class="muted mt-1">{{ formatEnumLabel("DepositRequestState", booking.tienCoc.trangThaiYeuCau) }}</p>
+          <p v-if="booking.tienCoc.trangThaiYeuCau === 'CHO_THU' && booking.tienCoc.hetHanAt" class="muted mt-1">Hạn thanh toán: {{ formatDateTime(booking.tienCoc.hetHanAt) }}</p>
         </div>
         <p class="muted">
           Lịch sử hiển thị cho mã đã xác minh; đánh giá chỉ được Admin xem.
@@ -292,6 +293,7 @@ import { dateLabel } from "@/utils/dates";
 import {
   formatCurrency,
   formatDateTime,
+  formatEnumLabel,
   getBookingStatusBadge,
   getCareStatusBadge,
 } from "@/utils/formatters";
@@ -405,12 +407,12 @@ async function search() {
 }
 async function refresh({ silent = false } = {}) {
   if (verified.value && !store.loading) {
-    await store.fetchByTracking(
+    const result = await store.fetchByTracking(
       verified.value.trackingCode,
       verified.value.phone,
       { preserveCurrent: true, silent },
     );
-    loadedAt.value = new Date().toISOString();
+    if (result.success) loadedAt.value = new Date().toISOString();
   }
 }
 async function sendRequest() {
