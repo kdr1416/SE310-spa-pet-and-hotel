@@ -177,7 +177,7 @@ it("offline then genuine 401: session is cleared, redirected to /login and the p
   await wrapper.get("main button.btn-primary").trigger("click"); await settle();
   expect(auth.token).toBeNull();
   expect(localStorage.getItem("petspa_auth_token")).toBeNull();
-  expect(router.currentRoute.value.path).toBe("/login");
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe("/login"), { timeout: 3000 }); // lazy route chunk
   // same actor signs in again later: nothing from the old session may come back
   net.meFailure = null;
   localStorage.setItem("petspa_auth_token", "token-a2"); localStorage.setItem("petspa_auth_user", JSON.stringify(net.me));
