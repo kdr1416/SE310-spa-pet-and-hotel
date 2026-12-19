@@ -42,7 +42,7 @@
           data-testid="filter-den-ngay"
         />
       </label>
-      <label class="label">
+      <label v-if="showGrouping" class="label">
         Nhóm theo
         <select
           v-model="localGroup"
@@ -55,6 +55,7 @@
           <option value="thang">Theo tháng (tối đa 366 ngày)</option>
         </select>
       </label>
+      <span v-else class="muted text-sm">Tối đa 92 ngày</span>
       <button type="submit" class="btn-primary" :disabled="loading">
         {{ loading ? "Đang tải..." : "Xem báo cáo" }}
       </button>
@@ -71,6 +72,7 @@ const props = defineProps({
   denNgay: { type: String, required: true },
   nhom: { type: String, default: "ngay" },
   loading: { type: Boolean, default: false },
+  showGrouping: { type: Boolean, default: true },
 });
 
 const emit = defineEmits(["apply"]);

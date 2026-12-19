@@ -358,7 +358,7 @@ E71 trả `{ tongQuan, chuoi[], heatmap }`.
 #### Wave 3 — KPI nhân viên nâng cao (R7.3)
 - E69 nhận thêm `nhom`. Khi đó mỗi nhân viên có thêm `chuoi[]`, mỗi phần tử gồm `{ kyTuNgay, kyDenNgay, soCaApproved, soPetHoanTat, phutDichVu, petTrenCa }`, gom theo quy tắc ở R7.0.
 - Không truyền `nhom` ⇒ response giữ nguyên như Wave 1 (additive).
-- `diemDanhGiaTb` chỉ có giá trị khi E35/E36 (review) đã được làm ở Wave 3. Nếu chưa, field là `null`, không ước lượng.
+- `diemDanhGiaTb` chỉ xuất hiện khi có `nhom`; `null` khi nhân viên không có đánh giá nào trong kỳ, không ước lượng. Quy tắc (làm rõ theo quyết định TV1, chờ gán số D): mỗi đánh giá tính một lần cho mỗi nhân viên đang hoạt động là người phụ trách hiện tại (`chi_tiet_don.nhan_vien_id`) của ≥ 1 pet khác `CANCELLED` trong booking (đánh giá gắn pet/dịch vụ chỉ tính cho người phụ trách pet đó); ngày tính = ngày Việt Nam của `danh_gia.created_at` trong khoảng; trung bình đơn giản `so_sao`, làm tròn 2 chữ số half away from zero; tính mọi đánh giá, kể cả không hiển thị công khai.
 - Không có `soLanChuyenNguoi` (lý do ở R3.6).
 
 #### Wave 3 — Khách hàng & dịch vụ (R7.4)
