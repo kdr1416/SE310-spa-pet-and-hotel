@@ -26,7 +26,7 @@
       />
 
       <!-- Step 1: Pets & Catalog Selection -->
-      <fieldset v-for="(pet, i) in pets" :key="pet.key" class="panel space-y-4" :disabled="busy || uncertain">
+      <fieldset v-for="(pet, i) in pets" :key="pet.key" class="panel space-y-4 min-w-0" :disabled="busy || uncertain">
         <div class="flex items-center justify-between gap-2">
           <legend class="text-sm font-semibold">
             1. Thú cưng {{ i + 1 }}
@@ -170,7 +170,7 @@
       <button type="button" class="btn" :disabled="busy || uncertain" @click="pets.push(newPet())">+ Thêm thú cưng</button>
 
       <!-- Step 2: Date, Shift & Availability -->
-      <fieldset class="panel space-y-4" :disabled="busy || uncertain">
+      <fieldset class="panel space-y-4 min-w-0" :disabled="busy || uncertain">
         <legend class="text-sm font-semibold">Ngày &amp; ca mang thú cưng đến</legend>
 
         <BookingSlotPicker
@@ -238,7 +238,7 @@
       </fieldset>
 
       <!-- Step 3: Contact (public mode only; internalMode uses Step 0) -->
-      <fieldset v-if="!internalMode" class="panel grid gap-4 sm:grid-cols-3" :disabled="busy || uncertain">
+      <fieldset v-if="!internalMode" class="panel grid gap-4 sm:grid-cols-3 min-w-0" :disabled="busy || uncertain">
         <legend class="text-sm font-semibold">3. Thông tin liên hệ</legend>
         <label class="label">
           Họ và tên *

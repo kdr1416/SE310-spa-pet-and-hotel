@@ -43,7 +43,7 @@
         </div>
         <RouterLink
           to="/booking"
-          class="btn-primary !min-h-0 px-5 py-2.5"
+          class="btn-primary !min-h-0 px-5 py-2.5 hidden sm:inline-flex"
         >
           <CalendarDays :size="17" aria-hidden="true" />
           <span>Đặt lịch ngay</span>
