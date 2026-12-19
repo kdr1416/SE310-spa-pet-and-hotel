@@ -29,7 +29,7 @@
         <p class="muted">Hạn cọc: {{ formatDateTime(dep.hetHanAt) }}</p>
         <div class="flex flex-wrap gap-2">
           <button v-if="dep.trangThaiYeuCau === 'CHO_THU'" type="button" class="btn" :data-testid="`open-receipt-${dep.maTienCoc}`" @click="openReceipt(dep)">Ghi nhận thu cọc</button>
-          <button v-if="auth.can('DEPOSIT_REFUND') && dep.thucNhan > dep.khauTru + dep.daHoan" type="button" class="btn" :data-testid="`open-create-refund-${dep.maTienCoc}`" @click="openCreateRefund(dep)">Tạo lệnh hoàn cọc</button>
+          <button v-if="auth.can('DEPOSIT_REFUND') && refundable(dep) > 0" type="button" class="btn" :data-testid="`open-create-refund-${dep.maTienCoc}`" @click="openCreateRefund(dep)">Tạo lệnh hoàn cọc</button>
         </div>
       </article>
       <p v-if="!loading && !deposits.length" class="muted">Không có yêu cầu cọc trong bộ lọc.</p>
@@ -52,7 +52,7 @@
       <form v-if="refundCreateTarget" data-testid="create-refund-form" class="rounded-xl border border-primary-200 p-4 space-y-3" @submit.prevent="submitCreateRefund">
         <h3>Tạo lệnh hoàn cọc #{{ refundCreateTarget.maTienCoc }}</h3>
         <fieldset :disabled="createRefundBusy" class="grid gap-3 sm:grid-cols-2">
-          <label class="label">Số tiền hoàn (VND) *<input v-model.number="refundCreateForm.soTien" type="number" min="1" step="1" class="field" required /></label>
+          <label class="label">Số tiền hoàn (VND) *<input v-model.number="refundCreateForm.soTien" type="number" min="1" :max="refundable(refundCreateTarget)" step="1" class="field" required /></label>
           <label class="label">Lý do hoàn *<input v-model="refundCreateForm.lyDo" class="field" maxlength="1000" required /></label>
         </fieldset>
         <div class="flex gap-2">
@@ -162,13 +162,24 @@ async function submitReceipt() {
   } catch (e) { error.value = e.message || "Không thể ghi nhận thu cọc."; }
 }
 
+// Mirrors DepositService.CreateRefundAsync: obligated + danhHoan + soTien ≤ thucNhan, where danhHoan already includes daHoan
+// and obligated is giuLai (cancelled before check-in) or khauTru (active invoice).
+// shortcut: an open booking without invoice is also obligated up to TongTamTinh, which the deposit DTO lacks, so this is an
+// upper bound there; the server's AMOUNT_MISMATCH stays final. Upgrade if E44 ever returns the refundable amount.
+const refundable = (dep) => Math.max(0, dep.thucNhan - Math.max(dep.khauTru ?? 0, dep.giuLai ?? 0) - dep.danhHoan);
+
 function openCreateRefund(dep) {
   refundCreateTarget.value = dep;
-  refundCreateForm.value = { soTien: Math.max(0, dep.thucNhan - dep.khauTru - dep.daHoan), lyDo: "" };
+  refundCreateForm.value = { soTien: refundable(dep), lyDo: "" };
 }
 async function submitCreateRefund() {
   if (!refundCreateTarget.value || createRefundBusy.value) return;
   error.value = ""; message.value = "";
+  const max = refundable(refundCreateTarget.value);
+  if (!(refundCreateForm.value.soTien > 0) || refundCreateForm.value.soTien > max) {
+    error.value = `Số tiền hoàn phải từ 1 đến ${money(max)}.`;
+    return;
+  }
   try {
     await createRefundCmd.run(
       { depositId: refundCreateTarget.value.maTienCoc, ...refundCreateForm.value },
@@ -177,7 +188,16 @@ async function submitCreateRefund() {
     refundCreateTarget.value = null;
     message.value = "Đã tạo lệnh hoàn cọc.";
     await loadDeposits();
-  } catch (e) { error.value = e.message || "Không thể tạo lệnh hoàn cọc."; }
+  } catch (e) {
+    error.value = e.message || "Không thể tạo lệnh hoàn cọc.";
+    // Another refund or invoice changed the deposit since the list was loaded: show fresh numbers.
+    if (e.errorCode === "AMOUNT_MISMATCH") {
+      refundCreateTarget.value = null;
+      const shown = error.value;
+      await loadDeposits();
+      error.value ||= shown;
+    }
+  }
 }
 
 function openConfirmRefund(item) {

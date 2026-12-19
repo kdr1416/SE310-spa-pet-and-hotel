@@ -272,6 +272,9 @@
           <p class="mt-1">{{ formatCurrency(booking.tienCoc.soTienYeuCau) }}</p>
           <p class="muted mt-1">{{ formatEnumLabel("DepositRequestState", booking.tienCoc.trangThaiYeuCau) }}</p>
           <p v-if="booking.tienCoc.trangThaiYeuCau === 'CHO_THU' && booking.tienCoc.hetHanAt" class="muted mt-1">Hạn thanh toán: {{ formatDateTime(booking.tienCoc.hetHanAt) }}</p>
+          <!-- W2-R05: amounts only; lyDo/thamChieu stay internal -->
+          <p v-if="booking.tienCoc.danhHoan > booking.tienCoc.daHoan" class="mt-1">Đang xử lý hoàn cọc: {{ formatCurrency(booking.tienCoc.danhHoan - booking.tienCoc.daHoan) }}</p>
+          <p v-if="booking.tienCoc.daHoan > 0" class="mt-1">{{ booking.tienCoc.daHoan >= booking.tienCoc.thucNhan ? "Đã hoàn toàn bộ cọc" : "Đã hoàn một phần cọc" }}: {{ formatCurrency(booking.tienCoc.daHoan) }}</p>
         </div>
         <p class="muted">
           Lịch sử hiển thị cho mã đã xác minh; đánh giá chỉ được Admin xem.
