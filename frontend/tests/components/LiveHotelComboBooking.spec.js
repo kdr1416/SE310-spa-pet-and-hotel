@@ -76,7 +76,7 @@ describe("LiveSpaBookingForm — Hotel/Combo & Counter Booking (Cụm 1)", () =>
     await wrapper.get('[data-testid="slot-2035-01-01-1"]').trigger("click");
     await wrapper.get('[data-testid="checkout-2035-01-03"]').trigger("click");
 
-    expect(wrapper.get('[data-testid="deposit-estimate"]').exists()).toBe(true);
+    expect(wrapper.get('[data-testid="deposit-estimate"]').text()).toContain("30%");
 
     await vi.advanceTimersByTimeAsync(250);
     await flushPromises();
