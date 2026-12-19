@@ -25,7 +25,7 @@
     <p v-else-if="!store.bookings.length" role="status">Không có lịch hẹn trong bộ lọc này.</p>
     <div class="grid gap-4 md:grid-cols-2">
       <article v-for="booking in displayed" :key="booking.maDon" class="panel space-y-3">
-        <h2>{{ booking.trackingCode }}</h2><p>{{ dateLabel(booking.date) }}<template v-if="booking.thoiGianBatDau"> · {{ localHourMinute(new Date(booking.thoiGianBatDau)) }}</template> · {{ formatEnumLabel("BookingState", booking.trangThai) }}</p>
+        <h3>{{ booking.trackingCode }}</h3><p>{{ dateLabel(booking.date) }}<template v-if="booking.thoiGianBatDau"> · {{ localHourMinute(new Date(booking.thoiGianBatDau)) }}</template> · {{ formatEnumLabel("BookingState", booking.trangThai) }}</p>
         <p class="break-words">{{ booking.khachHang?.tenKhachHang ?? booking.khachHang?.hoTen ?? 'Thông tin khách chưa khả dụng' }}<template v-if="booking.khachHang?.soDienThoai"> · {{ booking.khachHang.soDienThoai }}</template></p>
         <CustomerRiskBadge :warning="booking.canhBao" :show-reason="false" />
         <p class="break-words">{{ booking.thuCung.length }} thú cưng<template v-if="serviceNames(booking)"> · {{ serviceNames(booking) }}</template></p>

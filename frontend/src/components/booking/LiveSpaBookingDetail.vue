@@ -134,7 +134,7 @@
       <button type="submit" class="btn-primary" :disabled="busy || loading || reviewUncertain">{{ intakeUncertain ? 'Thử lại yêu cầu tiếp nhận' : 'Xác nhận tiếp nhận' }}</button>
     </form>
     <div v-if="canCancelConfirmed" data-testid="danger-zone">
-      <section v-if="canCancelConfirmed" data-testid="confirmed-cancel-section" class="panel space-y-3 border-rose-200">
+      <section data-testid="confirmed-cancel-section" class="panel space-y-3 border-rose-200">
         <h3>Hủy đơn / Khách không đến (No-show)</h3>
         <label class="label">
           Loại hủy *
