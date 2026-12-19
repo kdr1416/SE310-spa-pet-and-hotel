@@ -92,6 +92,52 @@ it("keeps tracking result mounted during 10s background refresh", async () => {
   }
 });
 
+it("shows tienCoc block when booking has deposit", async () => {
+  lookup.mockResolvedValueOnce({
+    data: {
+      id: "dep-1",
+      trackingCode: "TRK-DEMO",
+      trangThai: "PENDING",
+      khachHang: { tenKhachHang: "Demo", soDienThoai: "0900000000" },
+      chiTietDonList: [],
+      requests: [],
+      tienCoc: { soTienYeuCau: 300000, trangThaiYeuCau: "CHO_THU" },
+    },
+  });
+  const w = mount(Tracking, {
+    global: { plugins: [createPinia()], stubs: { RouterLink: true } },
+  });
+  await flushPromises();
+  await w.get("#tracking-phone").setValue("0900000000");
+  await w.get("[data-testid=lookup-form]").trigger("submit");
+  await flushPromises();
+  expect(w.find("[data-testid=tracking-tien-coc]").exists()).toBe(true);
+  expect(w.find("[data-testid=tracking-tien-coc]").text()).toContain("300");
+  w.unmount();
+});
+
+it("hides tienCoc block when booking has no deposit", async () => {
+  lookup.mockResolvedValueOnce({
+    data: {
+      id: "no-dep-1",
+      trackingCode: "TRK-DEMO",
+      trangThai: "PENDING",
+      khachHang: { tenKhachHang: "Demo", soDienThoai: "0900000000" },
+      chiTietDonList: [],
+      requests: [],
+    },
+  });
+  const w = mount(Tracking, {
+    global: { plugins: [createPinia()], stubs: { RouterLink: true } },
+  });
+  await flushPromises();
+  await w.get("#tracking-phone").setValue("0900000000");
+  await w.get("[data-testid=lookup-form]").trigger("submit");
+  await flushPromises();
+  expect(w.find("[data-testid=tracking-tien-coc]").exists()).toBe(false);
+  w.unmount();
+});
+
 it("shows READY handover progress when booking is IN_PROGRESS and all active pets are READY", async () => {
   lookup.mockResolvedValueOnce({
     data: {

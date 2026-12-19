@@ -296,8 +296,8 @@
         <span>Tạm tính</span>
         <span class="text-orange-700">{{ totalEstimated > 0 ? formatVnd(totalEstimated) : "Chưa có giá" }}</span>
       </div>
-      <p v-if="hasHotel && estimatedDeposit > 0" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 tabular-nums" data-testid="deposit-estimate">
-        Đơn có lưu trú Hotel yêu cầu đặt cọc tạm tính 30%: <strong>{{ formatVnd(estimatedDeposit) }}</strong>.
+      <p v-if="estimatedDeposit > 0" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 tabular-nums" data-testid="deposit-estimate">
+        Đơn có lưu trú Hotel yêu cầu đặt cọc tạm tính: <strong>{{ formatVnd(estimatedDeposit) }}</strong>.
       </p>
       <p v-if="uncertain" role="status" class="text-xs text-amber-800">Chưa xác định kết quả lưu. Thử lại cùng yêu cầu hoặc tra cứu trước khi đặt yêu cầu khác.</p>
       <button
@@ -705,7 +705,11 @@ const totalEstimated = computed(() => {
   try { return pets.value.reduce((sum, pet) => sum + petAmount(pet), 0); }
   catch { return 0; }
 });
-const estimatedDeposit = computed(() => (hasHotel.value && totalEstimated.value > 0 ? Math.round(totalEstimated.value * 0.3) : 0));
+const estimatedDeposit = computed(() => {
+  const policy = catalog.value?.chinhSachCoc;
+  if (!hasHotel.value || !policy?.yeuCauCocHotel || !(totalEstimated.value > 0)) return 0;
+  return Math.round(totalEstimated.value * (policy.tyLe ?? 0.30));
+});
 function setFile(pet, event) {
   const file = event.target.files?.[0];
   if (!file) { pet.vaccinationFile = null; return; }

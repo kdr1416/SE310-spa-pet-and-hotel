@@ -273,6 +273,11 @@
             </li>
           </ul></template
         >
+        <div v-if="booking.tienCoc" data-testid="tracking-tien-coc" class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          <p class="font-semibold">Yêu cầu đặt cọc</p>
+          <p class="mt-1">{{ formatCurrency(booking.tienCoc.soTienYeuCau) }}</p>
+          <p class="muted mt-1">{{ booking.tienCoc.trangThaiYeuCau }}</p>
+        </div>
         <p class="muted">
           Lịch sử hiển thị cho mã đã xác minh; đánh giá chỉ được Admin xem.
         </p>
