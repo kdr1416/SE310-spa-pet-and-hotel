@@ -2,7 +2,9 @@ import { defineStore } from "pinia";
 import httpClient, { IS_MOCK_ENABLED } from "@/services/api/httpClient";
 import { mockCall, transaction } from "@/services/mock/mockRepository";
 import { matchesMockPassword } from "@/utils/mockCredentials";
+import { employeePermissionService } from "@/services/api/employeePermissionService";
 import { canAccess } from "@/utils/permissions";
+import { dropAllHeld, validateHeld } from "@/composables/heldCommands";
 
 function normalizeLiveUser(rawUser) {
   const maNhanVien = rawUser?.maNhanVien ?? rawUser?.id;
@@ -59,10 +61,25 @@ function syncDemoSession(user) {
   );
 }
 
+const refreshes = new WeakMap();
+function validCurrentEmployee(user) {
+  return Number.isInteger(user?.maNhanVien) && user.maNhanVien > 0 &&
+    typeof user.tenNhanVien === "string" && ["ADMIN", "STAFF"].includes(user.vaiTro) &&
+    user.dangHoatDong === true && Array.isArray(user.quyen) && user.quyen.every(code => typeof code === "string");
+}
+function persistSnapshot(user) {
+  const serialized = JSON.stringify(user);
+  if (localStorage.getItem("petspa_auth_user") !== serialized)
+    localStorage.setItem("petspa_auth_user", serialized);
+  const demo = JSON.stringify({ id: demoActorId(user) });
+  if (sessionStorage.getItem("petspa_mock_session") !== demo)
+    sessionStorage.setItem("petspa_mock_session", demo);
+}
+
 export const useAuthStore = defineStore("auth", {
-  state: () => ({ token: null, user: null, loading: false, error: null }),
+  state: () => ({ token: null, user: null, loading: false, error: null, sessionStatus: IS_MOCK_ENABLED ? "ready" : "unverified", sessionError: null, sessionEpoch: 0 }),
   getters: {
-    isAuthenticated: (s) => hasValidSession(s.token, s.user),
+    isAuthenticated: (s) => (IS_MOCK_ENABLED || s.sessionStatus === "ready") && hasValidSession(s.token, s.user),
     isAdmin: (s) => s.user?.vaiTro === "ADMIN",
     isStaff: (s) => s.user?.vaiTro === "STAFF",
     currentUser: (s) => s.user,
@@ -76,7 +93,7 @@ export const useAuthStore = defineStore("auth", {
   },
   actions: {
     can(capability) {
-      return canAccess(this.user, capability);
+      return (IS_MOCK_ENABLED || this.sessionStatus === "ready") && canAccess(this.user, capability);
     },
     async demoLogin(id) {
       this.loading = true;
@@ -135,6 +152,7 @@ export const useAuthStore = defineStore("auth", {
           this.user = user;
           this.token = token;
         }
+        this.sessionEpoch++; this.sessionStatus = "ready"; this.sessionError = null;
         return { success: true, user: this.user };
       } catch (e) {
         this.logout();
@@ -161,15 +179,60 @@ export const useAuthStore = defineStore("auth", {
             return;
           }
 
-          syncDemoSession(session.user);
-          this.user = session.user;
+          if (this.token !== session.token) this.invalidateCurrentSession();
           this.token = session.token;
+          await this.refreshCurrentUser();
         }
       } catch {
-        this.logout();
+        // refreshCurrentUser owns unavailable/401 state. Corrupt local cache is discarded.
+        if (this.sessionStatus !== "unavailable") this.logout();
       }
     },
+    invalidateCurrentSession() {
+      dropAllHeld();
+      this.sessionEpoch++; refreshes.delete(this);
+      this.user = null; this.token = null; this.sessionStatus = "unverified"; this.sessionError = null;
+    },
+    refreshCurrentUser() {
+      if (IS_MOCK_ENABLED) return Promise.resolve(this.user);
+      const token = this.token ?? localStorage.getItem("petspa_auth_token");
+      if (!token) { this.logout(); return Promise.resolve(null); }
+      if (this.token !== token) { this.invalidateCurrentSession(); this.token = token; }
+      const existing = refreshes.get(this);
+      if (existing?.token === token && existing.epoch === this.sessionEpoch) return existing.promise;
+      const epoch = this.sessionEpoch;
+      const current = () => this.sessionEpoch === epoch && this.token === token;
+      const sharedCurrent = () => current() && localStorage.getItem("petspa_auth_token") === token;
+      const promise = (async () => {
+        try {
+          const response = await employeePermissionService.getCurrent();
+          if (!sharedCurrent()) return null;
+          if (response.success !== true || !validCurrentEmployee(response.data))
+            throw { errorCode: "TEMPORARY_FAILURE", message: "Không xác minh được phiên làm việc. Vui lòng thử lại." };
+          const user = normalizeLiveUser(response.data);
+          this.user = user; this.sessionStatus = "ready"; this.sessionError = null;
+          persistSnapshot(user);
+          validateHeld(token, user);
+          return user;
+        } catch (error) {
+          if (!current()) return null;
+          if (!localStorage.getItem("petspa_auth_token") || error.errorCode === "UNAUTHENTICATED") {
+            this.logout(); return null;
+          }
+          if (!sharedCurrent()) return null;
+          this.user = null; this.sessionStatus = "unavailable";
+          this.sessionError = error.message || "Không thể xác minh phiên làm việc. Vui lòng thử lại.";
+          throw error;
+        } finally {
+          if (refreshes.get(this)?.promise === promise) refreshes.delete(this);
+        }
+      })();
+      refreshes.set(this, { token, epoch, promise });
+      return promise;
+    },
     logout() {
+      dropAllHeld();
+      this.sessionEpoch++; refreshes.delete(this); this.sessionStatus = "unverified"; this.sessionError = null;
       this.user = null;
       this.token = null;
       sessionStorage.removeItem("petspa_mock_session");

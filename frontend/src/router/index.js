@@ -112,7 +112,7 @@ const routes = [
       {
         path: "staff",
         component: () => import("@/views/admin/AdminStaffView.vue"),
-        meta: { capability: "STAFF_MANAGE", title: "Quản lý nhân viên" },
+        meta: { capability: "EMPLOYEE_PERMISSIONS_MANAGE", title: "Quản lý nhân viên" },
       },
       {
         path: "settings",
@@ -166,6 +166,7 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore();
   await auth.initAuth();
   document.title = (to.meta.title || "PetSpa") + " · PetSpa & Hotel";
+  if (to.meta.requiresAuth && auth.sessionStatus === "unavailable") return true;
   if (to.meta.requiresAuth && !auth.isAuthenticated)
     return { path: "/login", query: { redirect: to.fullPath } };
   const home = auth.isAdmin ? "/admin/overview"

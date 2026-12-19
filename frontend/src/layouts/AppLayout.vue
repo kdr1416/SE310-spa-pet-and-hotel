@@ -187,7 +187,9 @@ const menuGroups = computed(() => {
         title: "Quản trị & Hệ thống",
         items: [
           { to: "/admin/finance", label: "Tài chính & khiếu nại", icon: Receipt },
-          { to: "/admin/staff", label: "Quản lý nhân viên", icon: Users },
+          ...(auth.can("EMPLOYEE_PERMISSIONS_MANAGE")
+            ? [{ to: "/admin/staff", label: "Quản lý nhân viên", icon: Users }]
+            : []),
           { to: "/admin/settings", label: "Cài đặt hệ thống", icon: Settings },
           { to: "/admin/account", label: "Tài khoản", icon: User },
           { to: "/admin/services", label: "Dịch vụ & combo", icon: HeartHandshake },

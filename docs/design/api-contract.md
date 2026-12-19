@@ -19,6 +19,8 @@ Success: {success:true,data:<response DTO>,message:string}. Error: {success:fals
 | 403 | BOOKING_NOT_ALLOWED: E04 từ chối nhận đặt lịch; thông báo chung “Vui lòng liên hệ quầy để đặt lịch”, không tiết lộ mức/lý do cảnh báo (Sprint 3 planned). |
 | 404 | NOT_FOUND, TRACKING_NOT_FOUND: ID không có; pair tracking sai/nonexistent cùng thông báo. |
 | 409 | INVALID_TRANSITION, CAPACITY_EXCEEDED, INVOICE_LOCKED, IDEMPOTENCY_CONFLICT, ASSIGNMENT_UNAVAILABLE, DEPOSIT_EXPIRED, AMOUNT_MISMATCH, REVIEW_EXISTS: xung đột state/data. |
+| 412 | PRECONDITION_FAILED: E53/E60 dùng version cũ; tải lại hồ sơ và xác nhận lại. |
+| 428 | PRECONDITION_REQUIRED: E53/E60 thiếu If-Match. |
 | 413 / 415 | FILE_TOO_LARGE / UNSUPPORTED_FILE. |
 | 429 | RATE_LIMITED: kèm Retry-After, không dùng 423 riêng cho khóa tracking. |
 | 429 | TOO_MANY_PENDING: vượt số booking PENDING qua E04; Rate limit Public E04/E50 dùng RATE_LIMITED kèm Retry-After (Sprint 3 planned). |
@@ -129,6 +131,23 @@ Các dòng planned chưa xác nhận implementation. E67–E68 đã có code R1 
 | E30r | GET | /api/admin/catalog | SYSTEM_CONFIG | None | Catalog (gồm cả mục dangHoatDong=false) | 200 | implemented (C4a) |
 | E34d | GET | /api/admin/slots | SYSTEM_CONFIG | AdminSlotQuery | Slot[] | 200 | implemented (C4a) |
 
+### S3-P1 — employee reads (amendment được duyệt 17/12/2026)
+
+Bốn read routes đã triển khai trong P1. Giữ nhãn P1-R1–P1-R4 theo spec; TV1 điều phối registry ID/tổng operation khi tích hợp, không lấy số E của task song song.
+
+| ID | Method | Path | Permission/actor | Request | Response data | Status |
+|---|---|---|---|---|---|---|
+| P1-R1 | GET | /api/admin/employees | active ADMIN + PERMISSION_MANAGE | PageQuery | PageEmployee | 200 |
+| P1-R2 | GET | /api/admin/employees/{id} | active ADMIN + PERMISSION_MANAGE | None | Employee + ETag header | 200 |
+| P1-R3 | GET | /api/admin/permissions | active ADMIN + PERMISSION_MANAGE | None | PermissionItem[] | 200 |
+| P1-R4 | GET | /api/auth/me | JWT và employee active trong DB | None | Employee hiện tại | 200 |
+
+P1-R1 mặc định trang=1, kichThuocTrang=20, tối đa100; sort maNhanVien tăng, gồm inactive, không trả credential/email. Detail đọc được inactive; ID không tồn tại404. Admin thiếu grant và STAFF có grant vẫn403 trên ba admin read routes. auth/me trả401 nếu employee không còn active/tồn tại; không đòi PERMISSION_MANAGE, đọc role/grant DB mới thay vì claim JWT. Cache-Control: no-store. Lỗi DB tạm thời503 TEMPORARY_FAILURE.
+
+P1-R2 trả strong ETag từ cùng snapshot Employee/grant metadata; CORS expose ETag và cho If-Match. E53/E60 sẽ sử dụng version này theo [spec P1 đã duyệt](../superpowers/specs/2026-12-17-sprint3-p1-permissions-design.md); E60 và E53 đã triển khai; toàn bộ Identity tests (gồm concurrency/same-JWT regression) pass trên PostgreSQL test cục bộ (114/114 ở Task 4); full suite P1 backend 1087/1087, frontend 548/548 (18/12/2026, chưa commit).
+
+**P1 mutation headers/replay (spec được duyệt 17/12/2026):** E53/E60 cần đúng một strong If-Match từ detail/PUT success; thiếu428 PRECONDITION_REQUIRED, weak/wildcard/multi-value/sai syntax400 VALIDATION_FAILED, version cũ412 PRECONDITION_FAILED. Body giữ nguyên PermissionsWrite/RoleWrite, reason validate 1..1000 sau trim. Cùng actor/action/requestId + target/body/reason/expected ETag tương đương trả200 Employee + ETag gốc trước stale check; khác logical request409 IDEMPOTENCY_CONFLICT. Actor phải còn quyền ở DB cả lúc replay. Audit/role hoặc grant commit nguyên tử; no-op hợp lệ có một audit cho key mới, không bump version. E60 không tự cấp/gỡ grant. Nhóm8 Admin-only: PERMISSION_MANAGE, SYSTEM_CONFIG, SCHEDULE_APPROVE, DEPOSIT_REFUND, EARLY_HANDOVER_APPROVE, TRACKING_UNLOCK, PHOTO_EXCEPTION_APPROVE, REVIEW_READ. Không áp policy role này hồi tố lên các endpoint khác.
+
 ## 3. Dictionary DTO
 
 ### 3.1 Request và kiểu lồng nhau
@@ -210,6 +229,8 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | Acknowledged | daTiepNhan:true; thongBao:text |
 | Session | accessToken:secret; expiresIn:int>0; nhanVien:Employee |
 | Employee | maNhanVien:id; tenNhanVien:text; tenDangNhap:text; vaiTro:ADMIN/STAFF; quyen:text[]; dangHoatDong:bool |
+| PageEmployee | items:Employee[]; trang:int; kichThuocTrang:int; tongSo:int |
+| PermissionItem | maQuyen:text; tenQuyen:text; chiAdmin:bool (policy nhóm8 grant P1, không cột DB mới) |
 | AssignmentCandidate | Các field Employee; taiViec:AssignmentWorkload; diemGoiY:int[0,100]; lyDo:text[1..3]; laGoiY:bool (chỉ phần tử đầu). Thứ tự: diemGoiY giảm, soPet7Ngay tăng, maNhanVien tăng (Sprint 3 R3.1–R3.4). |
 | AssignmentWorkload | soPetTrongCa:int; phutTrongCa:int; soPetDangXuLy:int; soPet7Ngay:int |
 | Pet | maThuCung:id; tenThuCung:text; loaiPet:CHO/MEO; giong:text hoặc null; canNang:weight; ngaySinh:date hoặc null; loaiLong:text hoặc null; ghiChuDiUng:text hoặc null |
@@ -321,7 +342,8 @@ Booking và Tracking dùng projection Public-safe: không password/JWT, object p
 | E42–46 | Nhân viên đối soát thực nhận; thiếu không đổi deadline, đủ trước hạn mới đáp ứng; hết hạn không hồi sinh đơn. Tiền muộn vẫn ghi thực nhận và tạo nghĩa vụ hoàn. Khoản dành hoàn gồm CHO_HOAN; không khấu trừ/giữ/hoàn vượt thực nhận; sai 409 AMOUNT_MISMATCH. E45 chỉ Admin sau thực trả, không trả lại lần nữa khi retry. |
 | E47 | Admin, chưa invoice hiệu lực, chưa nhận sớm; soDemDaO và thành phần đã làm phải khớp bằng chứng/server, không tin giá client. Tính giá lẻ snapshot cho combo dở, Hotel đêm đã ở; nhả phần chưa dùng, giữ dấu pet đang ở thực tế. |
 | E50/51 | Resend chỉ email snapshot các đơn chưa kết thúc theo D19; luôn 202 cùng message, không trả mã/list. Mất mã đơn hủy còn hoàn thì quầy hỗ trợ. Unlock Admin reset scope cụ thể, audit; không bypass pair. |
-| E52/53/60 | Admin-only; ngoại lệ ảnh gắn pet/lý do trong audit. Đổi quyền/role giữ >=1 Admin hoạt động, không tự mở CRUD tài khoản/reset password. Thay quyền có hiệu lực request tiếp theo. |
+| E52 | Admin-only; ngoại lệ ảnh gắn pet/lý do trong audit. |
+| E53/E60 | Active ADMIN + explicit PERMISSION_MANAGE từ DB, ADMIN thiếu grant/STAFF có grant vẫn403. Chặn tự sửa403; E53 không cấp MỚI một trong8 grant Admin-only cho STAFF (403), nhưng grant legacy STAFF đang giữ được giữ nguyên hoặc gỡ (Tech Lead duyệt 18/12/2026, P1-03); target inactive409 INVALID_TRANSITION, giữ >=1 active ADMIN có PERMISSION_MANAGE. E60 giữ grant, không auto-grant khi nâng role; hạ role còn một trong8 grant Admin-only409. Không mở CRUD account/reset password; request kế tiếp dùng role/grant DB mới, giữ các ADMIN overrides ngoài P1. |
 | E58/59 | Đổi vaccine đơn cũ có lý do và xác nhận thông báo; không sửa snapshot lịch sử invoice/giá. Miễn phí đón trễ sau PAID ghi audit, không tạo invoice phụ hoặc thu thêm. |
 
 **Catalog/E32 — correction đã duyệt 12/12/2026:** Combo active có ít nhất một thành phần, tất cả tồn tại/active và giá đủ 4 size. E31a/E31b tạo/đổi/bật active vi phạm ⇒400 VALIDATION_FAILED (`maDichVu`), kể cả PATCH chỉ bật lại. Draft inactive được chứa service inactive. E30b tắt service thuộc combo active ⇒409 INVALID_TRANSITION; Admin sửa/tắt combo trước, không cascade/drop thành phần/đổi giá. Ghi cấu hình liên quan serialize trước đọc target: hai E31b hợp lệ với requestId độc lập đều 200, tập cuối đúng một tập yêu cầu, mỗi request một audit và replay snapshot riêng. Cuộc đua tắt service với tạo/bật/thay thành phần giữ invariant theo thứ tự commit. Audit read-only phát hiện combo sai cũ; xử lý qua E31b hoặc giữ luồng bán liên quan chưa mở, không sửa booking/snapshot cũ.

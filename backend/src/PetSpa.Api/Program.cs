@@ -98,6 +98,7 @@ builder.Services.AddRateLimiter(options =>
 PetSpa.Api.Extensions.RateLimitingExtensions.AddPublicBookingRateLimiting(builder.Services);
 
 builder.Services.AddScoped<ITokenService, TokenService>();
+builder.Services.AddEmployeePermissions();
 builder.Services.AddScoped<IAvailabilityService, AvailabilityService>();
 builder.Services.AddScoped<SpaCapacityCalculator>();
 builder.Services.AddScoped<HotelCapacityCalculator>();
@@ -185,7 +186,8 @@ builder.Services.AddCors(options =>
         policy.WithOrigins("http://localhost:5173", "http://127.0.0.1:5173")
               .AllowAnyHeader()
               .AllowAnyMethod()
-              .AllowCredentials();
+              .AllowCredentials()
+              .WithExposedHeaders("ETag");
     });
 });
 
