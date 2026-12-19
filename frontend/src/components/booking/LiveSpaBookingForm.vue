@@ -90,6 +90,7 @@
         <!-- Visual Service Cards (multi-select) -->
         <div v-if="services.length" class="space-y-2">
           <p class="text-xs font-semibold text-stone-600">Dịch vụ Spa lẻ (chọn được nhiều dịch vụ)</p>
+          <p class="muted text-xs">Cắt tỉa được thực hiện kèm tắm sấy — chọn combo khi đặt lịch.</p>
           <div class="grid gap-2 sm:grid-cols-2">
             <button
               v-for="service in services"

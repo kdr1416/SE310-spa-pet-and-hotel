@@ -254,6 +254,13 @@ it("preserves input after failed submit", async () => {
   wrapper.unmount();
 });
 
+it("giải thích cắt tỉa nằm trong combo", async () => {
+  const wrapper = mount(LiveSpaBookingForm);
+  await flushPromises();
+  expect(wrapper.text()).toContain("Cắt tỉa được thực hiện kèm tắm sấy");
+  expect(wrapper.text()).not.toMatch(/BR-\d/);
+});
+
 it("disallows deprecated slate-900 border and ring classes", async () => {
   const wrapper = mount(LiveSpaBookingForm);
   await flushPromises();
