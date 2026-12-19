@@ -124,3 +124,51 @@ it("W1-D booking card shows the date as dd/MM/yyyy, not the raw ISO date", async
   expect(card).not.toContain("2035-01-01");
   wrapper.unmount();
 });
+
+const wave2Stubs = { Dialog: { props: ['visible'], template: '<section v-if="visible"><slot /></section>' }, LiveSpaBookingDetail: { props: ['booking'], template: '<div data-testid="snapshot">{{ booking.maDon }}</div>' }, CustomerLookupPanel: true };
+it("Wave2 2C 'Tất cả' sends no trangThai (never ALL) and resets to page 1", async () => {
+  const wrapper = mount(Workspace, { global: { plugins: [pinia], stubs: wave2Stubs } });
+  await flushPromises();
+  await wrapper.get('[data-testid="next-page"]').trigger("click"); await flushPromises();
+  const select = wrapper.get('[data-testid="status"]');
+  expect(select.findAll("option").map(o => o.text())).toContain("Tất cả");
+  await select.setValue(""); await flushPromises();
+  const last = api.getWorkspace.mock.calls.at(-1)[0];
+  expect(last.trangThai).toBeUndefined();
+  expect(last.trang).toBe(1);
+  expect(JSON.stringify(api.getWorkspace.mock.calls)).not.toContain("ALL");
+  wrapper.unmount();
+});
+it("Wave2 2C quick presets filter today, tomorrow and pending", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2035-01-01T20:00:00Z")); // 03:00 on 02/01 in VN
+  try {
+    const wrapper = mount(Workspace, { global: { plugins: [pinia], stubs: wave2Stubs } });
+    await flushPromises();
+    await wrapper.get('[data-testid="preset-today"]').trigger("click"); await flushPromises();
+    expect(api.getWorkspace.mock.calls.at(-1)[0]).toMatchObject({ tuNgay: "2035-01-02", denNgay: "2035-01-02", trang: 1 });
+    await wrapper.get('[data-testid="preset-tomorrow"]').trigger("click"); await flushPromises();
+    expect(api.getWorkspace.mock.calls.at(-1)[0]).toMatchObject({ tuNgay: "2035-01-03", denNgay: "2035-01-03" });
+    await wrapper.get('[data-testid="preset-pending"]').trigger("click"); await flushPromises();
+    const last = api.getWorkspace.mock.calls.at(-1)[0];
+    expect(last.trangThai).toBe("PENDING"); expect(last.tuNgay).toBeUndefined(); expect(last.denNgay).toBeUndefined();
+    wrapper.unmount();
+  } finally { vi.useRealTimers(); }
+});
+it("Wave2 2C cards show time, services, phone and sort by start time; search filters the loaded page", async () => {
+  api.getWorkspace.mockResolvedValue({ success: true, data: { trang: 1, kichThuocTrang: 20, tongSo: 2, bookings: [
+    { maDon: 2, trackingCode: "LATE0001", trangThai: "PENDING", date: "2035-01-03", thoiGianBatDau: "2035-01-03T02:00:00Z", khachHang: { tenKhachHang: "Trần B", soDienThoai: "0900000002" }, thuCung: [{ tenThuCung: "Mèo", dichVu: [{ tenDichVu: "Cắt tỉa" }] }] },
+    { maDon: 1, trackingCode: "EARLY001", trangThai: "PENDING", date: "2035-01-02", thoiGianBatDau: "2035-01-02T01:30:00Z", khachHang: { tenKhachHang: "Lê A", soDienThoai: "0900000001" }, thuCung: [{ tenThuCung: "Cún", dichVu: [{ tenDichVu: "Tắm sấy" }] }] },
+  ] } });
+  const wrapper = mount(Workspace, { global: { plugins: [pinia], stubs: wave2Stubs } });
+  await flushPromises();
+  const cards = wrapper.findAll("article");
+  expect(cards[0].text()).toContain("EARLY001");
+  expect(cards[0].text()).toContain("08:30");
+  expect(cards[0].text()).toContain("Tắm sấy");
+  expect(cards[0].text()).toContain("0900000001");
+  expect(cards[0].get('[data-testid="open-1"]').classes()).toContain("btn-primary");
+  await wrapper.get('[data-testid="booking-search"]').setValue("trần");
+  expect(wrapper.findAll("article").map(a => a.text()).join()).not.toContain("EARLY001");
+  expect(wrapper.findAll("article")).toHaveLength(1);
+  wrapper.unmount();
+});
