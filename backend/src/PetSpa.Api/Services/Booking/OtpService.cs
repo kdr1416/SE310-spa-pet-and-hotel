@@ -21,7 +21,7 @@ public sealed record OtpResult<T>(
 public sealed class OtpService(
     PetSpaDbContext db,
     IEmailSender emailSender,
-    IConfiguration configuration,
+    OtpCodeDeriver codeDeriver,
     TimeProvider clock,
     ILogger<OtpService> logger)
 {
@@ -126,8 +126,8 @@ public sealed class OtpService(
                     recipientToSend = normalizedEmail;
                 }
 
-                var secretKey = GetSecretKeyBytes();
-                otpCode = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+                var secretKey = codeDeriver.GetSecretKey();
+                otpCode = codeDeriver.Derive(request.RequestId);
                 var otpDigest = isDummyChallenge
                     ? Convert.ToHexString(RandomNumberGenerator.GetBytes(32))
                     : HashOtp(secretKey, request.RequestId, otpCode);
@@ -211,7 +211,7 @@ public sealed class OtpService(
         OtpVerifyRequest request, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var secretKey = GetSecretKeyBytes();
+        var secretKey = codeDeriver.GetSecretKey();
 
         try
         {
@@ -355,18 +355,6 @@ public sealed class OtpService(
 
         return new OtpResult<OtpChallengeDto>(StatusCodes.Status409Conflict,
             ErrorCode: "IDEMPOTENCY_CONFLICT", Message: "RequestId đã được sử dụng với dữ liệu khác.");
-    }
-
-    private byte[] GetSecretKeyBytes()
-    {
-        var secret = configuration["Otp:SecretKey"];
-        if (string.IsNullOrWhiteSpace(secret))
-            secret = configuration["Tracking:SecretKey"];
-        if (string.IsNullOrWhiteSpace(secret))
-            secret = configuration["Jwt:SecretKey"];
-        if (string.IsNullOrWhiteSpace(secret))
-            throw new InvalidOperationException("Otp:SecretKey, Tracking:SecretKey hoặc Jwt:SecretKey chưa được cấu hình.");
-        return Encoding.UTF8.GetBytes(secret);
     }
 
     private async Task AcquireAdvisoryLockAsync(string lockKey, CancellationToken ct)

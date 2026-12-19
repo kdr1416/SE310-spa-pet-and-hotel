@@ -117,6 +117,7 @@ builder.Services.AddScoped<BookingOptionsService>();
 builder.Services.AddScoped<FurConditionsService>();
 builder.Services.AddScoped<CareTasksService>();
 builder.Services.AddScoped<TrackingService>();
+builder.Services.AddSingleton<OtpCodeDeriver>();
 builder.Services.AddScoped<OtpService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
