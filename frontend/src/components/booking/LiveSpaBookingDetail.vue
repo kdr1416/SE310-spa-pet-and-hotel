@@ -167,7 +167,7 @@
   </div>
 </template>
 <script setup>
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useAuthStore } from "@/stores/auth";
 import { bookingService } from "@/services/api/bookingService";
 import { catalogService } from "@/services/api/catalogService";
@@ -517,6 +517,9 @@ async function loadReferences() {
     employees.value = [];
     maCa.value = "";
     await showError(e);
+    if (intakePet.value) {
+      checkinErrors.value = { ...checkinErrors.value, [intakePet.value.maChiTietDon]: "Tải dữ liệu tiếp nhận thất bại — bấm \"Tải lại ca và danh mục\" để thử lại." };
+    }
   } finally {
     if (sequence === referencesSequence) loading.value = false;
   }
@@ -536,31 +539,59 @@ async function openIntake(pet) {
 }
 async function checkIn() {
   if (!intakePet.value || busy.value || loading.value) return;
+  const petId = intakePet.value.maChiTietDon;
   try {
     if (!intakeUncertain.value) {
       const f = form.value;
-      if (!maCa.value || !employees.value.some(employee => employee.maNhanVien === f.maNhanVien)) throw new Error("Chọn nhân viên được duyệt trong ca hiện tại.");
+      if (!maCa.value) {
+        throw new Error(shifts.value.length === 0
+          ? "Không có ca nào đang mở hôm nay — bấm \"Tải lại ca và danh mục\" để kiểm tra."
+          : "Chọn ca thao tác.");
+      }
+      if (!employees.value.some(employee => employee.maNhanVien === f.maNhanVien)) {
+        throw new Error(employees.value.length === 0
+          ? "Ca này chưa có KTV được phân công — liên hệ quản lý hoặc tải lại."
+          : "Chọn KTV được duyệt trong ca hiện tại.");
+      }
       if (!(f.canNangThucTe > 0) || !fur.value.some(item => item.ma === f.tinhTrangLong) || !f.ghiChuSucKhoe.trim() || !["SIZE_THUC_TE", "THU_GON"].includes(f.quyetDinhGia) || !f.xacNhanKhach || !f.anhTiepNhan) throw new Error("Nhập đủ thông tin thực tế, ảnh và đồng thuận của khách.");
       if (f.quyetDinhGia === "THU_GON" && !f.noiDungThuGon.trim()) throw new Error("Nhập nội dung thu gọn.");
     }
     emit("busy", true);
     const f = form.value;
-    const response = await intake.run({ ...f, tinhTrangLong: [f.tinhTrangLong], maChiTietDon: intakePet.value.maChiTietDon,
+    const response = await intake.run({ ...f, tinhTrangLong: [f.tinhTrangLong], maChiTietDon: petId,
       maHoSoTiemChung: f.maHoSoTiemChung || undefined, xacNhanGiayHopLe: f.xacNhanGiayHopLe || undefined,
       noiDungThuGon: f.quyetDinhGia === "THU_GON" ? f.noiDungThuGon : undefined }, bookingService.checkInPet);
-    intakePet.value = null; message.value = "Đã tiếp nhận thú cưng."; error.value = "";
+    intakePet.value = null;
+    const { [petId]: _, ...rest } = checkinErrors.value;
+    checkinErrors.value = rest;
+    message.value = "Đã tiếp nhận thú cưng."; error.value = "";
     emit("changed", { trangThai: "IN_PROGRESS", pet: response.data });
   } catch (e) {
     await showError(e);
     if (["FORBIDDEN", "INVALID_TRANSITION", "ASSIGNMENT_UNAVAILABLE"].includes(e.errorCode)) emit("changed", { trangThai: props.booking.trangThai });
     if (["VALIDATION_FAILED", "ASSIGNMENT_UNAVAILABLE"].includes(e.errorCode)) await loadReferences();
-    // Per-pet error for blocked check-in (409-equivalent codes)
-    if (intakePet.value && ["FORBIDDEN", "INVALID_TRANSITION", "ASSIGNMENT_UNAVAILABLE", "VALIDATION_FAILED"].includes(e.errorCode)) {
-      checkinErrors.value = { ...checkinErrors.value, [intakePet.value.maChiTietDon]: e.message };
+    // Key by petId captured before the call: a parent reload may replace intakePet.
+    {
+      checkinErrors.value = {
+        ...checkinErrors.value,
+        [petId]: e.errorCode === "TEMPORARY_FAILURE"
+          ? "Kết quả chưa rõ — thử lại cùng yêu cầu, không tạo thao tác mới."
+          : (e.message || "Lỗi không xác định — tải lại trang để tiếp tục."),
+      };
     }
   }
   finally { emit("busy", locked.value); }
 }
+// Clear per-pet error when user edits form fields (they're fixing whatever was wrong)
+watch(form, () => {
+  if (intakePet.value) {
+    const id = intakePet.value.maChiTietDon;
+    if (checkinErrors.value[id]) {
+      const { [id]: _, ...rest } = checkinErrors.value;
+      checkinErrors.value = rest;
+    }
+  }
+}, { deep: true });
 async function review(decision) {
   if (busy.value) return;
   try {
