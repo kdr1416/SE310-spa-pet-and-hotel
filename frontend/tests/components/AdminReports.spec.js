@@ -411,6 +411,21 @@ describe("AdminReportsView (AC7.7 & AC7.8)", () => {
     expect(khacCol.format(rows[0])).toBe(7);
   });
 
+  it("ignores a stale rejection after the new tab has loaded", async () => {
+    let rejectRevenue;
+    getRevenue.mockReturnValue(new Promise((_, reject) => { rejectRevenue = reject; }));
+    getOperations.mockResolvedValue({ success: true, data: operationsFixture });
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+    await wrapper.get('[data-testid="report-tab-operations"]').trigger("click");
+    await flushPromises();
+    rejectRevenue({ message: "Stale request failed" });
+    await flushPromises();
+    expect(wrapper.get("section").attributes("aria-busy")).toBe("false");
+    expect(wrapper.find('[data-testid="operations-report-tab"]').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain("Stale request failed");
+  });
+
   it("ignores stale responses when switching tabs quickly", async () => {
     let resolveRevenue;
     getRevenue.mockReturnValue(new Promise((resolve) => { resolveRevenue = resolve; }));
@@ -458,6 +473,7 @@ describe("Wave 3 reports", () => {
     expect(wrapper.get('[aria-label^="Xu hướng số pet"]').exists()).toBe(true);
     expect(wrapper.get('[data-testid="kpi-tooltip-soCaApproved"]').attributes("title")).toContain("APPROVED");
     expect(wrapper.get('[data-testid="kpi-tooltip-tyLeDungHan"]').attributes("aria-label")).toContain("mốc cuối ca");
+    expect(wrapper.get('[data-testid="kpi-tooltip-diemDanhGiaTb"]').attributes("aria-label")).toBe("Điểm sao trung bình của nhân viên từ các đánh giá trong kỳ, tính theo giờ Việt Nam. Mỗi đánh giá chỉ tính một lần cho mỗi nhân viên. Không có đánh giá hợp lệ hiển thị —.");
     expect(wrapper.get("table").text()).toContain("Nhân viên A");
     expect(wrapper.get("table").text()).toContain("—");
     await wrapper.get('[data-testid="filter-nhom"]').setValue("tuan");
@@ -469,7 +485,7 @@ describe("Wave 3 reports", () => {
       expect.any(Array), [expect.objectContaining({ tenNhanVien: "Nhân viên A", petTrenCa: null })]);
   });
 
-  it("sends only dates for Customers and renders the masked data and risk state", async () => {
+  it("renders TV3 customer metric tooltips and accessible risk counts", async () => {
     routeState.query = { tab: "customers" };
     getCustomers.mockResolvedValue({ success: true, data: {
       khachMoi: 1, khachQuayLai: 0, topDichVu: [],
@@ -497,6 +513,21 @@ describe("Wave 3 reports", () => {
       expect(term.element.nextElementSibling?.tagName).toBe("DD");
       expect(term.element.nextElementSibling?.textContent.trim()).toBe(count);
     }
+  });
+
+  it("sends only dates for Customers and renders the masked data and risk state", async () => {
+    routeState.query = { tab: "customers" };
+    getCustomers.mockResolvedValue({ success: true, data: {
+      khachMoi: 1, khachQuayLai: 0, topDichVu: [], ruiRo: null,
+      topKhach: [{ maKhachHang: 1, hoTen: "Khách A", soDienThoai: "090****567", soLuot: 1, tongTien: 30 }],
+    } });
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+    expect(getCustomers).toHaveBeenLastCalledWith({ tuNgay: "2026-12-06", denNgay: "2026-12-12" });
+    expect(wrapper.find('[data-testid="filter-nhom"]').exists()).toBe(false);
+    expect(wrapper.get('[aria-label="Số khách mới và khách quay lại"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain("090****567");
+    expect(wrapper.text()).toContain("Chưa có số liệu cảnh báo.");
   });
 
   it.each([

@@ -124,7 +124,7 @@ Các dòng planned chưa xác nhận implementation. E67–E68 đã có code R1 
 | E66 | POST | /api/admin/email-outbox/{id}/retry | SYSTEM_CONFIG | EmailOutboxRetry | EmailOutboxItem | 200 | implemented (O1) |
 | E67 | GET | /api/admin/customers/risk | CUSTOMER_RISK_MANAGE | CustomerRiskQuery | PageCustomerRiskItem | 200 | implemented (R1) |
 | E68 | PUT | /api/admin/customers/{id}/risk-flag | CUSTOMER_RISK_MANAGE | CustomerRiskFlagUpdate | CustomerRiskItem | 200 | implemented (R1) |
-| E69 | GET | /api/admin/reports/staff-kpi | REPORT_READ | ReportPeriodQuery | StaffKpiReport | 200 | implemented (A2) |
+| E69 | GET | /api/admin/reports/staff-kpi | REPORT_READ | ReportPeriodQuery | StaffKpiReport | 200 | implemented (A2 + B4) |
 | E70 | GET | /api/admin/reports/revenue | REPORT_READ | ReportPeriodQuery | RevenueReport | 200 | implemented (B1) |
 | E71 | GET | /api/admin/reports/operations | REPORT_READ | ReportPeriodQuery | OperationsReport | 200 | implemented (B2) |
 | E72 | GET | /api/admin/reports/customers | REPORT_READ | CustomerReportQuery | CustomersReport | 200 | implemented (B5) |
@@ -268,9 +268,9 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | StaffKpiGroupedItem | StaffKpiItem + chuoi:StaffKpiBucket[]; diemDanhGiaTb:number hoặc null (luôn có key khi có `nhom`). Trung bình `so_sao` đơn giản, làm tròn 2 chữ số (half away from zero), null khi không có đánh giá. Mỗi đánh giá tính **một lần cho mỗi nhân viên đang hoạt động** là người phụ trách hiện tại của ≥ 1 pet khác CANCELLED trong booking; đánh giá gắn pet/dịch vụ chỉ tính cho người phụ trách pet đó. Ngày tính = ngày Việt Nam của `danh_gia.created_at` trong `[tuNgay, denNgay]`; mọi đánh giá, kể cả không hiển thị công khai. |
 | StaffKpiBucket | kyTuNgay:date; kyDenNgay:date; soCaApproved:int; soPetHoanTat:int; phutDichVu:int; petTrenCa:number hoặc null. Bucket theo quy tắc R7.0; Σ bucket = tổng của item. Bucket không mang điểm đánh giá. |
 | CustomersReport | khachMoi:int; khachQuayLai:int; topDichVu:TopReportService[] (≤ 10); topKhach:TopReportCustomer[] (≤ 10); ruiRo:CustomerReportRisk (luôn có key) |
-| TopReportService | ma:id; loai:DICH_VU/COMBO; ten:text (che token chứa `@` bằng `[đã ẩn]` sau khi xếp hạng); soLuot:int; doanhThu:money |
-| TopReportCustomer | maKhachHang:id; hoTen:text (che token chứa `@` bằng `[đã ẩn]` sau khi xếp hạng); soDienThoai:text hoặc null (đã che theo PhoneMask); soLuot:int; tongTien:money |
-| CustomerReportRisk | warning:int; blocked:int; datNguongDeXuat:int. Ảnh chụp lúc gọi, độc lập khoảng ngày; cùng ngữ nghĩa E67 (`muc_canh_bao` hiện tại; `datNguongDeXuat` theo ngưỡng M2 `CUSTOMER_RISK_THRESHOLD`). |
+| TopReportService | ma:id; loai:DICH_VU/COMBO; ten:text (che token chứa `@` bằng `[đã ẩn]` theo AC7.6, sau khi xếp hạng và lấy `Take(10)`; không đổi grouping/tie-break); soLuot:int; doanhThu:money |
+| TopReportCustomer | maKhachHang:id; hoTen:text (che token chứa `@` bằng `[đã ẩn]` theo AC7.6, sau khi xếp hạng và lấy `Take(10)`; không đổi grouping/tie-break); soDienThoai:text hoặc null (đã mask `PhoneMask` theo R7.0); soLuot:int; tongTien:money |
+| CustomerReportRisk | warning:int; blocked:int (theo D10, mỗi SĐT có cờ chỉ tính một lần, `BLOCKED > WARNING`; hồ sơ thiếu SĐT hoặc SĐT chỉ có khoảng trắng được tính riêng theo ID); datNguongDeXuat:int (số SĐT chưa gắn cờ có tổng `NO_SHOW` + `CUSTOMER_CANCELLED` hủy trước giờ bắt đầu dự kiến < 24 giờ trong cửa sổ 90 ngày theo E67 ≥ `CUSTOMER_RISK_THRESHOLD`, mặc định 2). Ảnh chụp lúc gọi, không lọc theo `tuNgay`/`denNgay`. |
 | RevenueReport | tongQuan:RevenueOverview; chuoi:RevenueBucket[] |
 | RevenueOverview | doanhThu:money; doanhThuTheoLoai:RevenueByType; thucThu:money; thuCoc:money; thuHoaDon:money; hoanCoc:money; congNo:RevenueDebtSnapshot; soHoaDon:int; giaTriTrungBinh:money hoặc null; soSanhKyTruoc:RevenueComparisonSet |
 | RevenueByType | spa:money; hotel:money; phuPhi:money |
