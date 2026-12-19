@@ -19,7 +19,7 @@
     <p v-else-if="!store.bookings.length" role="status">Không có lịch hẹn trong bộ lọc này.</p>
     <div class="grid gap-4 md:grid-cols-2">
       <article v-for="booking in displayed" :key="booking.maDon" class="panel space-y-3">
-        <h2>{{ booking.trackingCode }}</h2><p>{{ booking.date }} · {{ booking.trangThai }}</p>
+        <h2>{{ booking.trackingCode }}</h2><p>{{ booking.date }} · {{ formatEnumLabel("BookingState", booking.trangThai) }}</p>
         <p>{{ booking.khachHang?.tenKhachHang ?? booking.khachHang?.hoTen ?? 'Thông tin khách chưa khả dụng' }}</p>
         <CustomerRiskBadge :warning="booking.canhBao" :show-reason="false" />
         <p>{{ booking.thuCung.length }} thú cưng</p>
@@ -56,6 +56,7 @@ import LiveSpaBookingDetail from "./LiveSpaBookingDetail.vue";
 import LiveSpaBookingForm from "./LiveSpaBookingForm.vue";
 import CustomerLookupPanel from "./CustomerLookupPanel.vue";
 import CustomerRiskBadge from "./CustomerRiskBadge.vue";
+import { formatEnumLabel } from "@/utils/formatters";
 const store = useWorkspaceStore(), auth = useAuthStore(), route = useRoute(), router = useRouter();
 const states = ["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
 const loading = ref(false), error = ref(""), selected = ref(null), detailBusy = ref(false), from = ref(""), to = ref(""), calendar = ref(false), createOpen = ref(false);

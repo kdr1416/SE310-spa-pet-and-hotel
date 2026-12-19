@@ -1,11 +1,11 @@
 <template>
   <div class="space-y-5">
-    <h2>{{ booking.trackingCode }} · {{ booking.trangThai }}</h2>
+    <h2>{{ booking.trackingCode }} · {{ formatEnumLabel("BookingState", booking.trangThai) }}</h2>
     <CustomerRiskBadge :warning="booking.canhBao" />
     <div v-if="error" ref="errorSummary" role="alert" tabindex="-1" class="panel text-red-800">{{ error }}<ul><li v-for="(item, i) in errors" :key="i">{{ item.message ?? item }}</li></ul></div>
     <p v-if="message" role="status">{{ message }}</p>
     <section v-if="booking.tienCoc" data-testid="booking-deposit-panel" class="panel space-y-3">
-      <h3>Tiền cọc 30% · {{ booking.tienCoc.trangThaiYeuCau }}</h3>
+      <h3>Tiền cọc · {{ formatEnumLabel("DepositRequestState", booking.tienCoc.trangThaiYeuCau) }}</h3>
       <p class="text-sm">Yêu cầu: {{ money(booking.tienCoc.soTienYeuCau) }} · Thực nhận: {{ money(booking.tienCoc.thucNhan) }} · Khấu trừ: {{ money(booking.tienCoc.khauTru) }} · Đã hoàn: {{ money(booking.tienCoc.daHoan) }}</p>
       <form v-if="booking.tienCoc.trangThaiYeuCau === 'CHO_THU' && auth.can('DEPOSIT_CONFIRM')" data-testid="inline-deposit-form" class="grid gap-3 sm:grid-cols-2" @submit.prevent="confirmDeposit">
         <label class="label">Số tiền thực nhận (VND) *<input v-model.number="depositForm.soTien" data-testid="deposit-amount" type="number" min="1" step="1" class="field" required :disabled="locked" /></label>
@@ -77,11 +77,11 @@
     />
     <p v-if="reviewUncertain || intakeUncertain || rescheduleUncertain || cancelUncertain" role="status">Chưa rõ kết quả. Thử lại cùng yêu cầu trước khi thao tác khác.</p>
     <article v-for="pet in booking.thuCung" :key="pet.maChiTietDon" class="panel space-y-3">
-      <h3>{{ pet.tenThuCung }} · {{ pet.trangThai }}</h3>
+      <h3>{{ pet.tenThuCung }} · {{ formatEnumLabel("PetCareState", pet.trangThai) }}</h3>
       <p>{{ pet.dichVu.map(service => service.tenDichVu).join(', ') }}<span v-if="pet.maLoaiPhong"> · Phòng #{{ pet.maLoaiPhong }}</span></p>
       <ul v-if="pet.dichVu.length" class="space-y-1 text-sm">
         <li v-for="svc in pet.dichVu" :key="svc.maDichVuTrongDon" class="flex flex-wrap items-center justify-between gap-2">
-          <span>{{ svc.tenDichVu }} · {{ svc.trangThai }}</span>
+          <span>{{ svc.tenDichVu }} · {{ formatEnumLabel("OrderServiceState", svc.trangThai) }}</span>
           <button
             v-if="svc.trangThai === 'CHO_THUC_HIEN' && !hasActiveInvoice && auth.can('PET_CANCEL_LINE')"
             type="button"

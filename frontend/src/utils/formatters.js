@@ -338,6 +338,30 @@ export const ENUM_BADGES = {
     },
   },
 
+  // ServiceType (loaiDichVu)
+  ServiceType: {
+    SPA: {
+      label: "Spa tổng hợp",
+      colorClass: "bg-sky-50 text-sky-800 border-sky-200",
+      dotClass: "bg-sky-500",
+    },
+    SPA_BASIC: {
+      label: "Spa cơ bản",
+      colorClass: "bg-sky-50 text-sky-800 border-sky-200",
+      dotClass: "bg-sky-500",
+    },
+    SPA_ADVANCED: {
+      label: "Spa nâng cao",
+      colorClass: "bg-indigo-50 text-indigo-800 border-indigo-200",
+      dotClass: "bg-indigo-500",
+    },
+    HEALTHCARE: {
+      label: "Chăm sóc sức khỏe",
+      colorClass: "bg-emerald-50 text-emerald-800 border-emerald-200",
+      dotClass: "bg-emerald-500",
+    },
+  },
+
   // LoaiKhoan (InvoiceLine)
   InvoiceLineType: {
     SPA: {

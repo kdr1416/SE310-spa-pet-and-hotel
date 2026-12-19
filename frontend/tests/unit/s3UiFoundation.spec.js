@@ -34,6 +34,7 @@ describe("S3-U0 formatters enum mapping (AC6.2)", () => {
     PriceDecision: ["SIZE_THUC_TE", "THU_GON"],
     FurCondition: ["BINH_THUONG", "ROI_NHE", "ROI_NANG", "RUNG_NHIEU", "NHAY_CAM"],
     InvoiceLineType: ["SPA", "HOTEL", "PHU_PHI"],
+    ServiceType: ["SPA", "SPA_BASIC", "SPA_ADVANCED", "HEALTHCARE"],
   };
 
   it("maps every backend enum member to a Vietnamese label without leaking raw codes", () => {
