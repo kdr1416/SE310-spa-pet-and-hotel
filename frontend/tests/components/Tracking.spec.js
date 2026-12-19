@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { it, expect, vi } from "vitest";
+import { it, describe, expect, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
+import BookingProgress from "../../src/components/tracking/BookingProgress.vue";
 import { createPinia } from "pinia";
 import Tracking from "../../src/views/customer/CustomerTrackingView.vue";
 const lookup = vi.hoisted(() => vi.fn());
@@ -169,4 +170,25 @@ it("shows READY handover progress when booking is IN_PROGRESS and all active pet
   const currentStep = w.get('[aria-current="step"]');
   expect(currentStep.text()).toContain("Sẵn sàng bàn giao");
   w.unmount();
+});
+
+describe("BookingProgress — 5-step contract (no WAITING)", () => {
+  it("renders exactly 5 steps", () => {
+    const w = mount(BookingProgress, { props: { status: "PENDING" } });
+    expect(w.findAll("li")).toHaveLength(5);
+    w.unmount();
+  });
+
+  it("CONFIRMED marks step 2 as current", () => {
+    const w = mount(BookingProgress, { props: { status: "CONFIRMED" } });
+    const current = w.get('[aria-current="step"]');
+    expect(current.text()).toContain("Đã xác nhận");
+    w.unmount();
+  });
+
+  it("does not render WAITING step", () => {
+    const w = mount(BookingProgress, { props: { status: "PENDING" } });
+    expect(w.text()).not.toContain("Chờ tiếp nhận");
+    w.unmount();
+  });
 });

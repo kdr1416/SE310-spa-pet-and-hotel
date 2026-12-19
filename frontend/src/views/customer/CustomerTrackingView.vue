@@ -79,16 +79,10 @@
               <div class="flex items-center gap-3">
                 <span
                   class="grid h-10 w-10 place-items-center rounded-xl bg-primary-50"
-                  ><Dog
-                    v-if="d.thuCung.loaiPet === 'CHO'"
-                    aria-hidden="true" /><Cat v-else aria-hidden="true"
-                /></span>
+                  ><PawPrint aria-hidden="true" /></span>
                 <div>
                   <h3>{{ d.thuCung.tenThuCung }}</h3>
-                  <p class="muted">
-                    {{ d.thuCung.giongLoai }} ·
-                    {{ d.canNangThucTe || d.thuCung.canNangDangKy }}kg
-                  </p>
+                  <p v-if="d.canNangThucTe != null" class="muted">{{ d.canNangThucTe }}kg</p>
                 </div>
               </div>
               <span class="badge">{{
@@ -121,7 +115,7 @@
             class="flex flex-wrap items-center justify-between gap-3 border-t border-primary-100 pt-4"
           >
             <p class="muted">
-              Cập nhật: {{ formatDateTime(booking.updatedAt) }}
+              Cập nhật: {{ loadedAt ? formatDateTime(loadedAt) : "—" }}
             </p>
             <button class="btn" :disabled="store.loading" @click="refresh">
               Tải cập nhật
@@ -288,7 +282,7 @@
 <script setup>
 import { ref, computed, reactive, onBeforeUnmount } from "vue";
 import { useRoute } from "vue-router";
-import { Dog, Cat } from "lucide-vue-next";
+import { PawPrint } from "lucide-vue-next";
 import { useBookingStore } from "@/stores/booking";
 import { bookingService } from "@/services/api/bookingService";
 import { catalogService } from "@/services/api/catalogService";
@@ -310,6 +304,7 @@ const route = useRoute(),
   phone = ref(""),
   verified = ref(null),
   submittedReview = ref(false),
+  loadedAt = ref(null),
   catalog = ref({ services: [] }),
   { busy, error, message, perform } = useAction();
 const resendPhone = ref(''), resendEmail = ref(''), resendDate = ref(''), resendMessage = ref(''), resending = ref(false), cooldown = ref(0);
@@ -399,6 +394,7 @@ async function search() {
   const result = await store.fetchByTracking(code.value, phone.value);
   if (result.success) {
     verified.value = { trackingCode: code.value, phone: phone.value };
+    loadedAt.value = new Date().toISOString();
     request.type =
       result.data.trangThai === "COMPLETED" ? "REVIEW" : "ADDON";
     request.detailId = result.data.chiTietDonList[0]?.id || "";
@@ -408,12 +404,14 @@ async function search() {
   }
 }
 async function refresh({ silent = false } = {}) {
-  if (verified.value && !store.loading)
+  if (verified.value && !store.loading) {
     await store.fetchByTracking(
       verified.value.trackingCode,
       verified.value.phone,
       { preserveCurrent: true, silent },
     );
+    loadedAt.value = new Date().toISOString();
+  }
 }
 async function sendRequest() {
   await perform(async () => {
