@@ -73,7 +73,9 @@ public sealed class CustomerReportService(PetSpaDbContext db, CareOperation care
         }).OrderByDescending(customer => customer.TongTien)
           .ThenByDescending(customer => customer.SoLuot)
           .ThenBy(customer => customer.MaKhachHang)
-          .Take(10).ToArray();
+          .Take(10)
+          .Select(customer => customer with { HoTen = DisplayTextSanitizer.MaskEmails(customer.HoTen) })
+          .ToArray();
 
         var spaLines = await paidInWindow.SelectMany(invoice => invoice.CtHoaDonHoaDonItems)
             .Where(line => line.LoaiKhoan == "SPA" && line.DichVuTrongDon != null &&
@@ -102,7 +104,9 @@ public sealed class CustomerReportService(PetSpaDbContext db, CareOperation care
             .ThenBy(service => service.Ten, StringComparer.Create(System.Globalization.CultureInfo.GetCultureInfo("vi-VN"), false))
             .ThenBy(service => service.Loai, StringComparer.Ordinal)
             .ThenBy(service => service.Ma)
-            .Take(10).ToArray();
+            .Take(10)
+            .Select(service => service with { Ten = DisplayTextSanitizer.MaskEmails(service.Ten) })
+            .ToArray();
 
         return new(customers.Length - returning, returning, topServices, topCustomers, ruiRo);
     }

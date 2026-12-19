@@ -7,8 +7,36 @@
       <table class="w-full text-left text-sm">
         <thead><tr><th scope="col" class="p-2">Nhóm khách</th><th scope="col" class="p-2">Số khách</th></tr></thead>
         <tbody>
-          <tr class="border-t"><th scope="row" class="p-2 font-normal" title="Hóa đơn đã thanh toán đầu tiên nằm trong kỳ">Khách mới</th><td class="p-2">{{ report.khachMoi }}</td></tr>
-          <tr class="border-t"><th scope="row" class="p-2 font-normal" title="Đã có hóa đơn thanh toán trước kỳ">Khách quay lại</th><td class="p-2">{{ report.khachQuayLai }}</td></tr>
+          <tr class="border-t">
+            <th scope="row" class="p-2 font-normal">
+              <span class="inline-flex items-center gap-1.5">
+                <span>Khách mới</span>
+                <span
+                  class="inline-flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full border border-app-border bg-app-surface text-[11px] font-bold text-stone-600"
+                  title="Khách có hóa đơn PAID đầu tiên nằm trong kỳ báo cáo."
+                  aria-label="Khách có hóa đơn PAID đầu tiên nằm trong kỳ báo cáo."
+                  tabindex="0"
+                  data-testid="customers-tooltip-khachMoi"
+                >?</span>
+              </span>
+            </th>
+            <td class="p-2">{{ report.khachMoi }}</td>
+          </tr>
+          <tr class="border-t">
+            <th scope="row" class="p-2 font-normal">
+              <span class="inline-flex items-center gap-1.5">
+                <span>Khách quay lại</span>
+                <span
+                  class="inline-flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full border border-app-border bg-app-surface text-[11px] font-bold text-stone-600"
+                  title="Khách có hóa đơn PAID trong kỳ và đã có hóa đơn PAID trước kỳ."
+                  aria-label="Khách có hóa đơn PAID trong kỳ và đã có hóa đơn PAID trước kỳ."
+                  tabindex="0"
+                  data-testid="customers-tooltip-khachQuayLai"
+                >?</span>
+              </span>
+            </th>
+            <td class="p-2">{{ report.khachQuayLai }}</td>
+          </tr>
         </tbody>
       </table>
     </section>
@@ -38,9 +66,45 @@
       <h2>Cảnh báo khách hàng</h2>
       <p v-if="report.ruiRo == null" class="muted">Chưa có số liệu cảnh báo.</p>
       <dl v-else class="grid gap-3 sm:grid-cols-3">
-        <div><dt>Cảnh báo</dt><dd>{{ report.ruiRo.warning }}</dd></div>
-        <div><dt>Đã chặn</dt><dd>{{ report.ruiRo.blocked }}</dd></div>
-        <div><dt>Đạt ngưỡng đề xuất</dt><dd>{{ report.ruiRo.datNguongDeXuat }}</dd></div>
+        <div>
+          <dt class="inline-flex items-center gap-1.5">
+            <span>Cảnh báo</span>
+            <span
+              class="inline-flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full border border-app-border bg-app-surface text-[11px] font-bold text-stone-600"
+              title="Số hồ sơ khách hàng theo SĐT hiện đang ở mức cảnh báo WARNING (ảnh chụp lúc gọi)."
+              aria-label="Số hồ sơ khách hàng theo SĐT hiện đang ở mức cảnh báo WARNING (ảnh chụp lúc gọi)."
+              tabindex="0"
+              data-testid="customers-tooltip-warning"
+            >?</span>
+          </dt>
+          <dd>{{ report.ruiRo.warning }}</dd>
+        </div>
+        <div>
+          <dt class="inline-flex items-center gap-1.5">
+            <span>Đã chặn</span>
+            <span
+              class="inline-flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full border border-app-border bg-app-surface text-[11px] font-bold text-stone-600"
+              title="Số hồ sơ khách hàng theo SĐT hiện đang bị chặn BLOCKED (ảnh chụp lúc gọi)."
+              aria-label="Số hồ sơ khách hàng theo SĐT hiện đang bị chặn BLOCKED (ảnh chụp lúc gọi)."
+              tabindex="0"
+              data-testid="customers-tooltip-blocked"
+            >?</span>
+          </dt>
+          <dd>{{ report.ruiRo.blocked }}</dd>
+        </div>
+        <div>
+          <dt class="inline-flex items-center gap-1.5">
+            <span>Đạt ngưỡng đề xuất</span>
+            <span
+              class="inline-flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full border border-app-border bg-app-surface text-[11px] font-bold text-stone-600"
+              title="Số SĐT chưa gắn cờ có tổng số lần no-show + số lần khách hủy trước giờ bắt đầu dự kiến < 24 giờ đạt ngưỡng trong 90 ngày gần nhất (ảnh chụp lúc gọi)."
+              aria-label="Số SĐT chưa gắn cờ có tổng số lần no-show + số lần khách hủy trước giờ bắt đầu dự kiến < 24 giờ đạt ngưỡng trong 90 ngày gần nhất (ảnh chụp lúc gọi)."
+              tabindex="0"
+              data-testid="customers-tooltip-datNguongDeXuat"
+            >?</span>
+          </dt>
+          <dd>{{ report.ruiRo.datNguongDeXuat }}</dd>
+        </div>
       </dl>
     </section>
   </div>

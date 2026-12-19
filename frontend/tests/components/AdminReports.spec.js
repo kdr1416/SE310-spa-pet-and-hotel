@@ -456,6 +456,8 @@ describe("Wave 3 reports", () => {
     const wrapper = mount(AdminReportsView);
     await flushPromises();
     expect(wrapper.get('[aria-label^="Xu hướng số pet"]').exists()).toBe(true);
+    expect(wrapper.get('[data-testid="kpi-tooltip-soCaApproved"]').attributes("title")).toContain("APPROVED");
+    expect(wrapper.get('[data-testid="kpi-tooltip-tyLeDungHan"]').attributes("aria-label")).toContain("mốc cuối ca");
     expect(wrapper.get("table").text()).toContain("Nhân viên A");
     expect(wrapper.get("table").text()).toContain("—");
     await wrapper.get('[data-testid="filter-nhom"]').setValue("tuan");
@@ -470,7 +472,8 @@ describe("Wave 3 reports", () => {
   it("sends only dates for Customers and renders the masked data and risk state", async () => {
     routeState.query = { tab: "customers" };
     getCustomers.mockResolvedValue({ success: true, data: {
-      khachMoi: 1, khachQuayLai: 0, topDichVu: [], ruiRo: null,
+      khachMoi: 1, khachQuayLai: 0, topDichVu: [],
+      ruiRo: { warning: 21, blocked: 34, datNguongDeXuat: 55 },
       topKhach: [{ maKhachHang: 1, hoTen: "Khách A", soDienThoai: "090****567", soLuot: 1, tongTien: 30 }],
     } });
     const wrapper = mount(AdminReportsView);
@@ -478,8 +481,22 @@ describe("Wave 3 reports", () => {
     expect(getCustomers).toHaveBeenLastCalledWith({ tuNgay: "2026-12-06", denNgay: "2026-12-12" });
     expect(wrapper.find('[data-testid="filter-nhom"]').exists()).toBe(false);
     expect(wrapper.get('[aria-label="Số khách mới và khách quay lại"]').exists()).toBe(true);
+    expect(wrapper.get('[data-testid="customers-tooltip-khachMoi"]').attributes("title")).toContain("PAID");
+    const suggestionTooltip = wrapper.get('[data-testid="customers-tooltip-datNguongDeXuat"]').attributes("aria-label");
+    expect(suggestionTooltip).toContain("no-show + số lần khách hủy");
+    expect(suggestionTooltip).toContain("< 24 giờ");
+    expect(suggestionTooltip).toContain("90 ngày");
     expect(wrapper.text()).toContain("090****567");
-    expect(wrapper.text()).toContain("Chưa có số liệu cảnh báo.");
+    for (const [key, label, count] of [
+      ["warning", "Cảnh báo", "21"],
+      ["blocked", "Đã chặn", "34"],
+      ["datNguongDeXuat", "Đạt ngưỡng đề xuất", "55"],
+    ]) {
+      const term = wrapper.get(`dt:has([data-testid="customers-tooltip-${key}"])`);
+      expect(term.get("span").text()).toBe(label);
+      expect(term.element.nextElementSibling?.tagName).toBe("DD");
+      expect(term.element.nextElementSibling?.textContent.trim()).toBe(count);
+    }
   });
 
   it.each([

@@ -10,7 +10,23 @@
       <p v-if="!items.length" class="muted">Không có nhân viên đang hoạt động.</p>
       <div v-else class="overflow-x-auto">
         <table class="w-full text-left text-sm">
-          <thead><tr><th v-for="column in comparisonColumns" :key="column.key" scope="col" class="p-2">{{ column.label }}</th></tr></thead>
+          <thead>
+            <tr>
+              <th v-for="column in comparisonColumns" :key="column.key" scope="col" class="p-2">
+                <span class="inline-flex items-center gap-1.5">
+                  <span>{{ column.label }}</span>
+                  <span
+                    v-if="column.tooltip"
+                    class="inline-flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full border border-app-border bg-app-surface text-[11px] font-bold text-stone-600"
+                    :title="column.tooltip"
+                    :aria-label="column.tooltip"
+                    tabindex="0"
+                    :data-testid="`kpi-tooltip-${column.key}`"
+                  >?</span>
+                </span>
+              </th>
+            </tr>
+          </thead>
           <tbody>
             <tr v-for="item in items" :key="item.maNhanVien" class="border-t">
               <td v-for="column in comparisonColumns" :key="column.key" class="p-2">
@@ -73,16 +89,46 @@ const selected = computed(() => items.value.find((row) => row.maNhanVien === sel
 const series = computed(() => selected.value?.chuoi ?? []);
 const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
 const totals = [
-  { key: "soCaApproved", label: "Ca được duyệt", type: "number" },
-  { key: "soPetHoanTat", label: "Pet hoàn tất", type: "number" },
-  { key: "phutDichVu", label: "Phút dịch vụ", type: "number" },
-  { key: "petTrenCa", label: "Pet trên ca", type: "number" },
+  {
+    key: "soCaApproved",
+    label: "Ca được duyệt",
+    type: "number",
+    tooltip: "Số đăng ký ca trạng thái APPROVED có ngày nằm trong kỳ báo cáo.",
+  },
+  {
+    key: "soPetHoanTat",
+    label: "Pet hoàn tất",
+    type: "number",
+    tooltip: "Số pet có thời điểm sẵn sàng (ReadyAt) trong kỳ theo giờ Việt Nam và đang được gán cho nhân viên.",
+  },
+  {
+    key: "phutDichVu",
+    label: "Phút dịch vụ",
+    type: "number",
+    tooltip: "Tổng phút dịch vụ khác HUY của các pet hoàn tất trong kỳ.",
+  },
+  {
+    key: "petTrenCa",
+    label: "Pet trên ca",
+    type: "number",
+    tooltip: "Số pet hoàn tất chia cho số ca được duyệt. Hiển thị — khi chưa có ca được duyệt.",
+  },
 ];
 const comparisonColumns = [
   { key: "tenNhanVien", label: "Nhân viên" },
   ...totals,
-  { key: "tyLeDungHan", label: "Tỷ lệ đúng hạn", type: "number" },
-  { key: "diemDanhGiaTb", label: "Điểm đánh giá trung bình", type: "number" },
+  {
+    key: "tyLeDungHan",
+    label: "Tỷ lệ đúng hạn",
+    type: "number",
+    tooltip: "Tỷ lệ pet có phút dịch vụ > 0 hoàn tất trước hoặc đúng mốc cuối ca. Hiển thị — khi mẫu số bằng 0.",
+  },
+  {
+    key: "diemDanhGiaTb",
+    label: "Điểm đánh giá trung bình",
+    type: "number",
+    tooltip: "Trung bình số sao của các đánh giá tạo trong kỳ theo giờ Việt Nam, tính một lần cho mỗi nhân viên phụ trách pet được đánh giá. Hiển thị — khi không có đánh giá.",
+  },
 ];
 function periodLabel(row) {
   const start = dateLabel(row.kyTuNgay);

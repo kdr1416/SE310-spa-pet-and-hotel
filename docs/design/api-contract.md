@@ -268,8 +268,8 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | StaffKpiGroupedItem | StaffKpiItem + chuoi:StaffKpiBucket[]; diemDanhGiaTb:number hoặc null (luôn có key khi có `nhom`). Trung bình `so_sao` đơn giản, làm tròn 2 chữ số (half away from zero), null khi không có đánh giá. Mỗi đánh giá tính **một lần cho mỗi nhân viên đang hoạt động** là người phụ trách hiện tại của ≥ 1 pet khác CANCELLED trong booking; đánh giá gắn pet/dịch vụ chỉ tính cho người phụ trách pet đó. Ngày tính = ngày Việt Nam của `danh_gia.created_at` trong `[tuNgay, denNgay]`; mọi đánh giá, kể cả không hiển thị công khai. |
 | StaffKpiBucket | kyTuNgay:date; kyDenNgay:date; soCaApproved:int; soPetHoanTat:int; phutDichVu:int; petTrenCa:number hoặc null. Bucket theo quy tắc R7.0; Σ bucket = tổng của item. Bucket không mang điểm đánh giá. |
 | CustomersReport | khachMoi:int; khachQuayLai:int; topDichVu:TopReportService[] (≤ 10); topKhach:TopReportCustomer[] (≤ 10); ruiRo:CustomerReportRisk (luôn có key) |
-| TopReportService | ma:id; loai:DICH_VU/COMBO; ten:text; soLuot:int; doanhThu:money |
-| TopReportCustomer | maKhachHang:id; hoTen:text; soDienThoai:text hoặc null (đã che theo PhoneMask); soLuot:int; tongTien:money |
+| TopReportService | ma:id; loai:DICH_VU/COMBO; ten:text (che token chứa `@` bằng `[đã ẩn]` sau khi xếp hạng); soLuot:int; doanhThu:money |
+| TopReportCustomer | maKhachHang:id; hoTen:text (che token chứa `@` bằng `[đã ẩn]` sau khi xếp hạng); soDienThoai:text hoặc null (đã che theo PhoneMask); soLuot:int; tongTien:money |
 | CustomerReportRisk | warning:int; blocked:int; datNguongDeXuat:int. Ảnh chụp lúc gọi, độc lập khoảng ngày; cùng ngữ nghĩa E67 (`muc_canh_bao` hiện tại; `datNguongDeXuat` theo ngưỡng M2 `CUSTOMER_RISK_THRESHOLD`). |
 | RevenueReport | tongQuan:RevenueOverview; chuoi:RevenueBucket[] |
 | RevenueOverview | doanhThu:money; doanhThuTheoLoai:RevenueByType; thucThu:money; thuCoc:money; thuHoaDon:money; hoanCoc:money; congNo:RevenueDebtSnapshot; soHoaDon:int; giaTriTrungBinh:money hoặc null; soSanhKyTruoc:RevenueComparisonSet |
