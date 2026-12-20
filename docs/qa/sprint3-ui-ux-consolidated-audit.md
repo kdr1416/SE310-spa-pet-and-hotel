@@ -262,6 +262,7 @@ Phần này **bổ sung** cho §0–§8, không thay thế. Nhánh tách từ `d
 | 2G phát sinh | `b93e4da` | Thông báo lỗi báo cáo bảo bấm "Áp dụng" trong khi nút là "Xem báo cáo" |
 | Corrective R01 + R05 | `c5f0fb9` | Một hàm `refundable` cho nút hoàn cọc, số điền sẵn và validate; tra cứu hiện trạng thái hoàn cọc theo số tiền |
 | Corrective R02 + R03 + R04 | `39fb40e` | Một hàm `requestRemovePet` cho cả hai lối bỏ bé; một watcher cho thông báo thiếu quyền; chọn sẵn phòng Hotel không phụ thuộc danh sách Spa |
+| Minor fix R06 | commit `fix(booking): preserve entered pet data…` (sau `9971e59`) | `isBlankPet` dùng lại `hasPetData`: chọn hồ sơ đã lưu không còn ghi đè bé đang có ảnh tiêm chủng hoặc ghi chú dị ứng |
 
 ### 9.2 Bảng truy vết finding Wave 2 và retest
 
@@ -310,6 +311,7 @@ Phần này **bổ sung** cho §0–§8, không thay thế. Nhánh tách từ `d
 | W2-R03 | Corrective · `39fb40e` | `Phase2Navigation.spec.js` "W2-R03 a mounted layout keeps the denied notice…" (RED ở dòng 122 trước khi sửa) | KTV Spa · 375: đang ở `/staff/settings` → `/admin/reports` → về `/staff/care-tasks`, query đã xóa, thông báo hiện; điều hướng tiếp thì thông báo tắt | Hai watcher đua nhau làm mất thông báo khi đổi path → một watcher | Verified |
 | W2-R04 | Corrective · `39fb40e` | `LiveSpaBookingForm.spec.js` "W2-R04 preselects a Hotel room even when the Spa list is empty", "W2-R04 never preselects an inactive room or combo" | Khách · 375 `/booking?phong=1`: phòng "Phòng Tiêu Chuẩn" được chọn. Ca danh sách Spa rỗng chỉ có unit test (catalog live có dịch vụ) | Chọn sẵn bị bỏ khi danh sách Spa rỗng → khớp từng mã với danh sách active của chính nó | Verified |
 | W2-R05 (W2-D5) | Corrective · `c5f0fb9` | `Tracking.spec.js` describe "W2-R05 refund status in tracking" (RED 3 fail → GREEN 20/20; không render `lyDo`, `thamChieu`) | Khách · 390 `/tracking` đơn #1: "Đã hoàn toàn bộ cọc: 75.000 ₫", không có lý do hay mã tham chiếu | Không thấy việc hoàn cọc → thấy trạng thái và số tiền | Verified |
+| W2-R06 (Medium) | Minor fix · commit R06 | `LiveCustomerPetSuggestion.spec.js`: "W2-R06 picking a saved profile keeps a first pet that only has %s" (ghi chú dị ứng; ảnh tiêm chủng) RED 2 fail → GREEN; "W2-R06 a fully blank first pet is still replaced" | Lễ tân · 1440, form tạo đơn tại quầy trên môi trường demo (§9.4b): bé 1 chỉ có ghi chú dị ứng → chọn hồ sơ đã lưu → 2 bé, ghi chú bé 1 giữ nguyên; form trống → hồ sơ thay bé 1, còn 1 bé. Không gửi đơn | `isBlankPet` bỏ qua `vaccinationFile` và `ghiChuDiUng` nên bé có ảnh/ghi chú bị thay âm thầm → dùng chung quy tắc `hasPetData` với dialog bỏ bé; bé có `maThuCung` vẫn không bị thay | Verified |
 
 ### 9.3 Ma trận vai trò × viewport (màn hình, không tràn ngang, đúng một h1, không mã thô, không kẹt loading)
 
@@ -321,6 +323,8 @@ Phần này **bổ sung** cho §0–§8, không thay thế. Nhánh tách từ `d
 | Admin (13 màn ở §9.2) | Pass | Pass | Pass | Pass | Không kiểm (Admin không dùng điện thoại nhỏ trong demo) |
 
 ### 9.4 Luồng xuyên vai trò và kịch bản (backend live, DB tạm)
+
+> Bằng chứng ở mục này là **DB tạm** (PostgreSQL cô lập). Buổi diễn tập trên **môi trường demo** (Neon + cấu hình Supabase của demo) nằm riêng ở §9.4b.
 
 Revision: kịch bản ghi "corrective" chạy trên `39fb40e`; các kịch bản còn lại chạy ở vòng Wave 2 trước (`b012312`..`b93e4da`), không có thay đổi nào sau đó chạm vào màn hình liên quan. Không dùng mock; mọi request đi tới API Staging cô lập.
 
@@ -365,6 +369,32 @@ Revision: kịch bản ghi "corrective" chạy trên `39fb40e`; các kịch bả
 | Mobile 360/390 | §9.3 Khách, Lễ tân, KTV | Pass |
 | Admin 360 | Không kiểm (Admin không dùng màn nhỏ trong demo) | Không chạy |
 
+### 9.4b Diễn tập trên môi trường demo (Neon + Supabase của demo)
+
+**Revision:** code ở nhánh Wave 2 kèm fix R06 (working tree trên `9971e59`, nội dung giống commit R06). Cổng 5173/5022 không chạy, và checkout chính đang ở `develop` cũ hơn Wave 2, nên code mới chạy trên cổng riêng: FE 5181 → API 5122 (Staging), đọc cấu hình runtime từ `backend/.env` của demo. DB demo ở migration mới nhất, khớp nhánh. Tắt worker email/nhắc lịch/retention/hết hạn cọc và seeding cho tiến trình QA; không migration, không seed, không sửa dữ liệu có sẵn. Dữ liệu QA dùng tên "QA …" và email `@example.com`.
+
+**Nguyên nhân gốc lỗi ảnh:** API gọi `POST https://<project>.supabase.co/storage/v1/object/<bucket>/…` và nhận `HttpRequestException: No such host is known`. Tra DNS host project Supabase trong cấu hình demo trả **NXDOMAIN** trên cả DNS máy lẫn 8.8.8.8, trong khi `supabase.co` phân giải bình thường. Vậy project Supabase mà `.env` demo trỏ tới **không còn tồn tại**, có thể đã bị xóa hoặc đổi. Đây là lỗi cấu hình môi trường, không phải lỗi code; tên biến cấu hình (`Supabase:Storage:Url/Bucket/ServiceRoleKey`) khớp với `SupabaseFileStorage`. Không tự đổi cấu hình (ngoài phạm vi được phép). Demo thật trên 5022 dùng cùng `.env` nên gặp đúng lỗi này.
+
+| # | Bước | Vai trò · viewport | Kỳ vọng | Thực tế | Trạng thái |
+|---|---|---|---|---|---|
+| 1a | Đặt lịch kèm ảnh tiêm chủng | Khách · 390 | Tạo đơn, ảnh lưu | "Không thể truy cập kho lưu trữ ảnh.", nút gửi mở lại; DB không có đơn mới | **Blocked** (Supabase NXDOMAIN); đường lỗi Pass |
+| 1b | Đặt lịch không ảnh (1 bé, Tắm sấy vệ sinh, ca sáng hôm nay) | Khách · 390 | "Đủ chỗ…", tạm tính 200.000 ₫, lưu thành công | Đúng; màn "Đã lưu lịch hẹn" có mã tra cứu; DB: đơn mới PENDING | Pass |
+| 2 | Tra cứu | Khách · 390 | Chờ duyệt, SĐT che, đúng tạm tính | "Chờ duyệt", SĐT dạng `090 ••• …`, 200.000 ₫, 1 bé "Chưa tiếp nhận" | Pass |
+| 3 | Xác nhận đơn | Lễ tân · 1440 | Đơn chuyển CONFIRMED | "Xác nhận đơn" → DB CONFIRMED; tra cứu khách hiện "Đã xác nhận" | Pass |
+| 4 | Tiếp nhận đúng ca, có ảnh | Lễ tân · 1440 | Tiếp nhận thành công, ảnh lưu | Form tự chọn Ca Sáng (ca hiện tại), đề xuất đúng KTV; gửi kèm ảnh → "Không thể truy cập kho lưu trữ ảnh."; DB đơn vẫn CONFIRMED | **Blocked** (Supabase NXDOMAIN) |
+| 5 | KTV bắt đầu chăm sóc | KTV · — | — | Cần bước 4 (bé chưa tiếp nhận nên không có trên bảng KTV) | **Blocked** (phụ thuộc 4) |
+| 6 | Nhật ký chăm sóc có ảnh | KTV · — | — | Cần bước 4 và storage | **Blocked** |
+| 7 | READY | KTV · — | — | Cần bước 5 | **Blocked** |
+| 8 | Lập hóa đơn | Lễ tân · — | — | Chỉ lập khi bé READY | **Blocked** |
+| 9 | Thanh toán QA | Lễ tân · — | — | Cần bước 8 | **Blocked** |
+| 10 | Bàn giao | Lễ tân · — | — | Cần bước 9 | **Blocked** |
+| 11 | Khách đánh giá | Khách · — | — | Cần đơn hoàn tất | **Blocked** |
+| 12 | Trạng thái cuối | DB | — | Đơn QA dừng ở CONFIRMED, bé chưa tiếp nhận | Ghi nhận |
+| R06 | Chọn hồ sơ đã lưu khi bé 1 có ghi chú dị ứng / khi form trống | Lễ tân · 1440 (form tại quầy) | Giữ bé 1 và thêm bé 2 / thay bé 1 | Đúng cả hai; không gửi đơn | Pass |
+| Quyền | KTV vào `/staff/bookings` | KTV · 1440 | Bị chặn, có thông báo | Về "Thực hiện dịch vụ" kèm "Bạn không có quyền truy cập trang này…"; không có nút "Tạo đơn tại quầy" | Pass |
+
+Không chạy trên demo: đơn hỗn hợp Spa + Hotel và đơn nhiều bé (vẫn dừng ở tiếp nhận vì cùng lỗi storage; phần form đã có bằng chứng ở §9.4). Email do đơn QA tạo nằm ở outbox trạng thái PENDING (worker tắt khi diễn tập), gửi tới địa chỉ `@example.com`.
+
 **Quan sát ngoài phạm vi (không sửa):** lỗi tiếp nhận hiện trong hai vùng `role=alert` (panel form và `checkin-error-*`) nên trình đọc màn hình đọc hai lần (Low, a11y). URL tra cứu chứa tham số `code` (có từ trước, rủi ro lộ mã qua lịch sử trình duyệt; Low).
 
 ### 9.5 Finding mới và mục Deferred
@@ -389,10 +419,19 @@ Revision: kịch bản ghi "corrective" chạy trên `39fb40e`; các kịch bả
 | `git diff --check` | `39fb40e` và commit tài liệu | OK |
 | Backend `dotnet test` (DB tạm `petspa_testhost`) | `b93e4da` | 1380/1380 PASS. Wave 2 không đổi backend nên kết quả còn giá trị |
 | Review độc lập diff `ddb4b50..39fb40e` (frontend) | `39fb40e` | R01–R05 PASS, không Critical/High/Medium, không regression Wave 1. 2 Low không sửa: lỗi 409 bị thay bằng lỗi tải lại nếu tải danh sách cọc cũng hỏng; `savedAllergyNote` không làm mới (form không có đường làm mới nên không xảy ra) |
+| Test mục tiêu R06 (`LiveCustomerPetSuggestion`, `LiveSpaBookingForm`, `BookingForm`, `Phase2Navigation`) | commit R06 | 84/84 PASS (R06 RED 2 fail "expected length 2 but got 1" trước khi sửa) |
+| Vitest toàn bộ | commit R06 | 820/820 PASS, 70 file |
+| `npm run build` | commit R06 | OK |
+| `git diff --check` | commit R06 | OK |
 | Tích hợp | `39fb40e` | `ddb4b50` là tổ tiên; `origin/feat/sprint3-enterprise-readiness` không có commit nào ngoài HEAD; không xung đột |
 
 ### 9.7 Sẵn sàng PR và sẵn sàng demo (tách riêng)
 
-**PR readiness (code):** sẵn sàng. Không còn Critical/High mở trong phạm vi Wave 2; mọi Must có test và bằng chứng trình duyệt hoặc ghi rõ Blocked; không có regression Wave 1 ở các màn đã kiểm lại.
+**PR readiness (code):** READY FOR PR. Không còn Critical/High/Medium mở trong phạm vi Wave 2 (W2-R06 đã sửa, có regression test và đã kiểm trên UI demo); mọi Must có test và bằng chứng trình duyệt hoặc ghi rõ Blocked; không có regression Wave 1 ở các màn đã kiểm lại.
 
-**Demo readiness:** CONDITIONAL GO. Phần từ tiếp nhận tới đánh giá (bước 4–8 ở §9.4) chưa được kiểm trên trình duyệt vì môi trường cô lập không có storage ảnh. Wave 2 không đổi logic các bước này ngoài phần hiển thị đã có unit test, nhưng không ghi Pass. Điều kiện để GO: chạy lại bước 4–8 trên môi trường demo có Supabase (tiếp nhận có ảnh → chăm sóc → hóa đơn → thanh toán → bàn giao → đánh giá) trước buổi demo.
+**Demo readiness:** **NO-GO với cấu hình hiện tại.** Lý do là môi trường, không phải code: project Supabase trong `.env` demo không còn tồn tại (NXDOMAIN, §9.4b). Tiếp nhận bắt buộc ảnh nên cả luồng từ tiếp nhận tới đánh giá (bước 4–11) không chạy được trên demo. Đặt lịch, tra cứu, xác nhận, phân quyền và R06 đã Pass trên demo. Điều kiện để chuyển sang GO:
+
+1. Tech Lead cấp project/bucket Supabase hợp lệ cho `.env` demo.
+2. Chạy lại bước 1a và 4–11 ở §9.4b (đặt lịch có ảnh → tiếp nhận có ảnh → chăm sóc, nhật ký có ảnh → READY → hóa đơn → thanh toán QA → bàn giao → đánh giá), xác nhận ảnh hiển thị.
+
+Đơn QA đang ở CONFIRMED có thể dùng tiếp cho lần chạy lại.

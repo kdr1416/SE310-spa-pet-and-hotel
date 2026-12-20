@@ -515,7 +515,7 @@ watch([() => props.initialPhone, () => props.initialCustomerId], ([phone, custom
 }, { immediate: true });
 
 function isBlankPet(pet) {
-  return !pet.maThuCung && !pet.tenThuCung && !(pet.canNangKhaiBao > 0) && !(pet.serviceIds?.length) && !pet.comboId && !pet.roomId;
+  return !pet.maThuCung && !hasPetData(pet); // W2-R06: same "has data" rule as removal, so a photo or allergy note is never replaced
 }
 
 function toggleSuggestedPet(suggested) {

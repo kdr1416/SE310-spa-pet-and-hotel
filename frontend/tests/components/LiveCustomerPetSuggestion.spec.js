@@ -319,6 +319,36 @@ describe("LiveSpaBookingForm — remove suggested pet confirmation (T11)", () =>
     expect(wrapper.get('[data-testid="remove-pet-dialog"]').text()).toContain("Milo");
   });
 
+  it.each([
+    ["an allergy note", async (w) => w.get('input[maxlength="1000"]').setValue("Dị ứng phấn hoa")],
+    ["a vaccination photo", async (w) => {
+      const input = w.get('[data-testid="vaccination-upload"] input[type="file"]');
+      Object.defineProperty(input.element, "files", { value: [new File(["x"], "tiem.png", { type: "image/png" })] });
+      await input.trigger("change");
+    }],
+  ])("W2-R06 picking a saved profile keeps a first pet that only has %s", async (_, fill) => {
+    const wrapper = mount(LiveSpaBookingForm, { props: { internalMode: true } });
+    await flushPromises();
+    await fill(wrapper);
+    await wrapper.get('[data-testid="phone"]').setValue("0912345678");
+    await vi.advanceTimersByTimeAsync(300);
+    await flushPromises();
+    await wrapper.get('[data-testid="pet-suggestion-11"]').trigger("click");
+    expect(wrapper.findAll('input[maxlength="1000"]')).toHaveLength(2);
+    expect(wrapper.text()).toContain("Milo · Chó · Hồ sơ đã lưu");
+  });
+
+  it("W2-R06 a fully blank first pet is still replaced by the saved profile", async () => {
+    const wrapper = mount(LiveSpaBookingForm, { props: { internalMode: true } });
+    await flushPromises();
+    await wrapper.get('[data-testid="phone"]').setValue("0912345678");
+    await vi.advanceTimersByTimeAsync(300);
+    await flushPromises();
+    await wrapper.get('[data-testid="pet-suggestion-11"]').trigger("click");
+    expect(wrapper.findAll('input[maxlength="1000"]')).toHaveLength(1);
+    expect(wrapper.text()).toContain("Milo · Chó · Hồ sơ đã lưu");
+  });
+
   it("removes the pet after confirming in the dialog", async () => {
     const { wrapper, confirmSpy } = await withSelectedMilo();
     await wrapper.get('[data-testid="remove-pet-confirm"]').trigger("click");

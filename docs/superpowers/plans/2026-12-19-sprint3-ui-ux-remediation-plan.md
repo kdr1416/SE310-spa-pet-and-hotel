@@ -394,20 +394,22 @@ Các Task 9–15 dưới đây là bước chi tiết của các gói trên.
 | W2-R02 | `39fb40e` | Một hàm `requestRemovePet` cho cả hai lối bỏ bé | `LiveSpaBookingForm.spec.js`, `LiveCustomerPetSuggestion.spec.js` |
 | W2-R03 | `39fb40e` | Một watcher thay cho hai | `Phase2Navigation.spec.js` |
 | W2-R04 | `39fb40e` | Chọn sẵn Hotel không phụ thuộc danh sách Spa | `LiveSpaBookingForm.spec.js` |
+| W2-R06 (minor fix, APPROVE WITH MINOR FIX) | commit `fix(booking): preserve entered pet data…` | `isBlankPet` dùng lại `hasPetData`: chọn hồ sơ đã lưu không ghi đè bé có ảnh tiêm chủng hoặc ghi chú dị ứng; bé trống vẫn được thay | `LiveCustomerPetSuggestion.spec.js` (3 test W2-R06, RED trước khi sửa) |
 
 **Verification:**
-- Vitest 817/817 PASS.
+- Vitest 820/820 PASS (sau R06; trước R06 là 817/817).
 - `npm run build` OK.
 - `git diff --check` OK.
 - Backend 1380/1380 PASS; không đổi backend từ lúc chạy.
-- Trình duyệt và E2E: audit §9.2–§9.4.
+- Trình duyệt và E2E trên DB tạm: audit §9.2–§9.4.
+- Diễn tập trên môi trường demo: audit §9.4b. Đặt lịch, tra cứu, xác nhận, phân quyền và R06 Pass; từ tiếp nhận trở đi Blocked vì project Supabase trong cấu hình demo không còn tồn tại (NXDOMAIN).
 - Bảng tổng hợp: audit §9.6.
 
 **Còn lại sau Wave 2 (cần quyết định nghiệp vụ hoặc API, không mở Wave 3):**
 - **W2-D1:** thêm trường dị ứng vào E38 (đổi API contract).
 - **W2-D3:** ẩn khu hóa đơn trên đơn đã hủy.
 - **W2-D4:** tìm đơn toàn bộ (cần tham số API).
-- **Môi trường:** retest tiếp nhận → chăm sóc → hóa đơn → thanh toán → bàn giao → đánh giá trên môi trường demo có storage ảnh. Đây là điều kiện GO của buổi demo (audit §9.7).
+- **Môi trường:** cấp project/bucket Supabase hợp lệ cho cấu hình demo, rồi retest đặt lịch có ảnh, tiếp nhận → chăm sóc → hóa đơn → thanh toán → bàn giao → đánh giá. Đây là điều kiện để demo chuyển từ NO-GO sang GO (audit §9.7).
 - **Quan sát Low ngoài phạm vi:**
   - lỗi tiếp nhận được đọc hai lần vì có hai `role=alert`;
   - URL tra cứu chứa mã.
