@@ -5,6 +5,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using PetSpa.Api.Data;
 using PetSpa.Api.Services.Identity;
 using PetSpa.Core.Common;
@@ -171,6 +172,15 @@ public class ReviewsAndPhotoExceptionTests
         var created = await createRes.Content.ReadFromJsonAsync<ApiResponse<ReviewDto>>();
         created!.Data!.SoSao.Should().Be(5);
         created.Data.TrackingCode.Should().Be("TRK-V301");
+
+        // W2-E1: customer actions have no employee actor; 0 violates fk_audit_log_actor_id on PostgreSQL.
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            var audit = db.AuditLogSet.Single(x => x.HanhDong == "TRACKING_REVIEW_CREATE");
+            audit.ActorLoai.Should().Be("CUSTOMER");
+            audit.ActorId.Should().BeNull();
+        }
 
         // Second review for same booking -> 409 REVIEW_ALREADY_EXISTS
         var dupRes = await client.PostAsJsonAsync("/api/tracking/reviews", new CreateTrackingReviewRequest(
