@@ -109,9 +109,28 @@ UX-001 (dialog dịch vụ + query `dichVu`), 005 (thanh dính đáy mobile), 00
 - **Q-3:** giữ nguyên mã tra cứu cho KTV.
 - **Q-4:** Claude triển khai bằng subagent (Sonnet 5.5).
 
-## 8. Wave 2 (chỉ thiết kế, chưa triển khai)
+## 8. Wave 2 (đã triển khai 2026-12-20, nhánh `fix/s3-ui-ux-wave2`)
 
-Chi tiết gói 2A–2G, AC và effort ở plan. Nguyên tắc:
+Thiết kế ban đầu (giữ nguyên để đối chiếu). Chi tiết gói 2A–2G, AC và effort ở plan. Nguyên tắc:
 - Giữ 2 wave. PR2 `fix/s3-ui-ux-wave2` tách từ nhánh integration **sau khi** PR1 merge, không xếp chồng lên wave1.
 - Dùng lại Task 9–15; ứng viên mới (audit §8.2) gắn vào gói phù hợp, không tạo task trùng.
 - Không đổi state machine, filter semantics, schema, quyền hay dependency. Kiểm qua source không được ghi là Pass trên trình duyệt.
+
+### 8.1 Quyết định thực tế và điểm lệch so với thiết kế
+
+Kết quả kiểm chứng đầy đủ ở audit §9 (`docs/qa/sprint3-ui-ux-consolidated-audit.md`). Q-1..Q-3 ở §7 giữ nguyên, không có quyết định nghiệp vụ mới.
+
+- **Đúng thiết kế:** nhánh tách từ `ddb4b50` sau khi PR #91 merge; dùng lại Task 9–15; không đổi backend, schema, quyền, API contract hay dependency.
+- **Lệch 1, gói 2G:** phát sinh một sửa nhỏ ngoài danh sách ban đầu (copy lỗi báo cáo nhắc đúng nút "Xem báo cáo", `b93e4da`). Được thêm vì là lỗi copy trên luồng báo cáo đang kiểm.
+- **Lệch 2, vòng corrective sau review Tech Lead (W2-R01..R05):**
+  - **R01 hoàn cọc:** FE tính số khả dụng = `thucNhan − max(khauTru, giuLai) − danhHoan`, dùng chung cho nút, số điền sẵn và validate. DTO không có `TongTamTinh` nên đây là cận trên; backend vẫn là chốt cuối (409 → đóng form, tải lại).
+  - **R05 tra cứu hoàn cọc:** hiện trạng thái hoàn cọc từ `tienCoc.danhHoan`/`daHoan` đã có sẵn trong E08, không đổi contract. Chỉ hiện số tiền, không hiện lý do hay mã tham chiếu.
+  - **R02 bỏ thú cưng:** cả hai lối bỏ bé đi qua một hàm `requestRemovePet`.
+    - Bé có dữ liệu thì hỏi bằng dialog của app.
+    - Bé trống, hoặc bé gợi ý chưa sửa gì, thì bỏ ngay vì chọn lại là khôi phục được.
+  - **R03 thông báo thiếu quyền:** gộp hai watcher thành một để hết race.
+  - **R04 chọn sẵn Hotel:** không phụ thuộc danh sách Spa; mỗi mã khớp với danh sách active của chính nó.
+- **Giới hạn chấp nhận (W2-D1):** card KTV không hiện dị ứng khai báo lúc đặt lịch vì E38 không có trường này. Muốn có phải đổi API contract nên để ngoài Wave 2.
+- **Deferred:**
+  - W2-D3 (khu hóa đơn trên đơn đã hủy);
+  - W2-D4 (tìm toàn bộ cần API).

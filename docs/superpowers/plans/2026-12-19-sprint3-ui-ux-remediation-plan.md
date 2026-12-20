@@ -228,7 +228,7 @@ Phần trên là **kế hoạch gốc**, giữ nguyên để đối chiếu. Ph�
 
 ## Đợt 2 — PR2 `fix/s3-ui-ux-wave2` (polish, responsive, a11y)
 
-**CHƯA TRIỂN KHAI.** Chỉ bắt đầu sau khi Tech Lead duyệt PR1 và PR1 đã merge. Tách `fix/s3-ui-ux-wave2` từ nhánh integration lúc đó. Effort ≈ 3–4 ngày (bản cũ ước 1,5 ngày khi chưa có 2A/2C/2D/2E). Rollback: revert PR, vì chỉ có FE, không migration.
+**ĐÃ TRIỂN KHAI VÀ ĐÃ QUA VÒNG CORRECTIVE (2026-12-20), chờ Tech Lead review cuối trước khi push/PR. Kết quả ở mục "Kết quả Wave 2" cuối đợt.** Nhánh `fix/s3-ui-ux-wave2` tách từ `ddb4b50` sau khi PR1 (#91) merge. Commit, bằng chứng và trạng thái từng finding: audit §9. Kế hoạch gốc giữ nguyên bên dưới để đối chiếu. Effort ≈ 3–4 ngày (bản cũ ước 1,5 ngày khi chưa có 2A/2C/2D/2E). Rollback: revert PR, vì chỉ có FE, không migration.
 
 **Quy tắc chung:**
 - Mục đánh dấu *ứng viên* mới chỉ thấy qua source hoặc một lần trên trình duyệt. Phải tái hiện trước khi sửa; không tái hiện được thì ghi "Không tái hiện" và bỏ.
@@ -370,6 +370,49 @@ Các Task 9–15 dưới đây là bước chi tiết của các gói trên.
 - [ ] `npm test`, `npm run build` PASS.
 - [ ] Trình duyệt 1440/1366/768/390/360 cho public và (khi có phiên) nội bộ; Tab qua form đặt lịch; bật reduced-motion.
 - [ ] Mở PR2.
+
+### Kết quả Wave 2 (ghi sau khi làm; kế hoạch gốc ở trên không sửa)
+
+**Gói và task:**
+
+| Gói / Task | Commit | Kết quả |
+|---|---|---|
+| 2A audit nội bộ | (tài liệu) | Xong. Ứng viên §8.2 đã xác nhận và gắn vào 2C–2F. Luồng tiếp nhận → đánh giá vẫn Blocked, nhưng lý do mới là storage ảnh (audit §9.4), không phải thiếu ca |
+| 2B / T9, T10, T11 | `db38c8b` | Xong, Verified |
+| 2C / T13 | `b012312`, `e9d7e47` | Xong, Verified. Filter "Tất cả" = bỏ tham số trạng thái, không thêm endpoint |
+| 2D | `5eedc3d` | Nhãn vai trò Verified. Ghi chú sức khỏe trên card: Fixed (unit test), Blocked trên trình duyệt. Dị ứng lúc đặt lịch: Accepted limitation W2-D1 |
+| 2E / T12 | `f1ac34d` | Xong, Verified |
+| 2F / T14 | `f1ac34d`, `e9cda6e` | Xong, Verified |
+| 2G / T15 | `b93e4da` + tài liệu | Gate chạy xong: test, build, trình duyệt, review độc lập. Chưa mở PR2 theo yêu cầu, chờ Tech Lead review cuối |
+
+**Corrective sau review Tech Lead (REQUEST CHANGES):**
+
+| Mục | Commit | Thay đổi | Test |
+|---|---|---|---|
+| W2-R01 (+R05) | `c5f0fb9` | Một hàm số hoàn khả dụng cho nút, số điền sẵn và validate; không trừ `daHoan` hai lần; 409 → tải lại | `LiveDepositsAndHandoverExceptions.spec.js` |
+| W2-R05 | `c5f0fb9` | Tra cứu hiện đang xử lý / một phần / toàn bộ kèm số tiền, không lộ thông tin nội bộ | `Tracking.spec.js` |
+| W2-R02 | `39fb40e` | Một hàm `requestRemovePet` cho cả hai lối bỏ bé | `LiveSpaBookingForm.spec.js`, `LiveCustomerPetSuggestion.spec.js` |
+| W2-R03 | `39fb40e` | Một watcher thay cho hai | `Phase2Navigation.spec.js` |
+| W2-R04 | `39fb40e` | Chọn sẵn Hotel không phụ thuộc danh sách Spa | `LiveSpaBookingForm.spec.js` |
+
+**Verification:**
+- Vitest 817/817 PASS.
+- `npm run build` OK.
+- `git diff --check` OK.
+- Backend 1380/1380 PASS; không đổi backend từ lúc chạy.
+- Trình duyệt và E2E: audit §9.2–§9.4.
+- Bảng tổng hợp: audit §9.6.
+
+**Còn lại sau Wave 2 (cần quyết định nghiệp vụ hoặc API, không mở Wave 3):**
+- **W2-D1:** thêm trường dị ứng vào E38 (đổi API contract).
+- **W2-D3:** ẩn khu hóa đơn trên đơn đã hủy.
+- **W2-D4:** tìm đơn toàn bộ (cần tham số API).
+- **Môi trường:** retest tiếp nhận → chăm sóc → hóa đơn → thanh toán → bàn giao → đánh giá trên môi trường demo có storage ảnh. Đây là điều kiện GO của buổi demo (audit §9.7).
+- **Quan sát Low ngoài phạm vi:**
+  - lỗi tiếp nhận được đọc hai lần vì có hai `role=alert`;
+  - URL tra cứu chứa mã.
+
+**Effort thực tế:** khoảng 3,5 ngày, gồm vòng corrective.
 
 ---
 

@@ -244,3 +244,155 @@ Phần này **bổ sung** cho baseline ở §0–§7, không thay thế. Baselin
 - Màn hóa đơn, `/admin/reports`, `/admin/settings`, Outbox: chỉ có unit test.
 - Màn nội bộ ở 360: chưa kiểm (đã kiểm 390 cho `/staff/care-tasks`, 768 cho tài chính).
 - Hủy, no-show, hoàn cọc, double-click, dữ liệu dài: chưa chạy (§6 bước 6, 7, 9).
+
+## 9. Sau khắc phục Wave 2 (2026-12-20, nhánh `fix/s3-ui-ux-wave2`)
+
+Phần này **bổ sung** cho §0–§8, không thay thế. Nhánh tách từ `ddb4b50` (PR #91 đã merge vào `feat/sprint3-enterprise-readiness`). Chỉ đổi FE và tài liệu; không đổi backend, schema, auth, quyền, API contract hay dependency.
+
+**Môi trường kiểm chứng:** giống §8. FE cô lập 127.0.0.1:5181 → API 127.0.0.1:5122 (Staging) → PostgreSQL tạm `127.0.0.1:55432`. Không chạm 5173/5022 hay Neon. SMTP để trống nên không gửi email thật. Mã tra cứu và SĐT được che trong tài liệu này.
+
+### 9.1 Commit theo gói
+
+| Gói | Commit | Nội dung chính |
+|---|---|---|
+| 2B Customer | `db38c8b` | Chọn sẵn dịch vụ từ `/services` (`?dichVu=`), thanh gửi dính đáy dưới `lg`, dialog bỏ bé trong app, nút "Chọn ảnh", `scroll-mb-28`, giá dialog dùng chung `formatCatalogPrice` |
+| 2C Lễ tân | `b012312`, `e9d7e47` | Filter "Tất cả" (bỏ tham số trạng thái), preset Hôm nay/Ngày mai/Chờ xác nhận, tìm trong trang, card đủ thông tin, khu thao tác nguy hiểm tách riêng, xóa thông báo cũ khi bắt đầu thao tác mới, tên phòng thay `#id`, `novalidate` cho form tiếp nhận, nhãn nút đóng "Đóng"; heading card là h3 |
+| 2D KTV Spa | `5eedc3d` | Nhãn "Nhân viên spa" cho phiên có CARE_UPDATE mà không có BOOKING_APPROVE; ghi chú sức khỏe lúc tiếp nhận hiện trên card |
+| 2E/2F Dùng chung, Admin, a11y | `f1ac34d`, `e9cda6e` | T12 thông báo thiếu quyền; mỗi trang một h1; form phụ phí chỉ hiện khi đơn CONFIRMED/IN_PROGRESS; nhãn vai trò thay mã; copy lỗi mạng; "Không gian làm việc"; `motion-reduce`; `aria-label` menu theo state; bỏ `border-l-4`; bỏ caption ảnh hero; touch target 44px |
+| 2G phát sinh | `b93e4da` | Thông báo lỗi báo cáo bảo bấm "Áp dụng" trong khi nút là "Xem báo cáo" |
+| Corrective R01 + R05 | `c5f0fb9` | Một hàm `refundable` cho nút hoàn cọc, số điền sẵn và validate; tra cứu hiện trạng thái hoàn cọc theo số tiền |
+| Corrective R02 + R03 + R04 | `39fb40e` | Một hàm `requestRemovePet` cho cả hai lối bỏ bé; một watcher cho thông báo thiếu quyền; chọn sẵn phòng Hotel không phụ thuộc danh sách Spa |
+
+### 9.2 Bảng truy vết finding Wave 2 và retest
+
+Định nghĩa trạng thái (dùng chung cho §9):
+
+- **Verified**: đã sửa, có test tự động, đã kiểm trên trình duyệt với backend live.
+- **Fixed**: đã sửa, có test tự động, chưa kiểm được trên trình duyệt (ghi lý do).
+- **Pass**: kịch bản đã chạy thật trên trình duyệt và đúng kỳ vọng.
+- **Blocked**: không chạy được vì môi trường (ghi lý do và bằng chứng); không tính là Pass.
+- **Không chạy**: chưa thực hiện ở vòng này; không tính là Pass.
+- **Accepted limitation**: giữ nguyên có chủ ý, có lý do.
+- **Deferred**: cần quyết định nghiệp vụ hoặc API, chuyển ra ngoài Wave 2.
+- **Expected**: đúng quy tắc nghiệp vụ.
+
+| ID | Gói · commit | Test | Trình duyệt (vai trò · viewport) | Trước → Sau | Trạng thái |
+|---|---|---|---|---|---|
+| QA-S3-01 / UX-001 | 2B · `db38c8b` | `LiveSpaBookingForm.spec.js` (chọn sẵn chỉ bé 1, một lần, không ghi đè; bỏ qua SPA_ADVANCED và mã sai; bỏ qua ở chế độ nội bộ) | Khách · 390: Chi tiết → "Đặt lịch" sang `/booking?dichVu=1`, "Tắm sấy vệ sinh" được chọn; dialog đóng | CTA không mang dịch vụ, giá thiếu "Từ" → chọn sẵn, giá giống card | Verified |
+| UX-005 | 2B · `db38c8b` | `LiveSpaBookingForm.spec.js` (thanh dính đáy dùng chung form, không có ở chế độ nội bộ) | Khách · 360/390: thanh tạm tính + nút gửi dính đáy; input không bị che (`scroll-mb-28`) | Nút gửi ở y≈2914 → luôn thấy | Verified |
+| UX-006 | 2B · `db38c8b` | `LiveSpaBookingForm.spec.js` | Khách · 390 | "Choose File" → "Chọn ảnh" kèm tên file | Verified |
+| UX-007 | 2B · `db38c8b`, sửa tiếp ở W2-R02 `39fb40e` | `LiveCustomerPetSuggestion.spec.js`, `LiveSpaBookingForm.spec.js` (describe "W2-R02") | Khách · 390 (lối bỏ chọn bé gợi ý, vòng trước) và 375 (lối nút "Bỏ thú cưng", vòng corrective): cả hai lối đều qua cùng dialog | `window.confirm` → dialog của app cho cả hai lối | Verified |
+| UX-008 (T12) | 2E · `f1ac34d` | `Phase2Navigation.spec.js` (+4: redirect kèm `denied=1`, không loop khi home bị chặn, 401 về login, query bị xóa) | KTV Spa · 1440: vào `/admin/overview` → về `/staff/care-tasks`, alert "Bạn không có quyền truy cập trang này…", query đã xóa | Redirect âm thầm → có thông báo | Verified |
+| UX-017 | 2E · `f1ac34d` | — (chỉ kiểm trên trình duyệt) | Mọi vai trò: "Không gian làm việc", không còn "Hub" | | Verified |
+| UX-018 | 2F · `f1ac34d` | — | Lịch làm việc · 1440 | `border-l-4` → nền trạng thái | Verified |
+| UX-019 / T13 | 2C · `b012312` | `LiveSpaBookingDetail.spec.js` (khu nguy hiểm sau thao tác theo bé, nút `btn-danger`) | Lễ tân · 390: Hủy/No-show nằm cuối, tách khỏi thao tác hằng ngày | | Verified |
+| UX-020 | 2F · `f1ac34d` | — | Khách · 1440/360: bỏ caption ảnh hero | | Verified |
+| UX-021 | 2F · `f1ac34d` | `Phase2Navigation.spec.js` | Khách · 390: "Mở menu" ↔ "Đóng menu", nút 44px | | Verified |
+| §8.2 filter "Tất cả" | 2C · `b012312` | `LiveBookingWorkspace.spec.js` (không gửi `trangThai`, không gửi ALL, reset trang; preset; card) | Lễ tân · 390/1366 | | Verified |
+| §8.2 thông báo cũ sau thao tác | 2C · `b012312` | `LiveSpaBookingDetail.spec.js` (xóa thông báo thu cọc khi xác nhận đơn) | Lễ tân · 390: xác nhận đơn chỉ hiện "Đã xác nhận đơn." | | Verified |
+| §8.2 "Phòng #1" | 2C · `b012312` | `LiveSpaBookingDetail.spec.js` | Lễ tân · 390: hiện tên phòng | | Verified |
+| §8.2 mã vai trò thô | 2E · `f1ac34d` | `EmployeePermissionEditor.spec.js` | Admin · 1440 `/admin/staff` | Mã → nhãn tiếng Việt | Verified |
+| §8.2 copy lỗi mạng | 2F · `f1ac34d` | `sprint1HybridRouting.spec.js` | Đã kiểm ở W1 bằng mô phỏng lỗi mạng trên tracking | "Backend .NET" → "Không kết nối được hệ thống. Kiểm tra mạng rồi thử lại." | Fixed (unit test) |
+| §8.2 tooltip native form tiếp nhận | 2C/2F · `b012312` | — (chỉ kiểm trên trình duyệt) | Lễ tân · 390: gửi trống → alert trong app, có focus, không có tooltip tiếng Anh | | Verified |
+| 2A: nhãn vai trò KTV | 2D · `5eedc3d` | `auth.spec.js` | KTV · 390: "Nhân viên spa" | | Verified |
+| 2A: ghi chú sức khỏe trên card KTV | 2D · `5eedc3d` | `CareBoard.spec.js` | Không kiểm được: tiếp nhận trả 503 `STORAGE_UNAVAILABLE` nên không có card chăm sóc mới (§9.4) | | Fixed (unit test; Blocked trên trình duyệt) |
+| 2A: nhiều h1 trên một trang | 2E · `f1ac34d`, `e9d7e47` | `headingOutline.spec.js` | 13 màn Admin + màn Lễ tân/KTV ở 1440/1366/768/390/360: đúng một h1 | 2 h1 → 1 | Verified |
+| 2A: form phụ phí trên đơn PENDING | 2E · `f1ac34d` | `LiveFeeAndInvoice.spec.js` (`it.each` 5 trạng thái) | Lễ tân · 390: đơn PENDING không còn form tạo phụ phí | Form hiện rồi backend trả lỗi → ẩn form | Verified |
+| 2A: touch target < 44px | 2F · `e9cda6e` | — | Lễ tân/KTV/Admin · 360 | | Verified |
+| 2G: copy lỗi báo cáo | 2G · `b93e4da` | `AdminReports.spec.js` (câu hướng dẫn khớp nhãn nút thật) | Admin · 1440: khoảng 111 ngày → "…bấm Xem báo cáo để xem và xuất CSV." | "bấm Áp dụng" → "bấm Xem báo cáo" | Verified |
+| M11 | W1 `f7f549c` | đã có | Khách · 390: gửi trống → summary 7 link, focus summary; nhập tên → còn 6 link | | Verified (trước là Partial) |
+| M12 | W1 `f7f549c` | đã có | Khách · 390: tra cứu đơn đã hủy, cọc đã thu → "Thông tin đặt cọc", "Đã nhận đủ cọc" | | Verified (trước là Partial) |
+| M13 | W1 commit M13 | đã có | Khách · 390: chọn dịch vụ + ca → "Đủ chỗ…", summary validation vẫn giữ các lỗi còn lại | | Verified (trước là Partial) |
+| QA-S3-10 (CSV khi lỗi) | W1 `ef36720`, 2G `b93e4da` | `AdminReports.spec.js` | Admin · 1440: lỗi 92 ngày hiện hướng dẫn sửa; nút CSV chỉ hiện khi có dữ liệu | | Verified |
+| QA-S3-10 (offline) | — | — | Trang lỗi trắng khi mất mạng lúc tải trang là hành vi trình duyệt; xử lý cần PWA/service worker, nằm ngoài phạm vi | | Deferred (ngoài phạm vi: PWA) |
+| W2-R01 (W2-D2) | Corrective · `c5f0fb9` | `LiveDepositsAndHandoverExceptions.spec.js` describe "W2-R01 refund availability" (17/17: 4 ca không hiện nút, 5 ca điền sẵn, chặn vượt mức không gọi API, 409 `AMOUNT_MISMATCH` đóng form và tải lại) | Admin · 1440 `/admin/finance`: cọc #1 đã hoàn đủ → không có nút hoàn cọc | Nút hiện và điền 75.000 khi không còn gì để hoàn, trừ `daHoan` hai lần → số khả dụng = `thucNhan − max(khauTru, giuLai) − danhHoan`; backend vẫn là chốt cuối | Verified |
+| W2-R02 (UX-007) | Corrective · `39fb40e` | `LiveSpaBookingForm.spec.js` describe "W2-R02" (3 test) + test "stable key" cập nhật; `LiveCustomerPetSuggestion.spec.js` (bé gợi ý chưa sửa gì bỏ ngay, có cân nặng thì hỏi) | Khách · 375: bé trống bỏ ngay; bé có phòng → dialog "Bỏ thú cưng 1 khỏi đơn?…", `aria-modal=true`, có nhãn; Escape giữ cả hai bé; focus vào dialog sau transition; Tab tới "Bỏ khỏi đơn" + Enter → bỏ đúng bé; còn một bé thì ẩn nút bỏ | Nút "Bỏ" xóa ngay không hỏi → hỏi khi bé có dữ liệu | Verified |
+| W2-R03 | Corrective · `39fb40e` | `Phase2Navigation.spec.js` "W2-R03 a mounted layout keeps the denied notice…" (RED ở dòng 122 trước khi sửa) | KTV Spa · 375: đang ở `/staff/settings` → `/admin/reports` → về `/staff/care-tasks`, query đã xóa, thông báo hiện; điều hướng tiếp thì thông báo tắt | Hai watcher đua nhau làm mất thông báo khi đổi path → một watcher | Verified |
+| W2-R04 | Corrective · `39fb40e` | `LiveSpaBookingForm.spec.js` "W2-R04 preselects a Hotel room even when the Spa list is empty", "W2-R04 never preselects an inactive room or combo" | Khách · 375 `/booking?phong=1`: phòng "Phòng Tiêu Chuẩn" được chọn. Ca danh sách Spa rỗng chỉ có unit test (catalog live có dịch vụ) | Chọn sẵn bị bỏ khi danh sách Spa rỗng → khớp từng mã với danh sách active của chính nó | Verified |
+| W2-R05 (W2-D5) | Corrective · `c5f0fb9` | `Tracking.spec.js` describe "W2-R05 refund status in tracking" (RED 3 fail → GREEN 20/20; không render `lyDo`, `thamChieu`) | Khách · 390 `/tracking` đơn #1: "Đã hoàn toàn bộ cọc: 75.000 ₫", không có lý do hay mã tham chiếu | Không thấy việc hoàn cọc → thấy trạng thái và số tiền | Verified |
+
+### 9.3 Ma trận vai trò × viewport (màn hình, không tràn ngang, đúng một h1, không mã thô, không kẹt loading)
+
+| Vai trò | 1440 | 1366 | 768 | 390 | 360 |
+|---|---|---|---|---|---|
+| Khách (`/`, `/services`, `/booking`, `/tracking`) | Pass | Pass | Pass | Pass | Pass |
+| Lễ tân (tổng quan, danh sách đơn, lịch, tài khoản) | Pass | Pass | Pass | Pass | Pass |
+| KTV Spa (công việc chăm sóc, lịch, tài khoản) | Pass | Pass | Pass | Pass | Pass |
+| Admin (13 màn ở §9.2) | Pass | Pass | Pass | Pass | Không kiểm (Admin không dùng điện thoại nhỏ trong demo) |
+
+### 9.4 Luồng xuyên vai trò và kịch bản (backend live, DB tạm)
+
+Revision: kịch bản ghi "corrective" chạy trên `39fb40e`; các kịch bản còn lại chạy ở vòng Wave 2 trước (`b012312`..`b93e4da`), không có thay đổi nào sau đó chạm vào màn hình liên quan. Không dùng mock; mọi request đi tới API Staging cô lập.
+
+**Giới hạn môi trường quan trọng:** ảnh chỉ lưu qua Supabase (`SupabaseFileStorage`), là dịch vụ bên ngoài. Môi trường cô lập không cấu hình storage nên mọi upload trả **503 `STORAGE_UNAVAILABLE`**. Form tiếp nhận bắt buộc có ảnh, nên tiếp nhận và mọi bước sau nó không chạy được. Không cấu hình Supabase thật (phá cô lập) và không chèn dữ liệu thẳng vào DB (bỏ qua business rule).
+
+**Luồng chính:**
+
+| # | Bước | Vai trò · viewport | Kết quả quan sát | Trạng thái |
+|---|---|---|---|---|
+| 1 | Đặt lịch Spa, cọc tắt (đơn mới, 2 dịch vụ, ca sáng hôm nay) | Khách · 390 | Báo "Đủ chỗ…", tạm tính 270.000 ₫; gửi → 201, màn thành công có mã tra cứu | Pass (corrective) |
+| 2 | Tra cứu đơn vừa đặt | Khách · 390 | Trạng thái chờ duyệt, SĐT bị che, đúng tổng tiền, không có khu cọc (cọc tắt) | Pass (corrective) |
+| 3 | Lễ tân xác nhận đơn | Lễ tân · 1440 | Đơn hiện "08:00 · Chờ duyệt" → "Xác nhận đơn" → "Đã xác nhận đơn." | Pass (corrective) |
+| 4 | Tiếp nhận đúng ca | Lễ tân · 1440 | Gợi ý "Chỉ đánh dấu vắng hẹn sau 12:30" đúng ca; form đủ trường → `POST …/check-in` trả 503 `STORAGE_UNAVAILABLE` | **Blocked** (storage) |
+| 5 | KTV chăm sóc → hoàn tất (READY) | KTV · 390 | Cần bước 4 | **Blocked** (phụ thuộc bước 4) |
+| 6 | Lập hóa đơn → thanh toán | Lễ tân · 1440 | Cần bước 5 | **Blocked** (phụ thuộc bước 4) |
+| 7 | Bàn giao | Lễ tân · 1440 | Cần bước 6 | **Blocked** (phụ thuộc bước 4) |
+| 8 | Khách đánh giá | Khách · 390 | Cần bước 7 | **Blocked** (phụ thuộc bước 4) |
+
+**Kịch bản:**
+
+| Kịch bản | Bằng chứng | Trạng thái |
+|---|---|---|
+| Spa | Luồng chính bước 1–3 | Pass |
+| Hotel | Đơn Hotel tạo và xác nhận ở vòng trước; corrective: `/booking?phong=1` chọn sẵn phòng (R04); no-show đơn Hotel (bên dưới) | Pass |
+| Đơn hỗn hợp Spa + Hotel | Không gửi đơn hỗn hợp ở vòng này | Không chạy |
+| Nhiều bé | Form 2 bé, bỏ bé (R02) ở 375; chưa gửi đơn nhiều bé ở vòng corrective | Pass (form) · Không chạy (gửi đơn) |
+| Cọc bật, thu cọc | Vòng trước: đơn có cọc 75.000 ₫, thu đủ; tra cứu hiện "Đã nhận đủ cọc" (M12) | Pass |
+| Cọc tắt | Luồng chính bước 2: không có khu cọc | Pass |
+| Hoàn cọc | Vòng trước: hủy đơn có cọc → lệnh hoàn tạo và xác nhận (đã hoàn). Corrective: Admin 1440 không còn nút hoàn cho cọc đã hoàn đủ (R01); tra cứu hiện "Đã hoàn toàn bộ cọc: 75.000 ₫" (R05) | Pass |
+| Hủy đơn | Vòng trước: hủy đơn có cọc; từ chối đơn có lý do | Pass |
+| No-show | Corrective · Lễ tân 1440: đơn Hotel đã xác nhận, quá giờ ca → chọn "Khách không đến (No-show)" → dialog xác nhận → "Đã cập nhật hủy đơn thành công."; DB: CANCELLED, loại NO_SHOW | Pass |
+| Upload ảnh | Đặt lịch kèm ảnh tiêm phòng và tiếp nhận đều trả 503; app hiện "Không thể truy cập kho lưu trữ ảnh." và mở lại nút | **Blocked** (storage); đường lỗi Pass |
+| Phụ phí | Vòng trước: đơn PENDING không có form phụ phí. Thêm phụ phí trên đơn CONFIRMED chưa chạy | Pass (ẩn) · Không chạy (thêm) |
+| Double click | Corrective: gửi đặt lịch bấm đúp → đúng 1 POST. Vòng trước: bấm đúp "Xác nhận đơn" → 1 POST | Pass |
+| Replay / idempotency | Không phát lại request thủ công | Không chạy |
+| Lỗi mạng | W1: mô phỏng lỗi mạng trên tra cứu; corrective: lỗi 503 thật hiện thông báo và cho thử lại | Pass |
+| Báo cáo | Admin 1440: khoảng > 92 ngày → hướng dẫn "bấm Xem báo cáo"; CSV chỉ hiện khi có dữ liệu | Pass |
+| Cài đặt, Outbox | Admin 13 màn ở 1440/1366/768/390 mở được, đúng một h1, không mã thô (§9.3) | Pass |
+| Phân quyền | KTV vào trang Admin → về trang chính kèm thông báo (T12, R03) | Pass |
+| M11, M12, M13 | §9.2 | Pass |
+| R01–R05 | §9.2 | Pass |
+| Mobile 360/390 | §9.3 Khách, Lễ tân, KTV | Pass |
+| Admin 360 | Không kiểm (Admin không dùng màn nhỏ trong demo) | Không chạy |
+
+**Quan sát ngoài phạm vi (không sửa):** lỗi tiếp nhận hiện trong hai vùng `role=alert` (panel form và `checkin-error-*`) nên trình đọc màn hình đọc hai lần (Low, a11y). URL tra cứu chứa tham số `code` (có từ trước, rủi ro lộ mã qua lịch sử trình duyệt; Low).
+
+### 9.5 Finding mới và mục Deferred
+
+| ID | Mô tả | Sev | Lý do / xử lý | Đề xuất | Trạng thái |
+|---|---|---|---|---|---|
+| W2-D1 | Card KTV không hiện dị ứng khách khai báo lúc đặt lịch. Card chỉ hiện ghi chú sức khỏe lễ tân nhập lúc tiếp nhận, nên KTV chỉ biết dị ứng nếu lễ tân chép lại vào ghi chú đó | Medium | DTO chăm sóc (E38) không có trường dị ứng; thêm vào là đổi API contract | Đề xuất bổ sung trường vào E38 qua quy trình contract | Accepted limitation |
+| W2-D2 | Admin tài chính: nút "Tạo lệnh hoàn cọc" vẫn hiện và điền sẵn 75.000 khi toàn bộ cọc đã được giữ cho lệnh hoàn tự tạo; bấm thì backend trả 409 | Medium | Cần quy tắc FE suy ra số khả dụng; rủi ro lệch backend | Ẩn nút hoặc điền `danhHoan` còn lại khi backend trả sẵn số khả dụng | Resolved bởi W2-R01 (`c5f0fb9`) |
+| W2-D3 | Đơn CANCELLED vẫn hiện khu "Hóa đơn và bàn giao" với câu "Chỉ lập hóa đơn khi…" | Low | Không sai dữ liệu, chỉ thừa | Ẩn khu này khi đơn đã hủy | Deferred |
+| W2-D4 | Tìm kiếm ở danh sách đơn chỉ lọc trong trang đã tải | Low | Tìm toàn bộ cần tham số API mới | Nhãn đã ghi rõ "Tìm trong trang" | Deferred (cần API tìm toàn bộ) |
+| W2-D5 | Trang tra cứu của khách không thể hiện việc cọc đã được hoàn | Low | Cần xác minh DTO E08 có trường hoàn cọc không | Xác minh contract rồi quyết định | Resolved bởi W2-R05 (`c5f0fb9`): E08 đã có `tienCoc.danhHoan`/`daHoan`, không cần đổi contract |
+| W2-D6 | `ScheduleRosterAndCalendar.spec.js` fail một lần khi chạy cả bộ, chạy lại 3/3 PASS | Low (flaky) | Có từ trước, Wave 2 không đụng file này | Theo dõi; tăng timeout hoặc `flushPromises` nếu lặp lại | Không tái hiện: lần chạy cả bộ ở `39fb40e` PASS 817/817; không tăng timeout. Theo dõi tiếp |
+
+### 9.6 Kiểm chứng tự động
+
+| Kiểm tra | Revision | Kết quả |
+|---|---|---|
+| Test mục tiêu R01 + R05 (`LiveDepositsAndHandoverExceptions`, `Tracking`) | `c5f0fb9` | 37/37 PASS (R05 RED 3 fail trước khi sửa) |
+| Test mục tiêu R02–R04 (`LiveSpaBookingForm`, `LiveCustomerPetSuggestion`, `Phase2Navigation`) | `39fb40e` | 77/77 PASS (R03 RED trước khi sửa) |
+| Vitest toàn bộ | `39fb40e` | 817/817 PASS, 70 file; `ScheduleRosterAndCalendar` không flaky |
+| `npm run build` | `39fb40e` | OK |
+| `git diff --check` | `39fb40e` và commit tài liệu | OK |
+| Backend `dotnet test` (DB tạm `petspa_testhost`) | `b93e4da` | 1380/1380 PASS. Wave 2 không đổi backend nên kết quả còn giá trị |
+| Review độc lập diff `ddb4b50..39fb40e` (frontend) | `39fb40e` | R01–R05 PASS, không Critical/High/Medium, không regression Wave 1. 2 Low không sửa: lỗi 409 bị thay bằng lỗi tải lại nếu tải danh sách cọc cũng hỏng; `savedAllergyNote` không làm mới (form không có đường làm mới nên không xảy ra) |
+| Tích hợp | `39fb40e` | `ddb4b50` là tổ tiên; `origin/feat/sprint3-enterprise-readiness` không có commit nào ngoài HEAD; không xung đột |
+
+### 9.7 Sẵn sàng PR và sẵn sàng demo (tách riêng)
+
+**PR readiness (code):** sẵn sàng. Không còn Critical/High mở trong phạm vi Wave 2; mọi Must có test và bằng chứng trình duyệt hoặc ghi rõ Blocked; không có regression Wave 1 ở các màn đã kiểm lại.
+
+**Demo readiness:** CONDITIONAL GO. Phần từ tiếp nhận tới đánh giá (bước 4–8 ở §9.4) chưa được kiểm trên trình duyệt vì môi trường cô lập không có storage ảnh. Wave 2 không đổi logic các bước này ngoài phần hiển thị đã có unit test, nhưng không ghi Pass. Điều kiện để GO: chạy lại bước 4–8 trên môi trường demo có Supabase (tiếp nhận có ảnh → chăm sóc → hóa đơn → thanh toán → bàn giao → đánh giá) trước buổi demo.
