@@ -425,7 +425,7 @@ public sealed class TrackingService(
 
             db.AuditLogSet.Add(new AuditLog
             {
-                ActorId = 0,
+                ActorId = null,
                 ActorLoai = "CUSTOMER",
                 HanhDong = "TRACKING_REVIEW_CREATE",
                 LoaiDoiTuong = "DanhGia",

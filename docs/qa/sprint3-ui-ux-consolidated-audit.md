@@ -375,6 +375,10 @@ Revision: kịch bản ghi "corrective" chạy trên `39fb40e`; các kịch bả
 
 **Nguyên nhân gốc lỗi ảnh:** API gọi `POST https://<project>.supabase.co/storage/v1/object/<bucket>/…` và nhận `HttpRequestException: No such host is known`. Tra DNS host project Supabase trong cấu hình demo trả **NXDOMAIN** trên cả DNS máy lẫn 8.8.8.8, trong khi `supabase.co` phân giải bình thường. Vậy project Supabase mà `.env` demo trỏ tới **không còn tồn tại**, có thể đã bị xóa hoặc đổi. Đây là lỗi cấu hình môi trường, không phải lỗi code; tên biến cấu hình (`Supabase:Storage:Url/Bucket/ServiceRoleKey`) khớp với `SupabaseFileStorage`. Không tự đổi cấu hình (ngoài phạm vi được phép). Demo thật trên 5022 dùng cùng `.env` nên gặp đúng lỗi này.
 
+> **Đính chính (20/12/2026):** NXDOMAIN là do project Supabase bị **tạm dừng (paused)**, không phải bị xóa. Sau khi project được resume, cùng cấu hình `.env` hoạt động bình thường (xem "Lần 2" bên dưới). Bảng dưới đây giữ nguyên làm lịch sử lần chạy thứ nhất.
+
+**Lần 1 (trước khi resume Supabase):**
+
 | # | Bước | Vai trò · viewport | Kỳ vọng | Thực tế | Trạng thái |
 |---|---|---|---|---|---|
 | 1a | Đặt lịch kèm ảnh tiêm chủng | Khách · 390 | Tạo đơn, ảnh lưu | "Không thể truy cập kho lưu trữ ảnh.", nút gửi mở lại; DB không có đơn mới | **Blocked** (Supabase NXDOMAIN); đường lỗi Pass |
@@ -396,6 +400,67 @@ Revision: kịch bản ghi "corrective" chạy trên `39fb40e`; các kịch bả
 Không chạy trên demo: đơn hỗn hợp Spa + Hotel và đơn nhiều bé (vẫn dừng ở tiếp nhận vì cùng lỗi storage; phần form đã có bằng chứng ở §9.4). Email do đơn QA tạo nằm ở outbox trạng thái PENDING (worker tắt khi diễn tập), gửi tới địa chỉ `@example.com`.
 
 **Quan sát ngoài phạm vi (không sửa):** lỗi tiếp nhận hiện trong hai vùng `role=alert` (panel form và `checkin-error-*`) nên trình đọc màn hình đọc hai lần (Low, a11y). URL tra cứu chứa tham số `code` (có từ trước, rủi ro lộ mã qua lịch sử trình duyệt; Low).
+
+#### Lần 2 (20/12/2026, sau khi Supabase được resume)
+
+**Revision:** `origin/feat/sprint3-enterprise-readiness` @ `6760508` (merge PR #92). Commit R06 `9fbabaa` là tổ tiên và `git diff 9fbabaa..6760508` rỗng, nên chạy worktree Wave 2 sạch tại `9fbabaa` là chạy đúng code đã merge. Cùng cách chạy như lần 1: FE 5181 → API 5122, `.env` demo, tắt worker và seeding. Thao tác bằng trình duyệt tích hợp (built-in browser), không dùng computer-use vì đây là ứng dụng web.
+
+**Kết nối Supabase:** ba biến `Supabase:Storage:Url/Bucket/ServiceRoleKey` đều có giá trị; DNS host project phân giải được; API lấy thông tin bucket trả 200 (~1 s), đúng tên, `public=false`. Sau khi đặt lịch, tải lại object ảnh bằng service key trả 200 (`image/png`, đúng kích thước); truy cập ẩn danh qua đường public bị từ chối (đúng với bucket private). Ảnh tiếp nhận và ảnh nhật ký hiển thị qua signed URL ở màn KTV và màn tra cứu của khách (ảnh tải xong, `naturalWidth` > 0).
+
+Ca Sáng hôm nay chỉ còn ít phút nên form khách chặn đúng ("Tổng thời gian dịch vụ vượt quá số phút còn lại của ca", availability 409); đơn có ảnh vì vậy đặt vào Ca Chiều. Phần tiếp nhận → bàn giao dùng tiếp đơn QA của lần 1 (đã CONFIRMED, Ca Sáng hôm nay) để chạy đúng ca, không bypass điều kiện ca.
+
+| # | Bước | Vai trò · viewport | HTTP | Trạng thái đơn sau bước | Kết quả |
+|---|---|---|---|---|---|
+| 1a | Đặt lịch kèm ảnh tiêm chủng (đơn QA mới, Ca Chiều) | Khách · 390 | `POST /api/bookings` 201 | PENDING | Pass. Ảnh lưu trên Supabase; đường dẫn nằm trong `chinh_sach_snapshot` của đơn (đúng thiết kế hiện tại, `ho_so_tiem_chung` không ghi lúc đặt lịch) |
+| 2 | Tra cứu đơn mới | Khách · 390 | 200 | PENDING ("Chờ duyệt", SĐT che) | Pass |
+| 3 | Xác nhận đơn mới | Lễ tân · 1440 | `POST …/bookings/{id}/confirm` 200 | CONFIRMED | Pass. Tiếp nhận đơn này phải chờ Ca Chiều, chưa chạy |
+| 4 | Tiếp nhận đơn QA lần 1 có ảnh, đúng Ca Sáng | Lễ tân · 1440 | `POST …/booking-pets/{id}/check-in` 200 | IN_PROGRESS; bé WAITING | Pass. Đề xuất đúng KTV đang trong ca |
+| 5 | KTV bắt đầu chăm sóc | KTV · 1440 | `POST …/care-actions` 200 | IN_PROGRESS | Pass. Bảng KTV có thêm 3 việc của khách có sẵn, không đụng tới |
+| 6 | Nhật ký chăm sóc có ảnh | KTV · 1440 | `POST …/care-logs` 201 | IN_PROGRESS | Pass |
+| 7 | READY (bắt buộc ảnh thành phẩm) | KTV · 1440 | `care-actions` 200 | Bé READY | Pass. Thiếu ảnh thì form chặn trước khi gửi |
+| 8 | Lập hóa đơn | Lễ tân · 1440 | `POST …/bookings/{id}/invoices` 201 | Hóa đơn 200.000 ₫ | Pass |
+| 9 | Thanh toán QA tiền mặt (đủ số, tham chiếu QA) | Lễ tân · 1440 | `POST …/invoices/{id}/checkout` 200 | Hóa đơn PAID | Pass. Không có giao dịch tiền thật |
+| 10 | Bàn giao | Lễ tân · 1440 | `POST …/booking-pets/{id}/handover` 200 | **COMPLETED**, có `hoan_tat_at`; bé DONE | Pass. Tra cứu khách hiện "Hoàn tất", 4 ảnh nhật ký tải được, có form đánh giá |
+| 11 | Khách đánh giá 5 sao | Khách · 390 | `POST /api/tracking/reviews` **500** | COMPLETED; `danh_gia` không có bản ghi | **Fail (lỗi code)** |
+| 12 | Trạng thái cuối | DB | — | Đơn lần 1: COMPLETED, hóa đơn PAID, 4 nhật ký đều có ảnh. Đơn lần 2: CONFIRMED (Ca Chiều) | Ghi nhận |
+
+**W2-E1 — Đánh giá của khách trả 500 (High, lỗi code, không phải môi trường).** `TrackingService.SubmitReviewAsync` ghi audit với `ActorId = 0`, `ActorLoai = "CUSTOMER"` (`TrackingService.cs:428`). Cột `audit_log.actor_id` cho phép NULL nhưng có FK `fk_audit_log_actor_id → nhan_vien(id)`, nên giá trị 0 vi phạm FK (PostgreSQL 23503) ở `SaveChangesAsync`; `GlobalExceptionMiddleware` trả 500 và transaction không commit nên đánh giá không được lưu. Cùng file, luồng audit khác của khách (`TrackingService.cs:240`) đã dùng `ActorId = null`. Hướng sửa có thể chỉ là code (`ActorId = null`), không cần đổi schema; cần thêm test tích hợp cho `POST /api/tracking/reviews` trên PostgreSQL vì test hiện tại không bắt được lỗi FK này. Không sửa trong vòng diễn tập (ngoài phạm vi được phép).
+
+*(Đoạn trên giữ nguyên làm lịch sử lỗi FK ở lần 2.)*
+
+**Quan sát khác (không chặn demo):**
+
+- W2-E2 (Medium, cần đối chiếu contract): ảnh tiêm chủng khách gửi lúc đặt lịch đã lưu nhưng không màn nào hiển thị lại. API chi tiết đơn nội bộ không có trường ảnh; signed URL chỉ được tạo cho ảnh nhật ký chăm sóc.
+- W2-E3 (Low): sau khi "Lưu nhật ký", ô chọn file vẫn giữ tên file cũ, dễ gửi trùng ảnh ở lần lưu sau.
+- Email do đơn QA tạo vẫn ở outbox PENDING, chỉ tới địa chỉ `@example.com`.
+
+Không chạy ở lần 2: tiếp nhận đơn Ca Chiều (chưa tới ca), màn admin xem đánh giá, đơn hỗn hợp Spa + Hotel và đơn nhiều bé trên demo.
+
+#### Lần 3 — retest W2-E1 trên hotfix local (20/12/2026)
+
+**Revision:** nhánh `fix/s3-w2-e1-review-audit-actor` tách từ `6760508`, chạy từ working tree hotfix (commit W2-E1 tạo ngay sau lần retest này, nội dung giống). **Đây là kết quả trên hotfix local, chưa phải integration:** integration `6760508` vẫn còn lỗi W2-E1 cho tới khi hotfix được merge.
+
+**Fix:** `TrackingService.SubmitReviewAsync` ghi audit `TRACKING_REVIEW_CREATE` với `ActorId = null`, giữ `ActorLoai = "CUSTOMER"`, giống audit khách hủy đơn. Không đổi business rule, API contract, transaction, schema, permission hay dependency.
+
+**Test (TDD):**
+
+| Test | Trước fix | Sau fix |
+|---|---|---|
+| `ReviewsAndPhotoExceptionTests.E35_And_E36_…` (InMemory) thêm assertion audit `ActorId` null, `ActorLoai` CUSTOMER | RED: "Did not expect a value, but found 0" | GREEN |
+| `ReviewAuditPostgresTests` mới (PostgreSQL tạm, FK thật): 201 → gửi lại 409 `REVIEW_ALREADY_EXISTS` → đúng 1 `danh_gia`, đúng 1 audit (`ActorId` null, CUSTOMER) → admin E36 thấy 1 đánh giá | RED: 500 thay vì 201 (cùng lỗi FK như demo) | GREEN |
+
+**E2E trên demo** (API 5122 chạy từ worktree hotfix, FE 5181 proxy `/api` tới đúng API này; dùng lại đơn QA đã COMPLETED, hóa đơn PAID 200.000 ₫ của lần 2; bước 1–10 không chạy lại):
+
+| # | Bước | Vai trò · viewport | HTTP | DB sau bước | Kết quả |
+|---|---|---|---|---|---|
+| 0 | Điều kiện trước | DB | — | Đơn COMPLETED, hóa đơn PAID 200.000 ₫, 0 đánh giá, 0 audit review | Đủ điều kiện |
+| 1 | Khách tra cứu đơn | Khách · 375 | `POST /api/tracking/lookup` 200 | — | Pass. Lần bấm đầu FE báo "Không kết nối được hệ thống" vì lời gọi ký signed URL đầu tiên tới Supabase mất ~16 s (khởi động nguội sau resume), FE hết thời gian chờ; API vẫn xử lý xong. Bấm lại: 1,2 s. Lỗi môi trường, không phải code |
+| 2 | Gửi đánh giá 5 sao, nội dung QA | Khách · 375 | `POST /api/tracking/reviews` **201** | 1 `danh_gia` (5 sao); 1 audit `TRACKING_REVIEW_CREATE`, `actor_id` null, `actor_loai` CUSTOMER | Pass; UI hiện "Cảm ơn bạn đã gửi đánh giá!" |
+| 3 | Gửi lại cho cùng đơn | Khách | **409** `REVIEW_ALREADY_EXISTS` | Vẫn 1 `danh_gia`, 1 audit | Pass. UI khóa nút gửi sau lần thành công, nên request lặp được gửi từ trang qua cùng proxy FE |
+| 4 | Admin xem đánh giá (E36) | Admin · desktop | `GET /api/admin/reviews` 200 | — | Pass: "Tổng cộng 1 đánh giá", 5/5 sao, đúng nội dung |
+| 5 | Trạng thái cuối | DB | — | Đơn COMPLETED, hóa đơn PAID 200.000 ₫; toàn DB có 1 `danh_gia` | Pass |
+
+Không kiểm lại trên demo: Staff thiếu `REVIEW_READ` bị 403 ở E36 (đã có trong test `E35_And_E36_…`).
 
 ### 9.5 Finding mới và mục Deferred
 
@@ -423,11 +488,35 @@ Không chạy trên demo: đơn hỗn hợp Spa + Hotel và đơn nhiều bé (v
 | Vitest toàn bộ | commit R06 | 820/820 PASS, 70 file |
 | `npm run build` | commit R06 | OK |
 | `git diff --check` | commit R06 | OK |
+| Test mục tiêu W2-E1 (`ReviewsAndPhotoExceptionTests`, `ReviewAuditPostgresTests`, PostgreSQL tạm) | hotfix W2-E1 | 3/3 PASS (RED trước fix: InMemory "found 0", PostgreSQL 500) |
+| Backend `dotnet test` toàn bộ (PostgreSQL tạm) | hotfix W2-E1 | 1381/1381 PASS. Frontend không đổi nên không chạy lại Vitest |
 | Tích hợp | `39fb40e` | `ddb4b50` là tổ tiên; `origin/feat/sprint3-enterprise-readiness` không có commit nào ngoài HEAD; không xung đột |
 
 ### 9.7 Sẵn sàng PR và sẵn sàng demo (tách riêng)
 
 **PR readiness (code):** READY FOR PR. Không còn Critical/High/Medium mở trong phạm vi Wave 2 (W2-R06 đã sửa, có regression test và đã kiểm trên UI demo); mọi Must có test và bằng chứng trình duyệt hoặc ghi rõ Blocked; không có regression Wave 1 ở các màn đã kiểm lại.
+
+**Cập nhật 20/12/2026 (lần 3, hotfix W2-E1):**
+
+- **PR readiness (hotfix W2-E1):** READY FOR PR. Có regression test RED → GREEN trên cả InMemory lẫn PostgreSQL FK thật; backend full gate 1381/1381 PASS (§9.6).
+- **Demo readiness — bản hotfix đã kiểm chứng:** **GO cho demo toàn trình.** Bước 1a–10 Pass ở lần 2, bước đánh giá Pass ở lần 3 (201, 409 khi gửi lại, admin E36 thấy đánh giá, audit hợp lệ).
+- **Demo readiness — integration `6760508`:** **NO-GO** vì còn W2-E1. Chuyển GO khi hotfix được merge vào integration và demo chạy đúng revision đã merge (kiểm nhanh lại bước đánh giá trên revision đó).
+- Checklist bên dưới giữ nguyên; mục 5 được đáp ứng khi demo chạy revision chứa hotfix. Thêm: mở trước trang tra cứu một lần để "làm nóng" Supabase, tránh lần ký ảnh đầu tiên chậm làm FE hết thời gian chờ.
+
+*Lịch sử — đánh giá lần 2:*
+
+**Demo readiness — cập nhật 20/12/2026 (lần 2):** **NO-GO cho demo đầy đủ; GO có điều kiện nếu bỏ bước đánh giá.** Blocker Supabase đã hết (project từng bị paused, nay đã resume; bucket private, upload và hiển thị ảnh qua signed URL đều Pass). Bước 1a–10 Pass trên backend demo thật. Còn lại một lỗi code: khách gửi đánh giá trả 500 (W2-E1, §9.4b lần 2), nên bước cuối của kịch bản không chạy được. Chuyển sang GO đầy đủ khi W2-E1 được sửa, có test, và chạy lại bước 11 trên demo.
+
+Checklist trước buổi demo:
+
+1. Project Supabase đang active (không paused); kiểm tra bucket trả 200 và `public=false`.
+2. Ca của buổi demo có KTV đã duyệt lịch; đơn demo đặt trước, đúng ca sẽ tiếp nhận (không đặt sát cuối ca).
+3. Tạo đơn QA mới cho buổi demo, tên "QA …", email `@example.com`; không dùng dữ liệu khách thật.
+4. Chuẩn bị sẵn ảnh cho tiếp nhận, nhật ký và ảnh thành phẩm (READY bắt buộc ảnh).
+5. W2-E1 đã sửa, hoặc kịch bản bỏ bước đánh giá.
+6. Worker email chỉ bật nếu outbox chỉ chứa địa chỉ test.
+
+*Lịch sử — đánh giá lần 1 (giữ nguyên):*
 
 **Demo readiness:** **NO-GO với cấu hình hiện tại.** Lý do là môi trường, không phải code: project Supabase trong `.env` demo không còn tồn tại (NXDOMAIN, §9.4b). Tiếp nhận bắt buộc ảnh nên cả luồng từ tiếp nhận tới đánh giá (bước 4–11) không chạy được trên demo. Đặt lịch, tra cứu, xác nhận, phân quyền và R06 đã Pass trên demo. Điều kiện để chuyển sang GO:
 
