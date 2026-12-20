@@ -157,4 +157,12 @@ describe("W1-D — InvoiceState / InvoiceLineType Vietnamese labels (AC6.2)", ()
     expect(wrapper.text()).toContain("Dịch vụ Spa");
     wrapper.unmount();
   });
+  it.each([
+    ["PENDING", false], ["CONFIRMED", true], ["IN_PROGRESS", true], ["COMPLETED", false], ["CANCELLED", false],
+  ])("offers the create-fee form only when the backend accepts it (status %s)", (trangThai, shown) => {
+    const booking = { maDon: 12, trangThai, thuCung: [{ maChiTietDon: 1, tenThuCung: "Milo", trangThai: "WAITING" }], phuPhi: [], hoaDon: null };
+    const wrapper = mount(LiveBookingFeesPanel, { props: { booking }, global: { plugins: [pinia] } });
+    expect(wrapper.find('[data-testid="create-fee-form"]').exists()).toBe(shown);
+    wrapper.unmount();
+  });
 });

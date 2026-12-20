@@ -411,6 +411,14 @@ describe("AdminReportsView (AC7.7 & AC7.8)", () => {
     expect(khacCol.format(rows[0])).toBe(7);
   });
 
+  it("tells the admin to press the real submit button after a report error", async () => {
+    getRevenue.mockRejectedValue({ message: "Khoảng ngày không được vượt quá 92 ngày." });
+    const wrapper = mount(AdminReportsView);
+    await flushPromises();
+    const submitLabel = wrapper.get('form button[type="submit"]').text();
+    expect(wrapper.get('[role="alert"]').text()).toContain(`bấm ${submitLabel}`);
+  });
+
   it("ignores a stale rejection after the new tab has loaded", async () => {
     let rejectRevenue;
     getRevenue.mockReturnValue(new Promise((_, reject) => { rejectRevenue = reject; }));

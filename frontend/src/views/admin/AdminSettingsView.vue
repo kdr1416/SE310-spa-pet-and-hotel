@@ -1,6 +1,6 @@
 <template>
   <div class="space-y-6">
-    <h1>Cài đặt</h1>
+    <h2>Cài đặt</h2>
     <ActionFeedback :error="feedback.error" :message="feedback.message" />
 
     <LoadingState v-if="loading" />

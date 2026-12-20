@@ -105,9 +105,9 @@ httpClient.interceptors.response.use(
       if (error.request) {
         return Promise.reject(normalizeEnvelope(
           null,
-          "Không thể kết nối đến máy chủ Backend .NET.",
+          "Không kết nối được hệ thống. Kiểm tra mạng rồi thử lại.",
           false,
-          ["Network Error / Server Offline"],
+          [],
         ));
       }
       return Promise.reject(normalizeEnvelope(

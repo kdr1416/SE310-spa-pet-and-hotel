@@ -1,6 +1,6 @@
 <template>
   <section class="space-y-4" :aria-busy="loading">
-    <h1>KPI nhân viên</h1>
+    <h2>KPI nhân viên</h2>
     <form class="panel flex flex-wrap items-end gap-3" @submit.prevent="load">
       <label class="label">
         Từ ngày

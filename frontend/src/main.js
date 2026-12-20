@@ -50,6 +50,8 @@ app.use(PrimeVue, {
       cssLayer: false,
     },
   },
+  // Only the aria labels screen readers announce; other locale keys keep PrimeVue defaults (deep-merged).
+  locale: { aria: { close: "Đóng" } },
 });
 app.use(ToastService);
 app.use(ConfirmationService);

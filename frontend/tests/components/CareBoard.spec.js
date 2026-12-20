@@ -203,6 +203,22 @@ describe("S3-U1 CareBoard & CarePetCard (AC5.1, AC5.2, AC5.4)", () => {
     wrapper.unmount();
   });
 
+  it("Wave2 2D shows the health note recorded at check-in on the card", () => {
+    const pet = { ...samplePets[0], nhatKy: [
+      { maNhatKy: 1, loaiNhatKy: "CHECK_IN", ghiChu: "Dị ứng sữa tắm có mùi" },
+      { maNhatKy: 2, loaiNhatKy: "CARE", ghiChu: "Đã tắm xong" },
+    ] };
+    const wrapper = mount(CarePetCard, { props: { pet }, global: { plugins: [createPinia()] } });
+    const note = wrapper.get('[data-testid="care-health-note"]');
+    expect(note.text()).toContain("Lưu ý sức khỏe");
+    expect(note.text()).toContain("Dị ứng sữa tắm có mùi");
+    expect(note.text()).not.toContain("Đã tắm xong");
+    wrapper.unmount();
+    const plain = mount(CarePetCard, { props: { pet: { ...samplePets[0], nhatKy: [] } }, global: { plugins: [createPinia()] } });
+    expect(plain.find('[data-testid="care-health-note"]').exists()).toBe(false);
+    plain.unmount();
+  });
+
   it("humanizes overdue time — large minutes show days not raw number", () => {
     // 35188 mins overdue = 24 days 11h+ → should show "ngày" not raw mins
     const nowMs = Date.parse("2035-01-10T05:00:00Z");

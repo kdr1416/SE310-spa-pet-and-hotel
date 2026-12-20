@@ -184,8 +184,8 @@ describe("transport", () => {
     await expect(httpClient.get("/catalog", { adapter })).rejects.toEqual({
       success: false,
       data: null,
-      message: "Không thể kết nối đến máy chủ Backend .NET.",
-      errors: ["Network Error / Server Offline"],
+      message: "Không kết nối được hệ thống. Kiểm tra mạng rồi thử lại.",
+      errors: [],
     });
   });
 });

@@ -1,16 +1,22 @@
 <template>
   <div class="space-y-5" :aria-busy="loading">
-    <h1>Lịch hẹn Spa</h1>
+    <h2>Lịch hẹn Spa</h2>
     <div v-if="error" role="alert" class="panel text-red-800">{{ error }}</div>
     <p v-if="message" role="status">{{ message }}</p>
     <div class="flex flex-wrap items-end gap-3">
-      <label class="label">Trạng thái<select data-testid="status" :value="store.bookingsQuery.trangThai" class="field" :disabled="loading || detailBusy" @change="load({ trangThai: $event.target.value })"><option v-for="state in states" :key="state" :value="state">{{ formatEnumLabel("BookingState", state) }}</option></select></label>
+      <label class="label">Trạng thái<select data-testid="status" :value="store.bookingsQuery.trangThai ?? ''" class="field" :disabled="loading || detailBusy" @change="load({ trangThai: $event.target.value || undefined })"><option value="">Tất cả</option><option v-for="state in states" :key="state" :value="state">{{ formatEnumLabel("BookingState", state) }}</option></select></label>
       <label class="label">Từ ngày<input v-model="from" class="field" type="date" :disabled="detailBusy" /></label>
       <label class="label">Đến ngày<input v-model="to" class="field" type="date" :disabled="detailBusy" /></label>
       <button class="btn" :disabled="loading || detailBusy" @click="load({ tuNgay: from || undefined, denNgay: to || undefined })">Lọc ngày</button>
+      <label class="label">Tìm trong trang<input v-model="search" data-testid="booking-search" class="field" type="search" placeholder="Mã đơn, tên, SĐT, thú cưng" /></label>
       <button class="btn" :disabled="loading || detailBusy" @click="load()">Tải lại</button>
       <button class="btn" :aria-pressed="calendar" @click="calendar = !calendar">{{ calendar ? 'Xem danh sách' : 'Xem theo ngày' }}</button>
       <button v-if="auth.can('BOOKING_CREATE')" class="btn-primary" data-testid="create-counter-booking" :disabled="detailBusy" @click="openCounterCreate">Tạo đơn tại quầy</button>
+    </div>
+    <div class="flex flex-wrap gap-2" role="group" aria-label="Lọc nhanh">
+      <button class="btn" data-testid="preset-today" :disabled="loading || detailBusy" @click="preset(0)">Hôm nay</button>
+      <button class="btn" data-testid="preset-tomorrow" :disabled="loading || detailBusy" @click="preset(1)">Ngày mai</button>
+      <button class="btn" data-testid="preset-pending" :disabled="loading || detailBusy" @click="presetPending">Chờ xác nhận</button>
     </div>
     <CustomerLookupPanel @select="applyCustomer" />
     <p role="status">{{ store.bookingsPage.tongSo }} lịch hẹn · Trang {{ store.bookingsPage.trang }} · Đang hiển thị {{ store.bookings.length }} lịch trên trang này.</p>
@@ -19,11 +25,11 @@
     <p v-else-if="!store.bookings.length" role="status">Không có lịch hẹn trong bộ lọc này.</p>
     <div class="grid gap-4 md:grid-cols-2">
       <article v-for="booking in displayed" :key="booking.maDon" class="panel space-y-3">
-        <h2>{{ booking.trackingCode }}</h2><p>{{ dateLabel(booking.date) }} · {{ formatEnumLabel("BookingState", booking.trangThai) }}</p>
-        <p>{{ booking.khachHang?.tenKhachHang ?? booking.khachHang?.hoTen ?? 'Thông tin khách chưa khả dụng' }}</p>
+        <h3>{{ booking.trackingCode }}</h3><p>{{ dateLabel(booking.date) }}<template v-if="booking.thoiGianBatDau"> · {{ localHourMinute(new Date(booking.thoiGianBatDau)) }}</template> · {{ formatEnumLabel("BookingState", booking.trangThai) }}</p>
+        <p class="break-words">{{ booking.khachHang?.tenKhachHang ?? booking.khachHang?.hoTen ?? 'Thông tin khách chưa khả dụng' }}<template v-if="booking.khachHang?.soDienThoai"> · {{ booking.khachHang.soDienThoai }}</template></p>
         <CustomerRiskBadge :warning="booking.canhBao" :show-reason="false" />
-        <p>{{ booking.thuCung.length }} thú cưng</p>
-        <button class="btn" :data-testid="`open-${booking.maDon}`" :disabled="detailBusy" @click="openDetail(booking)">Chi tiết</button>
+        <p class="break-words">{{ booking.thuCung.length }} thú cưng<template v-if="serviceNames(booking)"> · {{ serviceNames(booking) }}</template></p>
+        <button class="btn-primary" :data-testid="`open-${booking.maDon}`" :disabled="detailBusy" @click="openDetail(booking)">Chi tiết</button>
       </article>
     </div>
     <div class="flex gap-3">
@@ -57,7 +63,7 @@ import LiveSpaBookingForm from "./LiveSpaBookingForm.vue";
 import CustomerLookupPanel from "./CustomerLookupPanel.vue";
 import CustomerRiskBadge from "./CustomerRiskBadge.vue";
 import { formatEnumLabel } from "@/utils/formatters";
-import { dateLabel } from "@/utils/dates";
+import { addDays, dateLabel, localDate, localHourMinute } from "@/utils/dates";
 const store = useWorkspaceStore(), auth = useAuthStore(), route = useRoute(), router = useRouter();
 const states = ["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
 const loading = ref(false), error = ref(""), selected = ref(null), detailBusy = ref(false), from = ref(""), to = ref(""), calendar = ref(false), createOpen = ref(false);
@@ -104,7 +110,25 @@ async function counterCreated(created) {
   selected.value = { ...created };
   await load({ trangThai: created.trangThai ?? "PENDING" });
 }
-const displayed = computed(() => calendar.value ? [...store.bookings].sort((a, b) => a.date.localeCompare(b.date) || a.maDon - b.maDon) : store.bookings);
+const search = ref("");
+const startKey = booking => booking.thoiGianBatDau ?? booking.date ?? "";
+const serviceNames = booking => [...new Set(booking.thuCung.flatMap(pet => (pet.dichVu ?? []).map(service => service.tenDichVu)).filter(Boolean))].join(", ");
+// shortcut: search only filters the loaded page; the backend has no text query param.
+const displayed = computed(() => {
+  const term = search.value.trim().toLocaleLowerCase("vi");
+  const rows = term ? store.bookings.filter(booking => [booking.trackingCode, booking.khachHang?.tenKhachHang, booking.khachHang?.hoTen, booking.khachHang?.soDienThoai, ...booking.thuCung.map(pet => pet.tenThuCung)]
+    .some(value => value?.toLocaleLowerCase("vi").includes(term))) : store.bookings;
+  return [...rows].sort((a, b) => new Date(startKey(a)) - new Date(startKey(b)) || a.maDon - b.maDon);
+});
+function preset(offset) {
+  const day = addDays(localDate(), offset);
+  from.value = day; to.value = day;
+  return load({ tuNgay: day, denNgay: day });
+}
+function presetPending() {
+  from.value = ""; to.value = "";
+  return load({ trangThai: "PENDING", tuNgay: undefined, denNgay: undefined });
+}
 async function load(query = {}) {
   const current = ++sequence; loading.value = true;
   try {

@@ -323,3 +323,35 @@ describe("M12 deposit block heading and deadline per state", () => {
     w.unmount();
   });
 });
+
+// W2-R05: customer sees refund progress (status + amount only, never reason/reference)
+describe("W2-R05 refund status in tracking", () => {
+  const refund = (soTien, trangThai) => ({ maHoanCoc: 1, maTienCoc: 1, soTien, lyDo: "Lý do nội bộ XYZ", trangThai, hoanAt: null, thamChieu: "REF-SECRET-123" });
+  it.each([
+    ["no refund", { danhHoan: 0, daHoan: 0, hoanCoc: [] }, null],
+    ["pending", { danhHoan: 75000, daHoan: 0, hoanCoc: [refund(75000, "CHO_HOAN")] }, "Đang xử lý hoàn cọc: 75.000"],
+    ["partial", { danhHoan: 30000, daHoan: 30000, hoanCoc: [refund(30000, "DA_HOAN")] }, "Đã hoàn một phần cọc: 30.000"],
+    ["full", { danhHoan: 75000, daHoan: 75000, hoanCoc: [refund(75000, "DA_HOAN")] }, "Đã hoàn toàn bộ cọc: 75.000"],
+  ])("%s", async (_name, money, expected) => {
+    lookup.mockResolvedValueOnce({
+      data: {
+        id: "dep-refund", trackingCode: "TRK-DEMO", trangThai: "CANCELLED",
+        khachHang: { tenKhachHang: "Demo", soDienThoai: "0900000000" },
+        chiTietDonList: [], requests: [],
+        tienCoc: { soTienYeuCau: 75000, trangThaiYeuCau: "DA_DAP_UNG", thucNhan: 75000, khauTru: 0, giuLai: 0, ...money },
+      },
+    });
+    const w = mount(Tracking, { global: { plugins: [createPinia()], stubs: { RouterLink: true } } });
+    await flushPromises();
+    await w.get("#tracking-phone").setValue("0900000000");
+    await w.get("[data-testid=lookup-form]").trigger("submit");
+    await flushPromises();
+    const text = w.get("[data-testid=tracking-tien-coc]").text();
+    expect(text).toContain("Thông tin đặt cọc");
+    if (expected) expect(text).toContain(expected);
+    else expect(text).not.toMatch(/hoàn/i);
+    expect(text).not.toContain("XYZ");
+    expect(text).not.toContain("REF-SECRET");
+    w.unmount();
+  });
+});

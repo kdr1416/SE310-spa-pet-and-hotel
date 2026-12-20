@@ -1,7 +1,7 @@
 <template>
   <form
     class="grid items-start gap-5"
-    :class="internalMode ? 'grid-cols-1' : 'lg:grid-cols-[1fr_340px]'"
+    :class="internalMode ? 'grid-cols-1' : 'lg:grid-cols-[1fr_340px] max-lg:[&_:is(input,select,textarea,button)]:scroll-mb-28'"
     :aria-busy="busy"
     novalidate
     @submit.prevent="submit"
@@ -35,7 +35,7 @@
               {{ pet.tenThuCung }} · {{ pet.loaiPet === "MEO" ? "Mèo" : "Chó" }} · Hồ sơ đã lưu
             </span>
           </legend>
-          <button v-if="pets.length > 1" type="button" class="btn !py-1 text-xs" @click="pets.splice(i, 1)">Xóa thú cưng {{ i + 1 }}</button>
+          <button v-if="pets.length > 1" type="button" class="btn !py-1 text-xs" @click="requestRemovePet(pet)">Xóa thú cưng {{ i + 1 }}</button>
         </div>
 
         <div class="grid gap-3 sm:grid-cols-3">
@@ -170,7 +170,16 @@
 
         <div class="grid gap-3 sm:grid-cols-2">
           <label class="label">Ghi chú dị ứng<input v-model="pet.ghiChuDiUng" class="field" maxlength="1000" /></label>
-          <label class="label">Ảnh giấy tiêm chủng (nếu có)<input type="file" accept="image/jpeg,image/png,image/webp" @change="setFile(pet, $event)" /></label>
+          <div class="label" data-testid="vaccination-upload">
+            Ảnh giấy tiêm chủng (nếu có)
+            <span class="flex flex-wrap items-center gap-2">
+              <label class="btn cursor-pointer text-xs focus-within:outline-2 focus-within:outline-teal-600">
+                <input type="file" class="sr-only" accept="image/jpeg,image/png,image/webp" @change="setFile(pet, $event)" />
+                Chọn ảnh<span class="sr-only"> giấy tiêm chủng cho thú cưng {{ i + 1 }}</span>
+              </label>
+              <span class="min-w-0 truncate text-xs font-normal text-stone-600">{{ pet.vaccinationFile?.name || "Chưa chọn ảnh" }}</span>
+            </span>
+          </div>
         </div>
       </fieldset>
 
@@ -313,16 +322,51 @@
       <p v-if="uncertain" role="status" class="text-xs text-amber-800">Chưa xác định kết quả lưu. Thử lại cùng yêu cầu hoặc tra cứu trước khi đặt yêu cầu khác.</p>
       <button
         class="btn-primary min-h-[44px] w-full justify-center focus-visible:outline-2 focus-visible:outline-teal-600"
+        :class="{ 'max-lg:hidden': !internalMode }"
         type="submit"
         :disabled="submitDisabled"
       >
-        {{ busy ? "Đang gửi…" : uncertain ? "Thử lại yêu cầu" : internalMode ? "Tạo đơn tại quầy" : "Gửi yêu cầu đặt lịch" }}
+        {{ submitLabel }}
       </button>
     </aside>
+    <!-- Mobile: keep estimate + submit reachable without scrolling back to the summary. -->
+    <div
+      v-if="!internalMode"
+      data-testid="mobile-submit-bar"
+      class="lg:hidden sticky bottom-0 z-20 flex items-center justify-between gap-3 rounded-t-xl border border-stone-200 bg-white/95 px-4 pt-3 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] backdrop-blur"
+      style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom))"
+    >
+      <p class="min-w-0 text-xs tabular-nums text-stone-600">
+        Tạm tính<br /><strong class="text-sm text-orange-700">{{ totalEstimated > 0 ? formatVnd(totalEstimated) : "Chưa có giá" }}</strong>
+      </p>
+      <button
+        class="btn-primary min-h-[44px] shrink-0 justify-center focus-visible:outline-2 focus-visible:outline-teal-600"
+        type="submit"
+        :disabled="submitDisabled"
+      >
+        {{ submitLabel }}
+      </button>
+    </div>
+    <Dialog
+      :visible="!!pendingRemoval"
+      modal
+      header="Bỏ thú cưng khỏi đơn?"
+      :style="{ width: 'min(92vw, 26rem)' }"
+      @update:visible="v => { if (!v) pendingRemoval = null; }"
+    >
+      <div v-if="pendingRemoval" data-testid="remove-pet-dialog" class="space-y-4">
+        <p class="text-sm">Bỏ <strong>{{ pendingRemoval.tenThuCung || `thú cưng ${pets.indexOf(pendingRemoval) + 1}` }}</strong> khỏi đơn? Thông tin, dịch vụ, phòng và ảnh đã nhập cho bé sẽ mất.</p>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" class="btn" data-testid="remove-pet-cancel" @click="pendingRemoval = null">Giữ lại</button>
+          <button type="button" class="btn-danger" data-testid="remove-pet-confirm" @click="confirmRemoval">Bỏ khỏi đơn</button>
+        </div>
+      </div>
+    </Dialog>
   </form>
 </template>
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import Dialog from "primevue/dialog";
 import { catalogService } from "@/services/api/catalogService";
 import { callOperation } from "@/services/api/operationClient";
 import { bookingService, createCustomerBooking } from "@/services/api/bookingService";
@@ -339,6 +383,7 @@ const props = defineProps({
   initialPhone: { type: String, default: "" },
   initialCustomerId: { type: Number, default: undefined },
   canLookup: { type: Boolean, default: true },
+  preselect: { type: Object, default: null },
 });
 const emit = defineEmits(["created"]);
 
@@ -359,9 +404,10 @@ const newPet = (preset = null) => ({
   comboId: "",
   roomId: "",
   ghiChuDiUng: preset?.ghiChuDiUng ?? "",
+  savedAllergyNote: preset?.ghiChuDiUng ?? "",
   vaccinationFile: null,
 });
-const pets = ref([newPet()]), error = ref(""), errors = ref([]), errorSummary = ref(null);
+const pets = ref([newPet()]), error = ref(""), errors = ref([]), errorSummary = ref(null), pendingRemoval = ref(null);
 const fieldErrors = ref({});
 const clientSummary = ref(false); // true while the summary holds client-validation errors (not server errors)
 const busy = ref(false), uncertain = ref(false), availabilityState = ref("idle"), submitted = ref(false);
@@ -408,6 +454,7 @@ const submitDisabled = computed(() => {
   if (uncertain.value) return false;
   return availabilityState.value === "checking" || availabilityState.value === "blocked" || minutesInsufficient.value;
 });
+const submitLabel = computed(() => busy.value ? "Đang gửi…" : uncertain.value ? "Thử lại yêu cầu" : props.internalMode ? "Tạo đơn tại quầy" : "Gửi yêu cầu đặt lịch");
 
 function isCoveredByCombo(pet, serviceId) {
   const cId = Number(pet.comboId);
@@ -468,19 +515,13 @@ watch([() => props.initialPhone, () => props.initialCustomerId], ([phone, custom
 }, { immediate: true });
 
 function isBlankPet(pet) {
-  return !pet.maThuCung && !pet.tenThuCung && !(pet.canNangKhaiBao > 0) && !(pet.serviceIds?.length) && !pet.comboId && !pet.roomId;
+  return !pet.maThuCung && !hasPetData(pet); // W2-R06: same "has data" rule as removal, so a photo or allergy note is never replaced
 }
 
 function toggleSuggestedPet(suggested) {
   const existingIndex = pets.value.findIndex(pet => pet.maThuCung === suggested.maThuCung);
   if (existingIndex !== -1) {
-    const existing = pets.value[existingIndex];
-    const hasSelections = Boolean(existing.comboId || existing.serviceIds?.length || existing.roomId);
-    if (hasSelections && typeof window !== "undefined" && !window.confirm(`Bỏ ${existing.tenThuCung} khỏi đơn?`)) {
-      return;
-    }
-    pets.value.splice(existingIndex, 1);
-    if (!pets.value.length) pets.value = [newPet()];
+    requestRemovePet(pets.value[existingIndex]);
     return;
   }
   const entry = newPet(suggested);
@@ -489,6 +530,40 @@ function toggleSuggestedPet(suggested) {
   } else {
     pets.value.push(entry);
   }
+}
+
+// W2-R02: anything the user typed or picked asks first; a saved profile alone is restorable with one click.
+function hasPetData(pet) {
+  return Boolean((!pet.maThuCung && (pet.tenThuCung || pet.giong)) || pet.canNangKhaiBao > 0 || pet.serviceIds?.length
+    || pet.comboId || pet.roomId || pet.vaccinationFile || pet.ghiChuDiUng !== pet.savedAllergyNote);
+}
+function requestRemovePet(pet) {
+  if (hasPetData(pet)) pendingRemoval.value = pet;
+  else removePet(pet);
+}
+function removePet(pet) {
+  const index = pets.value.indexOf(pet);
+  if (index !== -1) pets.value.splice(index, 1);
+  if (!pets.value.length) pets.value = [newPet()];
+}
+function confirmRemoval() {
+  if (pendingRemoval.value) removePet(pendingRemoval.value);
+  pendingRemoval.value = null;
+}
+
+// Public services page → /booking?dichVu|combo|phong=<id>: applied once, to pet 1, only while untouched.
+let preselectApplied = false;
+function applyPreselect() {
+  const q = props.preselect;
+  // Called only after a successful catalog load; each id is matched against its own active list (W2-R04).
+  if (preselectApplied || props.internalMode || !q) return;
+  preselectApplied = true;
+  const pet = pets.value[0];
+  if (!pet || !isBlankPet(pet)) return;
+  const serviceId = toPositiveNumber(q.dichVu), comboId = toPositiveNumber(q.combo), roomId = toPositiveNumber(q.phong);
+  if (serviceId && services.value.some(s => s.id === serviceId)) pet.serviceIds = [serviceId];
+  else if (comboId && combos.value.some(c => c.id === comboId)) pet.comboId = comboId;
+  else if (roomId && rooms.value.some(r => r.id === roomId)) pet.roomId = roomId;
 }
 
 function removeSuggestedPets() {
@@ -784,7 +859,7 @@ function setFile(pet, event) {
 }
 onMounted(async () => {
   loadInitial();
-  try { const response = await catalogService.catalog(); if (response.success === false) throw response; catalog.value = response.data; }
+  try { const response = await catalogService.catalog(); if (response.success === false) throw response; catalog.value = response.data; applyPreselect(); }
   catch (e) { await showError(e); }
 });
 onBeforeUnmount(() => {

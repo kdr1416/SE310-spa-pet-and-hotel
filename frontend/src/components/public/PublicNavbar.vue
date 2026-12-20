@@ -49,10 +49,10 @@
           <span>Đặt lịch ngay</span>
         </RouterLink>
         <button
-          class="btn !min-h-10 !px-3 rounded-xl border-stone-200 bg-white lg:hidden"
+          class="btn !px-3 rounded-xl border-stone-200 bg-white lg:hidden"
           :aria-expanded="open"
           aria-controls="mobile-nav"
-          aria-label="Mở menu"
+          :aria-label="open ? 'Đóng menu' : 'Mở menu'"
           @click="open = !open"
         >
           <Menu :size="20" />

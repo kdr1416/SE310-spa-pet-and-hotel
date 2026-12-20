@@ -2,7 +2,7 @@
   <section class="space-y-6" :aria-busy="loading">
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h1>Báo cáo quản trị</h1>
+        <h2>Báo cáo quản trị</h2>
         <p class="muted mt-1">
           Theo dõi doanh thu, vận hành, KPI nhân viên và khách hàng theo ngày Việt Nam.
         </p>
@@ -33,7 +33,7 @@
       @apply="onApplyFilters"
     />
 
-    <ActionFeedback v-if="loading || error" :busy="loading" :error="error ? error + ' Sửa lỗi rồi bấm Áp dụng để xem và xuất CSV.' : ''" />
+    <ActionFeedback v-if="loading || error" :busy="loading" :error="error ? error + ' Sửa lỗi rồi bấm Xem báo cáo để xem và xuất CSV.' : ''" />
     <p v-if="customerRangeTooLong" role="alert" class="error">
       Báo cáo khách hàng chỉ hỗ trợ tối đa {{ CUSTOMER_MAX_DAYS }} ngày. Hãy thu hẹp khoảng ngày rồi bấm áp dụng.
     </p>

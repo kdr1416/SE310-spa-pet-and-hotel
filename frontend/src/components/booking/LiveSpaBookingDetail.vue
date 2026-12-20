@@ -31,35 +31,6 @@
       </fieldset>
       <button type="submit" class="btn" :disabled="busy">{{ rescheduleUncertain ? 'Thử lại dời lịch' : 'Xác nhận dời lịch' }}</button>
     </form>
-    <section v-if="canCancelConfirmed" data-testid="confirmed-cancel-section" class="panel space-y-3">
-      <h3>Hủy đơn / Khách không đến (No-show)</h3>
-      <label class="label">
-        Loại hủy *
-        <select v-model="cancelType" data-testid="cancel-type-select" class="field" :disabled="locked">
-          <option value="">Chọn loại hủy</option>
-          <option value="NO_SHOW" :disabled="noShowDisabled">
-            {{ formatEnumLabel("CancellationType", "NO_SHOW") }}
-          </option>
-          <option value="STAFF_CANCELLED" :disabled="staffCancelDisabled">
-            {{ formatEnumLabel("CancellationType", "STAFF_CANCELLED") }}
-          </option>
-          <option value="CUSTOMER_CANCELLED" :disabled="staffCancelDisabled">
-            {{ formatEnumLabel("CancellationType", "CUSTOMER_CANCELLED") }}
-          </option>
-        </select>
-      </label>
-      <p v-if="noShowDisabled && noShowHint" class="text-xs text-stone-600">{{ noShowHint }}</p>
-      <p v-if="staffCancelDisabled" class="text-xs text-stone-600">Cần Admin hủy trong vòng 2 giờ trước giờ hẹn</p>
-      <button
-        type="button"
-        class="btn"
-        data-testid="open-cancel-dialog"
-        :disabled="locked || !canSubmitCancelType"
-        @click="openCancelDialog"
-      >
-        {{ cancelUncertain ? "Thử lại hủy đơn" : "Tiếp tục hủy đơn" }}
-      </button>
-    </section>
     <ConfirmReasonDialog
       :visible="cancelDialogOpen"
       :title="cancelDialogTitle"
@@ -78,7 +49,7 @@
     <p v-if="reviewUncertain || intakeUncertain || rescheduleUncertain || cancelUncertain" role="status">Chưa rõ kết quả. Thử lại cùng yêu cầu trước khi thao tác khác.</p>
     <article v-for="pet in booking.thuCung" :key="pet.maChiTietDon" class="panel space-y-3">
       <h3>{{ pet.tenThuCung }} · {{ formatEnumLabel("PetCareState", pet.trangThai) }}</h3>
-      <p>{{ pet.dichVu.map(service => service.tenDichVu).join(', ') }}<span v-if="pet.maLoaiPhong"> · Phòng #{{ pet.maLoaiPhong }}</span></p>
+      <p>{{ [pet.dichVu.map(service => service.tenDichVu).join(', '), pet.maLoaiPhong && (roomNames[pet.maLoaiPhong] ?? "Phòng lưu trú")].filter(Boolean).join(" · ") }}</p>
       <ul v-if="pet.dichVu.length" class="space-y-1 text-sm">
         <li v-for="svc in pet.dichVu" :key="svc.maDichVuTrongDon" class="flex flex-wrap items-center justify-between gap-2">
           <span>{{ svc.tenDichVu }} · {{ formatEnumLabel("OrderServiceState", svc.trangThai) }}</span>
@@ -140,7 +111,7 @@
         <button type="button" class="btn" :disabled="busy" @click="extraPetTarget = null">Đóng</button>
       </div>
     </form>
-    <form v-if="intakePet" data-testid="checkin-form" class="panel space-y-4" :aria-busy="busy || loading" @submit.prevent="checkIn">
+    <form v-if="intakePet" data-testid="checkin-form" class="panel space-y-4" novalidate :aria-busy="busy || loading" @submit.prevent="checkIn">
       <h3>Tiếp nhận {{ intakePet.tenThuCung }}</h3>
       <button type="button" class="btn" :disabled="locked || loading" @click="loadReferences">Tải lại ca và danh mục</button>
       <p v-if="loading" role="status">Đang tải dữ liệu tiếp nhận…</p>
@@ -162,6 +133,37 @@
       </fieldset>
       <button type="submit" class="btn-primary" :disabled="busy || loading || reviewUncertain">{{ intakeUncertain ? 'Thử lại yêu cầu tiếp nhận' : 'Xác nhận tiếp nhận' }}</button>
     </form>
+    <div v-if="canCancelConfirmed" data-testid="danger-zone">
+      <section data-testid="confirmed-cancel-section" class="panel space-y-3 border-rose-200">
+        <h3>Hủy đơn / Khách không đến (No-show)</h3>
+        <label class="label">
+          Loại hủy *
+          <select v-model="cancelType" data-testid="cancel-type-select" class="field" :disabled="locked">
+            <option value="">Chọn loại hủy</option>
+            <option value="NO_SHOW" :disabled="noShowDisabled">
+              {{ formatEnumLabel("CancellationType", "NO_SHOW") }}
+            </option>
+            <option value="STAFF_CANCELLED" :disabled="staffCancelDisabled">
+              {{ formatEnumLabel("CancellationType", "STAFF_CANCELLED") }}
+            </option>
+            <option value="CUSTOMER_CANCELLED" :disabled="staffCancelDisabled">
+              {{ formatEnumLabel("CancellationType", "CUSTOMER_CANCELLED") }}
+            </option>
+          </select>
+        </label>
+        <p v-if="noShowDisabled && noShowHint" class="text-xs text-stone-600">{{ noShowHint }}</p>
+        <p v-if="staffCancelDisabled" class="text-xs text-stone-600">Cần Admin hủy trong vòng 2 giờ trước giờ hẹn</p>
+        <button
+          type="button"
+          class="btn-danger"
+          data-testid="open-cancel-dialog"
+          :disabled="locked || !canSubmitCancelType"
+          @click="openCancelDialog"
+        >
+          {{ cancelUncertain ? "Thử lại hủy đơn" : "Tiếp tục hủy đơn" }}
+        </button>
+      </section>
+    </div>
     <LiveBookingFeesPanel :booking="booking" @changed="$emit('changed', $event)" @busy="$emit('busy', $event)" />
     <LiveSpaInvoice :booking="booking" @changed="$emit('changed', $event)" @busy="$emit('busy', $event)" />
   </div>
@@ -196,6 +198,16 @@ const { busy: cancelPetBusy, uncertain: cancelPetUncertain } = cancelPetCmd;
 const { busy: earlyBusy, uncertain: earlyUncertain } = earlyHandoverCmd;
 const { busy: returnBusy, uncertain: returnUncertain } = returnCancelledCmd;
 const busy = computed(() => intakeBusy.value || reviewBusy.value || rescheduleBusy.value || cancelBusy.value || reassignBusy.value || extraBusy.value || cancelExtraBusy.value || depositBusy.value || cancelPetBusy.value || earlyBusy.value || returnBusy.value);
+// A new command makes the previous success message stale.
+watch(busy, value => { if (value) message.value = ""; }, { flush: "sync" });
+const roomNames = ref({});
+watch(() => props.booking.thuCung?.some(pet => pet.maLoaiPhong), async hasRoom => {
+  if (!hasRoom || Object.keys(roomNames.value).length) return;
+  try {
+    const response = await catalogService.catalog();
+    if (response?.success) roomNames.value = Object.fromEntries((response.data.rooms ?? []).map(room => [room.id, room.tenPhong]));
+  } catch { /* keep the generic label */ }
+}, { immediate: true });
 const locked = computed(() => busy.value || intakeUncertain.value || reviewUncertain.value || rescheduleUncertain.value || cancelUncertain.value || reassignUncertain.value || extraUncertain.value || cancelExtraUncertain.value || depositUncertain.value || cancelPetUncertain.value || earlyUncertain.value || returnUncertain.value);
 
 const checkinErrors = ref({});
@@ -600,6 +612,7 @@ async function review(decision) {
     emit("busy", true);
     reviewDecision.value = decision;
     const response = await approval.run({ bookingId: props.booking.maDon, decision, lyDo: rejection.value || undefined }, bookingService.reviewBooking);
+    message.value = decision === "CONFIRMED" ? "Đã xác nhận đơn." : "Đã từ chối đơn.";
     emit("changed", { trangThai: response.data.trangThai, booking: response.data });
     error.value = "";
   } catch (e) { await showError(e); if (["FORBIDDEN", "INVALID_TRANSITION"].includes(e.errorCode)) emit("changed", { trangThai: props.booking.trangThai }); }

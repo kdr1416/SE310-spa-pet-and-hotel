@@ -87,7 +87,8 @@ export const useAuthStore = defineStore("auth", {
     userRoleLabel: (s) =>
       s.user?.vaiTro === "ADMIN"
         ? "Quản trị viên"
-        : s.user?.workGroup === "SPA"
+        // Live sessions have no workGroup: a care-only capability set means spa staff (display only).
+        : s.user?.workGroup === "SPA" || (s.user?.quyen?.includes("CARE_UPDATE") && !s.user.quyen.includes("BOOKING_APPROVE"))
           ? "Nhân viên spa"
           : "Nhân viên quầy",
   },

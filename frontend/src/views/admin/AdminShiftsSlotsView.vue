@@ -1,6 +1,6 @@
 <template>
   <section class="space-y-6" :aria-busy="loading">
-    <h1>Ca &amp; slot</h1>
+    <h2>Ca &amp; slot</h2>
     <ActionFeedback :error="feedback.error" :message="feedback.message" />
 
     <LoadingState v-if="loading" />

@@ -64,7 +64,7 @@
               <p class="eyebrow flex items-center gap-1.5"><PawPrint :size="12" class="text-primary-600" />{{ isSpa ? 'Được phân công' : 'Theo ca tiếp nhận' }}</p>
               <h2 class="mt-1.5 text-xl font-bold text-slate-900">{{ isSpa ? 'Pet cần bạn chăm sóc' : 'Lịch nhận trong ngày' }}</h2>
             </div>
-            <RouterLink :to="isSpa ? '/staff/care-tasks' : bookingPath" class="inline-flex items-center gap-1 text-sm font-bold text-primary-700 hover:text-primary-800">
+            <RouterLink :to="isSpa ? '/staff/care-tasks' : bookingPath" class="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-primary-700 hover:text-primary-800">
               Xem tất cả <ArrowUpRight :size="15" />
             </RouterLink>
           </div>
@@ -184,7 +184,7 @@
             <p v-else class="muted mt-5">Bạn chưa có ca đã công bố trong ngày này.</p>
           </template>
           <p v-else class="muted mt-5">{{ busy ? 'Đang tải ca làm…' : 'Chưa tải được lịch làm việc.' }}</p>
-          <RouterLink to="/staff/dashboard" class="mt-4 inline-flex items-center gap-1 text-sm font-bold text-primary-700 hover:text-primary-800">
+          <RouterLink to="/staff/dashboard" class="mt-4 inline-flex min-h-11 items-center gap-1 text-sm font-bold text-primary-700 hover:text-primary-800">
             Xem lịch và đăng ký ca <ArrowUpRight :size="15" />
           </RouterLink>
         </section>

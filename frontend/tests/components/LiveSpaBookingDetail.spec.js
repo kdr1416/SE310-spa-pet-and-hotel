@@ -113,3 +113,37 @@ describe("LiveSpaBookingDetail UX-6C-03 (CONFIRMED cancel / NO_SHOW)", () => {
     expect(wrapper.emitted("changed")?.[0]?.[0]).toMatchObject({ trangThai: "CANCELLED", booking: { maDon: 42, trangThai: "CANCELLED" } });
   });
 });
+
+describe("Wave2 2C receptionist detail", () => {
+  it("clears the previous deposit success message when the receptionist then confirms the booking", async () => {
+    const { financeService } = await import("../../src/services/api/financeService");
+    financeService.confirmDepositReceipt.mockResolvedValue({ success: true, data: {} });
+    bookingApi.reviewBooking.mockResolvedValue({ success: true, data: { trangThai: "CONFIRMED" } });
+    const wrapper = mountDetail(makeBooking({ trangThai: "PENDING", tienCoc: { maTienCoc: 9, trangThaiYeuCau: "CHO_THU", soTienYeuCau: 100000 } }), "STAFF", ["BOOKING_APPROVE", "DEPOSIT_CONFIRM"]);
+    await wrapper.get('[data-testid="inline-deposit-form"]').trigger("submit"); await flushPromises();
+    expect(wrapper.text()).toContain("Đã xác nhận thu cọc.");
+    await wrapper.findAll("form").find(f => f.text().includes("Xác nhận đơn")).trigger("submit"); await flushPromises();
+    expect(wrapper.text()).not.toContain("Đã xác nhận thu cọc.");
+    expect(wrapper.text()).toContain("Đã xác nhận đơn.");
+    wrapper.unmount();
+  });
+  it("shows the room type name instead of a raw room id", async () => {
+    const { catalogService } = await import("../../src/services/api/catalogService");
+    catalogService.catalog.mockResolvedValue({ success: true, data: { services: [], combos: [], rooms: [{ id: 2, tenPhong: "Phòng VIP" }] } });
+    const wrapper = mountDetail(makeBooking({ thuCung: [{ maChiTietDon: 101, tenThuCung: "Milo", trangThai: "NOT_ARRIVED", maLoaiPhong: 2, dichVu: [] }] }));
+    await flushPromises();
+    expect(wrapper.text()).toContain("Phòng VIP");
+    expect(wrapper.text()).not.toMatch(/Phòng #\d/);
+    wrapper.unmount();
+  });
+  it("puts cancel / no-show in a danger zone after the pet actions, with a danger button", async () => {
+    const wrapper = mountDetail(makeBooking({ batDauDuKien: "2099-01-01T05:00:00Z" }), "ADMIN", ["BOOKING_CANCEL", "BOOKING_APPROVE", "CHECKIN_PERFORM"]);
+    await flushPromises();
+    const zone = wrapper.get('[data-testid="danger-zone"]');
+    expect(zone.find('[data-testid="confirmed-cancel-section"]').exists()).toBe(true);
+    expect(zone.get('[data-testid="open-cancel-dialog"]').classes()).toContain("btn-danger");
+    const html = wrapper.html();
+    expect(html.indexOf('data-testid="danger-zone"')).toBeGreaterThan(html.indexOf('data-testid="checkin-101"'));
+    wrapper.unmount();
+  });
+});

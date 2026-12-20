@@ -168,3 +168,72 @@ describe("Cụm 3 components — Staff inline E42 & Admin refund retry", () => {
     wrapper.unmount();
   });
 });
+
+// W2-R01: refundable = thucNhan − max(khauTru, giuLai) − danhHoan (danhHoan already includes daHoan),
+// mirroring DepositService's guard obligated + danhHoan + soTien ≤ thucNhan.
+describe("W2-R01 refund availability", () => {
+  let pinia;
+  const dep = (over) => ({ maTienCoc: 7, maDon: 1, trangThaiYeuCau: "DA_DAP_UNG", soTienYeuCau: 75000, thucNhan: 75000, khauTru: 0, giuLai: 0, danhHoan: 0, daHoan: 0, ...over });
+  async function mountWith(deposit) {
+    useAuthStore().user = { maNhanVien: 1, vaiTro: "ADMIN", dangHoatDong: true, quyen: [] };
+    financeApi.listDeposits.mockResolvedValue({ success: true, data: { items: [deposit] } });
+    const wrapper = mount(LiveDepositsRefundsWorkspace, { global: { plugins: [pinia] } });
+    await flushPromises();
+    return wrapper;
+  }
+  const openBtn = (w) => w.find('[data-testid="open-create-refund-7"]');
+  beforeEach(() => { vi.resetAllMocks(); pinia = createPinia(); setActivePinia(pinia); });
+
+  it.each([
+    ["whole deposit already reserved by a pending refund", { danhHoan: 75000 }],
+    ["whole deposit refunded", { danhHoan: 75000, daHoan: 75000 }],
+    ["whole deposit kept after a late cancel / no-show", { giuLai: 75000 }],
+    ["whole deposit applied to the invoice", { khauTru: 75000 }],
+  ])("offers no refund when %s", async (_name, over) => {
+    const w = await mountWith(dep(over));
+    expect(openBtn(w).exists()).toBe(false);
+    w.unmount();
+  });
+
+  it.each([
+    ["partial pending refund", { danhHoan: 30000 }, 45000],
+    ["partial refund done", { danhHoan: 30000, daHoan: 30000 }, 45000],
+    ["several refunds, one done", { danhHoan: 50000, daHoan: 20000 }, 25000],
+    ["invoice deduction", { khauTru: 50000 }, 25000],
+    ["kept amount", { giuLai: 60000 }, 15000],
+  ])("prefills only the refundable amount with %s", async (_name, over, expected) => {
+    const w = await mountWith(dep(over));
+    await openBtn(w).trigger("click");
+    expect(Number(w.get('[data-testid="create-refund-form"] input[type="number"]').element.value)).toBe(expected);
+    w.unmount();
+  });
+
+  it("blocks an amount above what is refundable without calling the API", async () => {
+    const w = await mountWith(dep({ danhHoan: 30000 }));
+    await openBtn(w).trigger("click");
+    const form = w.get('[data-testid="create-refund-form"]');
+    await form.get('input[type="number"]').setValue(60000);
+    await form.findAll("input")[1].setValue("Khách hủy");
+    await form.trigger("submit");
+    await flushPromises();
+    expect(financeApi.createDepositRefund).not.toHaveBeenCalled();
+    expect(w.get('[role="alert"]').text()).toContain("45.000");
+    w.unmount();
+  });
+
+  it("reloads the deposit when the server rejects because the data changed meanwhile", async () => {
+    const w = await mountWith(dep({ danhHoan: 30000 }));
+    financeApi.listDeposits.mockResolvedValue({ success: true, data: { items: [dep({ danhHoan: 75000 })] } });
+    financeApi.createDepositRefund.mockRejectedValue({ errorCode: "AMOUNT_MISMATCH", message: "Số tiền yêu cầu hoàn vượt quá phần cọc khả dụng chưa ràng buộc nghĩa vụ." });
+    await openBtn(w).trigger("click");
+    const form = w.get('[data-testid="create-refund-form"]');
+    await form.findAll("input")[1].setValue("Khách hủy");
+    await form.trigger("submit");
+    await flushPromises();
+    expect(financeApi.createDepositRefund).toHaveBeenCalledTimes(1);
+    expect(w.get('[role="alert"]').text()).toContain("vượt quá");
+    expect(w.find('[data-testid="create-refund-form"]').exists()).toBe(false);
+    expect(openBtn(w).exists()).toBe(false);
+    w.unmount();
+  });
+});

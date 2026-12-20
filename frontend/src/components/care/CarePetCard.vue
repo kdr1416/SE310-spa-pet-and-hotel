@@ -44,6 +44,14 @@
         </span>
       </div>
 
+      <p
+        v-if="healthNote"
+        data-testid="care-health-note"
+        class="rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-900"
+      >
+        <strong>Lưu ý sức khỏe:</strong> {{ healthNote }}
+      </p>
+
       <!-- Danh sách dịch vụ dạng chip màu + chữ theo loại Spa / Combo / Hotel -->
       <div class="flex flex-wrap gap-1.5">
         <span
@@ -138,6 +146,8 @@ const serviceChips = computed(() => {
     });
 });
 
+// The care-task DTO has no allergy field; the CHECK_IN log carries the intake health note.
+const healthNote = computed(() => props.pet.nhatKy?.find(log => log.loaiNhatKy === "CHECK_IN")?.ghiChu?.trim() || "");
 const roomLabel = computed(() => {
   if (props.pet.tenLoaiPhong) return props.pet.tenLoaiPhong;
   if (props.pet.maLoaiPhong) return "Phòng lưu trú";

@@ -2,7 +2,7 @@
   <div class="space-y-5" :aria-busy="loading || actionBusy || logBusy || itemBusy">
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 class="font-heading text-xl font-black text-slate-900">Công việc chăm sóc</h1>
+        <h2 class="font-heading text-xl font-black text-slate-900">Công việc chăm sóc</h2>
         <p class="muted text-sm">Theo dõi tiến độ chăm sóc thú cưng theo từng trạng thái và ca làm việc.</p>
       </div>
       <div class="flex flex-wrap items-center gap-2.5">
@@ -10,7 +10,7 @@
           <span class="text-xs">Trạng thái:</span>
           <select
             :value="store.careQuery.trangThai ?? ''"
-            class="field !h-9 !py-0 text-xs"
+            class="field !h-11 !py-0 text-xs"
             :disabled="locked"
             @change="load({ trangThai: $event.target.value || undefined })"
           >
