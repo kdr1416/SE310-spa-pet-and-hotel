@@ -24,6 +24,47 @@ namespace PetSpa.Tests.Billing;
 
 public class InvoicesEndpointTests
 {
+    [Theory]
+    [InlineData("\"Test Bank\"")]
+    [InlineData("null")]
+    public async Task E26_F0Guard_RejectsNganHangWith400ValidationFailedAndNoMutation(string nganHangJson)
+    {
+        var seed = new SeedRefs();
+        using var factory = AuthApplicationFactory.Create(db => SeedBillingScenario(db, seed, PetCareState.READY));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(seed.Cashier!));
+
+        var createResp = await client.PostAsJsonAsync($"/api/internal/bookings/{seed.BookingId}/invoices", new { requestId = Guid.NewGuid() });
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var created = await createResp.Content.ReadFromJsonAsync<ApiResponse<InvoiceResponseDto>>(JsonOptions);
+        var invoiceId = created!.Data!.MaHoaDon;
+
+        int auditCountBefore;
+        using (var beforeScope = factory.Services.CreateScope())
+        {
+            var beforeDb = beforeScope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            auditCountBefore = await beforeDb.AuditLogSet.AsNoTracking().CountAsync();
+        }
+
+        var rawBody = $$"""
+            {"requestId":"{{Guid.NewGuid()}}","soTienThucNhan":200000,"soTienDaTraLai":0,"phuongThuc":"BANK_TRANSFER","thamChieu":"FT-01","nganHang":{{nganHangJson}}}
+            """;
+        using var content = new StringContent(rawBody, System.Text.Encoding.UTF8, "application/json");
+        var response = await client.PostAsync($"/api/internal/invoices/{invoiceId}/checkout", content);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var body = await response.Content.ReadFromJsonAsync<ApiResponse<InvoiceResponseDto>>(JsonOptions);
+        body!.Success.Should().BeFalse();
+        body.ErrorCode.Should().Be("VALIDATION_FAILED");
+        body.Data.Should().BeNull();
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        var invoice = await db.HoaDonSet.AsNoTracking().SingleAsync(i => i.Id == invoiceId);
+        invoice.TrangThai.Should().Be(InvoiceState.UNPAID);
+        invoice.PaidAt.Should().BeNull();
+        (await db.GiaoDichThuSet.AsNoTracking().CountAsync()).Should().Be(0);
+        (await db.AuditLogSet.AsNoTracking().CountAsync()).Should().Be(auditCountBefore);
+    }
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter() }

@@ -11,16 +11,28 @@ public sealed class SharedDtoContractTests
 
     [Theory]
     [InlineData("Care.Checkin", "\"lyDoXacMinh\":\"Đã kiểm tra giấy\"")]
+    [InlineData("Care.Checkin", "\"lyDoXacMinh\":null")]
     [InlineData("Care.CareLogCreate", "\"xacNhanHoanTatSom\":true")]
+    [InlineData("Care.CareLogCreate", "\"xacNhanHoanTatSom\":null")]
     [InlineData("Care.CareLogCreate", "\"maNgoaiLeAnh\":51")]
+    [InlineData("Care.CareLogCreate", "\"maNgoaiLeAnh\":null")]
     [InlineData("Billing.CheckoutRequestDto", "\"nganHang\":\"Test Bank\"")]
+    [InlineData("Billing.CheckoutRequestDto", "\"nganHang\":null")]
+    [InlineData("Care.ReturnCancelledRequest", "\"lyDo\":null")]
+    [InlineData("Care.ReturnCancelledRequest", "\"traTruocQuyetToan\":null")]
     public void PendingInputs_CannotSilentlyExecuteLegacyCommands(string name, string field)
     {
         var baseline = name == "Billing.CheckoutRequestDto"
             ? "\"phuongThuc\":\"BANK_TRANSFER\",\"soTienThucNhan\":1,\"soTienDaTraLai\":0,\"thamChieu\":\"QA\""
-            : name == "Care.Checkin" ? "\"maNhanVien\":1" : "\"ghiChu\":\"QA\",\"xacNhanHoanTatSom\":false";
+            : name == "Care.Checkin" ? "\"maNhanVien\":1"
+            : name == "Care.ReturnCancelledRequest" ? "\"traTruocQuyetToan\":false"
+            : "\"ghiChu\":\"QA\",\"xacNhanHoanTatSom\":false";
         Assert.NotNull(Deserialize(name, Command(baseline)));
-        Assert.Throws<JsonException>(() => Deserialize(name, Command(baseline.Replace(",\"xacNhanHoanTatSom\":false", "") + "," + field)));
+        var stripped = baseline
+            .Replace(",\"xacNhanHoanTatSom\":false", "")
+            .Replace("\"traTruocQuyetToan\":false", "");
+        var payload = string.IsNullOrEmpty(stripped) ? Command(field) : Command(stripped + "," + field);
+        Assert.Throws<JsonException>(() => Deserialize(name, payload));
     }
 
     [Fact]

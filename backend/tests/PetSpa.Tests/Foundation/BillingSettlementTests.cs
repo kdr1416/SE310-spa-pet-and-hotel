@@ -35,6 +35,9 @@ public sealed class BillingSettlementTests
         booking.ChiTietDonDonDatLichItems.Add(new ChiTietDon { CheckInAt = Now });
         Assert.False(DepositAccounting.CanRecordLateReceipt(booking));
         booking.ChiTietDonDonDatLichItems.Clear();
+        booking.ChiTietDonDonDatLichItems.Add(new ChiTietDon { CheckInAt = null, CheckInBoiId = 1 });
+        Assert.False(DepositAccounting.CanRecordLateReceipt(booking));
+        booking.ChiTietDonDonDatLichItems.Clear();
         Assert.False(DepositAccounting.CanRecordLateReceipt(booking));
         booking.ChiTietDonDonDatLichItems.Add(new ChiTietDon());
         booking.TienCocDonDatLich.TrangThaiYeuCau = DepositRequestState.CHO_THU;
