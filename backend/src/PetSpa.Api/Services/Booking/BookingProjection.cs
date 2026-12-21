@@ -66,7 +66,9 @@ public static class BookingProjection
             NhanSom = pet.NhanSom,
             BanGiaoAt = pet.BanGiaoAt,
             TraLaiAt = pet.TraLaiAt,
-            NhatKy = pet.NhatKyChamSocChiTietDonItems.OrderBy(log => log.GhiNhanAt).ThenBy(log => log.Id)
+            NhatKy = pet.NhatKyChamSocChiTietDonItems
+                .Where(log => log.LoaiNhatKy != "CARE_EARLY_PROOF")
+                .OrderBy(log => log.GhiNhanAt).ThenBy(log => log.Id)
                 .Select(log => new CareLog
                 {
                     MaNhatKy = log.Id,

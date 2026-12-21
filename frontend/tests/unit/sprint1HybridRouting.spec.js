@@ -1371,6 +1371,9 @@ describe("live care and billing commands", () => {
 
     it.each([
       ["checkoutInvoice", { id: 51 }, collect, collect],
+      ["checkoutInvoice", { id: 51 },
+        { phuongThuc: "BANK_TRANSFER", soTienThucNhan: 100000, soTienDaTraLai: 0, nganHang: "Test Bank", thamChieu: "TT-52" },
+        { phuongThuc: "BANK_TRANSFER", soTienThucNhan: 100000, soTienDaTraLai: 0, nganHang: "Test Bank", thamChieu: "TT-52" }],
       ["checkoutInvoice", { invoiceId: 51, maHoaDon: 99, id: 101 },
         { phuongThuc: "BANK_TRANSFER", soTienThucNhan: 100000, soTienDaTraLai: 0, thamChieu: "TT-51" },
         { phuongThuc: "BANK_TRANSFER", soTienThucNhan: 100000, soTienDaTraLai: 0, thamChieu: "TT-51" }],

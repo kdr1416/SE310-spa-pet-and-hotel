@@ -24,6 +24,47 @@ namespace PetSpa.Tests.Care;
 
 public class HandoverEndpointTests
 {
+    [Fact]
+    public async Task E49_DefaultAndFalseReplayButEarlyReturnCannotReuseSnapshot()
+    {
+        using var factory = CareTestSupport.Create(db => SeedHandoverScenario(db, PetCareState.CANCELLED));
+        using var client = factory.CreateClient();
+        const string url = "/api/internal/booking-pets/10/return-cancelled";
+        var requestId = Guid.NewGuid();
+        var early = new { requestId, traTruocQuyetToan = true, lyDo = "Khách cần về" };
+        (await client.PostAsJsonAsync(url, early)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        void Login(int id, Role role) => client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", GenerateJwtFor(new NhanVien { Id = id, TenDangNhap = $"user{id}", VaiTro = role }));
+
+        Login(301, Role.STAFF);
+        (await client.PostAsJsonAsync(url, early)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        Login(302, Role.ADMIN); // A token cannot grant PET_HANDOVER.
+        (await client.PostAsJsonAsync(url, early)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        Login(300, Role.ADMIN);
+        (await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = true, lyDo = "  " })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = true, lyDo = new string('x', 1001) })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = true })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.PostAsJsonAsync(url, new { requestId, lyDo = (string?)null })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.PostAsJsonAsync(url, new { requestId, extra = 1 })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        async Task AssertBlockedAsync()
+        {
+            using var response = await client.PostAsJsonAsync(url, early);
+            response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            var body = await response.Content.ReadFromJsonAsync<ApiResponse<BookingPet>>();
+            body!.ErrorCode.Should().Be("INVALID_TRANSITION");
+            body.Data.Should().BeNull();
+        }
+        await AssertBlockedAsync();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        (await db.ChiTietDonSet.AsNoTracking().SingleAsync()).TraLaiAt.Should().BeNull();
+        (await client.PostAsJsonAsync(url, new { requestId })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = false })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = false, lyDo = "Đổi lý do" })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        await AssertBlockedAsync();
+        (await db.AuditLogSet.CountAsync(a => a.RequestId == requestId)).Should().Be(1);
+    }
+
     private static string GenerateJwtFor(NhanVien nhanVien)
     {
         var config = new ConfigurationBuilder()

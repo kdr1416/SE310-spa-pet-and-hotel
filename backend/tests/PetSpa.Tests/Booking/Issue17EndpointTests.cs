@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using PetSpa.Api.Data;
 using PetSpa.Api.Services.Identity;
@@ -17,6 +18,7 @@ using PetSpa.Core.Entities.Care;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Entities.Scheduling;
 using PetSpa.Core.Enums;
+using PetSpa.Tests.Foundation;
 using PetSpa.Tests.Infrastructure;
 using Xunit;
 
@@ -28,6 +30,44 @@ public sealed class Issue17EndpointTests
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CreateBooking_StillReturnsLegacyPetAndServiceShapes(bool internalBooking)
+    {
+        var now = DateTimeOffset.Parse("2035-01-15T05:00:00Z");
+        await using var fixture = await FoundationTestSupport.CreateAsync(now);
+        await using var db = fixture.Database.CreateContext();
+        var settings = await db.CauHinhHeThongSet.SingleAsync(x => x.Khoa == "EXTENSION_SETTINGS");
+        settings.GiaTri = """{"otpEmail":false,"cocHotel":false,"giuCho":false}""";
+        var day = new DateOnly(2035, 1, 16);
+        var shift = await db.CaLamViecSet.OrderBy(x => x.Id).FirstAsync();
+        var slot = new KhungGioDatLich { Ngay = day, CaLamViecId = shift.Id, MoNhanKhach = true, TongSlot = 10, TranPhut = 600 };
+        db.KhungGioDatLichSet.Add(slot);
+        var admin = await db.NhanVienSet.SingleAsync(x => x.TenDangNhap == "admin");
+        db.DangKyCaSet.Add(new DangKyCa
+        {
+            NhanVienId = admin.Id, Ngay = day, CaLamViecId = shift.Id, TrangThai = ShiftRegistrationState.APPROVED,
+            Dot = new DotDangKyCa { TuNgay = day, DenNgay = day, MoAt = now.AddDays(-3), DongAt = now.AddDays(-1), TaoBoiId = admin.Id }
+        });
+        await db.SaveChangesAsync();
+        var service = await db.DichVuSet.SingleAsync(x => x.TenDichVu == "Tắm sấy vệ sinh");
+        var request = new BookingCreate(Guid.NewGuid(), new Contact("Khách QA", "0901234567", "qa@example.test"), slot.Id, day,
+            [new PetSelection(4m, [new PetSpa.Core.DTOs.Availability.ServiceSelection { MaDichVu = service.Id, MaKhungGio = slot.Id }],
+                TenThuCung: "Milo", LoaiPet: "CHO")]);
+        using var client = internalBooking ? await fixture.AdminClientAsync() : fixture.Host.CreateClient();
+        var route = internalBooking ? "/api/internal/bookings" : "/api/bookings";
+        using var response = await client.PostAsJsonAsync(route, request, JsonOptions);
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        json.GetProperty("success").GetBoolean().Should().BeTrue();
+        var data = json.GetProperty("data");
+        data.GetProperty("thuCung")[0].GetProperty("dichVu").GetArrayLength().Should().Be(1);
+        data.TryGetProperty("canhBao", out _).Should().Be(internalBooking);
+        foreach (var field in new[] { "maBangChungSanSang", "laPhatSinh", "choPhepGhiNhanTienMuon", "ghiChuSucKhoe", "ghiChuDiUng", "soDemChot", "checkInAt" })
+            data.GetRawText().Should().NotContain(field);
+    }
 
     private static void SeedData(PetSpaDbContext db)
     {
@@ -854,6 +894,9 @@ public sealed class Issue17EndpointTests
         var json = await response.Content.ReadFromJsonAsync<ApiResponse<BookingResponse>>(JsonOptions);
         json!.Success.Should().BeTrue();
         json.Data!.TrangThai.Should().Be("CANCELLED");
+        var payload = await response.Content.ReadAsStringAsync();
+        foreach (var field in new[] { "maBangChungSanSang", "laPhatSinh", "choPhepGhiNhanTienMuon", "ghiChuSucKhoe", "canhBao" })
+            payload.Should().NotContain(field);
         json.Data.TienCoc!.DanhHoan.Should().Be(60_000m);
         json.Data.TienCoc.HoanCoc.Should().HaveCount(1);
         json.Data.TienCoc.HoanCoc[0].TrangThai.Should().Be("CHO_HOAN");

@@ -127,11 +127,20 @@ public class HandoverService(
     public async Task<HandoverResult> ReturnCancelledPetAsync(
         int chiTietDonId,
         int actorId,
-        BookingCommand request,
+        ReturnCancelledRequest request,
         string traceId,
         CancellationToken cancellationToken = default)
     {
+        if (request.TraTruocQuyetToan)
+        {
+            var actor = await operation.FindEmployeeWithGrantAsync(actorId, HandoverPermission, cancellationToken);
+            if (actor?.VaiTro != Role.ADMIN)
+                return new HandoverResult(403, Message: "Không có quyền trả trước quyết toán.", ErrorCode: "FORBIDDEN");
+        }
+
         var errors = new List<ApiErrorItem>();
+        if (request.LyDo is { Length: 0 or > 1000 } || (request.TraTruocQuyetToan && request.LyDo is null))
+            errors.Add(new ApiErrorItem { Field = "lyDo", Message = "Lý do phải có từ 1 đến 1000 ký tự." });
         if (chiTietDonId <= 0)
             errors.Add(new ApiErrorItem { Field = "id", Message = "ID chi tiết đơn phải lớn hơn 0." });
         if (request.RequestId == Guid.Empty)
@@ -140,7 +149,13 @@ public class HandoverService(
             return new HandoverResult(400, Message: "Dữ liệu trả thú cưng đã hủy không hợp lệ.",
                 ErrorCode: "VALIDATION_FAILED", Errors: errors);
 
-        var fingerprint = CareOperation.Fingerprint(new { id = chiTietDonId, request.RequestId });
+        // Until B2, never execute or replay an ordinary return for this distinct intent.
+        if (request.TraTruocQuyetToan)
+            return new HandoverResult(409, Message: "Chưa hỗ trợ trả trước quyết toán.", ErrorCode: "INVALID_TRANSITION");
+
+        var fingerprint = request.LyDo is null
+            ? CareOperation.Fingerprint(new { id = chiTietDonId, request.RequestId })
+            : CareOperation.Fingerprint(new { id = chiTietDonId, request.RequestId, request.TraTruocQuyetToan, request.LyDo });
         var command = new CareCommand(chiTietDonId, actorId, request.RequestId, HandoverPermission, "PET_RETURN_CANCELLED", traceId, fingerprint);
         var result = await operation.ExecuteAsync<BookingPet>(command, "Trả thú cưng đã hủy thành công.", null,
             (actor, now, _, _, ct) => ApplyReturnCancelledPetAsync(chiTietDonId, actor, now, ct), cancellationToken);

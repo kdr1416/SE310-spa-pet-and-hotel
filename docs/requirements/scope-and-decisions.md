@@ -180,3 +180,29 @@ Nguồn: góp ý demo Sprint 2 của giảng viên hướng dẫn; người dùn
 | D23 | Phân công chăm sóc dùng **gợi ý xếp hạng** theo tải việc (pet/phút đang giữ trong ca, tải 7 ngày); hiển thị lý do; người vẫn quyết định. Kèm **báo cáo KPI nhân viên** dạng aggregate nhẹ cho Admin. | Không tự động gán. Điều kiện server E14/E16 (ca APPROVED, quyền CARE_UPDATE) giữ nguyên. KPI không phải phân hệ analytics riêng (giữ mục 1). |
 | D24 | Thứ tự ưu tiên Sprint 3: **Wave 1** = 6 góp ý của giảng viên + UI/UX; **Wave 2** = op Sprint 3 cần cho vận hành (cấu hình dịch vụ/combo/ca/slot/ngày nghỉ, overview); **Wave 3** (nếu kịp) = OTP, review, phân quyền, các op còn lại. | Thời hạn 2–4 tuần. Op Wave 3 không làm kịp ghi rõ là follow-up, không dựng mock giả live. |
 | D25 | Sprint 3 bổ sung **báo cáo/thống kê/KPI** gồm 4 nhóm: doanh thu & tài chính, vận hành & booking, KPI nhân viên nâng cao, khách hàng & dịch vụ. Chia wave: **doanh thu + vận hành ở Wave 2**, **KPI nâng cao + khách hàng ở Wave 3** (nếu kịp). Biểu đồ dùng PrimeVue `Chart` + `chart.js` (thêm 1 dependency frontend). | Làm rõ quy tắc "aggregate nhẹ" ở mục 1: báo cáo là truy vấn tổng hợp **theo yêu cầu** trên dữ liệu core, có giới hạn khoảng ngày; vẫn **không** có bảng analytics/ETL/materialized view, không gửi báo cáo định kỳ, không xuất xlsx. Chi tiết chỉ số ở spec Sprint 3 module M7. |
+
+<a id="final-business"></a>
+## 9. Final Business Completion · 20/12/2026
+
+Phần này chốt phạm vi nghiệp vụ cho các module sau F0, bổ sung D05, D07, D11, D15, D17, D22, D23 và M2. [Hợp đồng API §5.1](../design/api-contract.md) ghi thời điểm bật từng thay đổi. F0 chưa bật nghiệp vụ A–E.
+
+### Tiếp nhận và lưu trú
+
+- Nhận đúng ngày Việt Nam. Spa và đơn hỗn hợp đúng ca. Hotel thuần linh hoạt trong ngày khi mở nhận và có trực. Ngày nghỉ vẫn chăm pet đang ở. Giấy phải đúng pet, ngày tiêm không ở tương lai, hạn bằng hôm nay còn hợp lệ. Thiếu hạn cần xác minh trực tiếp và ghi lý do. Không đồng ý giá thì thu gọn có xác nhận hoặc hủy theo chính sách trước nhận.
+- Mỗi pet có một KTV tại một thời điểm. Quầy chủ động chuyển người, kể cả Admin phải chọn người có ca APPROVED hiện tại. Ghi nhật ký theo nhu cầu. Có thể mua thêm lần thực hiện trùng thành phần combo sau cảnh báo, xác nhận riêng và kiểm công suất.
+- Tab lưu trú hiển thị loại phòng, nhận hôm nay chỉ gồm pet đủ điều kiện chưa nhận. Đang ở tính từ lúc nhận đến giao hoặc trả thực tế kể cả hủy chờ trả. Trả hôm nay và quá hạn chỉ gồm pet còn ở. Quá hạn phải kiểm chỗ thực trước nhận, không tự gia hạn.
+- Đón Hotel trước ngày trả cần KTV xác nhận đủ việc với ảnh thành phẩm hoặc miễn ảnh do Admin duyệt, rồi quầy xác nhận khách đón bằng chứng cứ còn hiệu lực. READY chưa phải giao. Khách đổi ý sau READY vẫn theo dõi lưu trú, giữ giá và trạng thái, không tự quay lại chăm sóc.
+
+### Hủy, trả và quyết toán
+
+- Trước nhận phải hủy phí chưa thực hiện có lý do trước khi đóng đơn. Từ chối PENDING hoàn toàn bộ tiền đã nhận bất kể sát giờ. Hủy riêng Hotel sau nhận chỉ khi tiệm buộc dừng, Admin xác nhận và ghi lý do. Sau E48 chỉ được hủy riêng khi vẫn còn pet khác chưa hủy và chưa giao.
+- Pet hủy vẫn CANCELLED. Admin có PET_HANDOVER được trả trước quyết toán khi có lý do và audit dư nợ, nghĩa vụ thanh toán vẫn ở đơn chung. M2-04 yêu cầu trả cả pet hủy đã nhận trước khi đóng đơn hỗn hợp. Toàn hủy theo M2-05 chỉ đóng sau trả đủ, quyết toán và xử lý xong cọc/hoàn.
+- Cho ghi tiền muộn khi hủy toàn đơn trước nhận, gồm hết hạn, khách hủy, nhân viên hủy, từ chối hoặc no-show. HET_HAN, HUY và cả DA_DAP_UNG cần căn cứ hủy hợp lệ. Không suy từ CANCELLED do E47. Không cọc, CHO_THU, còn hoạt động, đã hoàn tất hoặc đã nhận pet đều không đủ điều kiện ghi muộn.
+- Không mở lại giữ chỗ. Khóa đơn và cọc, giữ nguyên tiền phạt, mỗi lần nhận muộn tạo lệnh chờ hoàn riêng đúng phần tăng. Ví dụ đã nhận và giữ 300.000, nhận thêm 200.000 thì thực nhận 500.000, giữ 300.000, dành hoàn 200.000. Khi chi xong, đã hoàn 200.000 vẫn nằm trong khoản dành hoàn. Không trừ hai lần. Lịch sử không chứng minh được tiền giữ phải dừng đối soát.
+- INVOICE_CREATE xác nhận phân bổ, cọc đủ thì tự PAID. Quầy xác nhận tiền thối đã trả khi thu tiền mặt. Chuyển khoản phải có ngân hàng và mã. Trước khi chứng minh chặn trùng xuyên cọc và hóa đơn bằng hai kết nối PostgreSQL, một đầu mối kiểm tuần tự sao kê, mã, ngân hàng, số tiền và thời điểm, giữ giao dịch nghi trùng cho Admin. Sau timeout tra kết quả trước retry.
+
+### Quyền và lịch
+
+- Trên Care, kể cả tài khoản kiêm nhiệm, chỉ hiện dữ liệu phục vụ chăm sóc, tên khách và bốn số cuối khi cần. Không hiện, sao chép hay chuyển tiếp tracking code, số đầy đủ hoặc tài chính qua link và thông báo. E38 vẫn có trackingCode và giaChot trong Network với người được phép. Không dùng E10b làm fallback. Ghi chú sức khỏe và dị ứng theo đúng assignment và grant.
+- Giữ duyệt từng ca theo tuần. Tự rút PENDING của mình kể cả sau đóng kỳ, đăng ký lại bằng key mới khi kỳ mở. APPROVED chỉ Admin xử lý có kiểm assignment và slot. Giữ REJECTED, chưa cho đăng ký lại. Replay lệnh rút không được xóa đăng ký mới.
+- Quầy và Admin vào tổng quan phù hợp, KTV vào Care theo grant. Ưu tiên schema hiện có, thiếu bằng chứng bền vững cho phân quyền, proof hoặc tiền thì khóa thao tác liên quan để Tech Lead đánh giá.

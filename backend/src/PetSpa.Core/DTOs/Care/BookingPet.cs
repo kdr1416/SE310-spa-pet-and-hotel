@@ -21,6 +21,34 @@ public class BookingPet
     public DateTimeOffset? TraLaiAt { get; set; }
 }
 
+// E10b uses a distinct nested type so public bookings never acquire internal fields.
+public sealed class InternalBookingPet
+{
+    public int MaChiTietDon { get; set; }
+    public int MaThuCung { get; set; }
+    public string TenThuCung { get; set; } = string.Empty;
+    public string TrangThai { get; set; } = string.Empty;
+    public decimal? CanNangChot { get; set; }
+    public string? SizeThucTe { get; set; }
+    public string? SizeChot { get; set; }
+    public List<string>? TinhTrangLong { get; set; }
+    public int? MaLoaiPhong { get; set; }
+    public string? TenNhanVienPhuTrach { get; set; }
+    public List<InternalOrderService> DichVu { get; set; } = new();
+    public List<CareLog> NhatKy { get; set; } = new();
+    public bool NhanSom { get; set; }
+    public DateTimeOffset? BanGiaoAt { get; set; }
+    public DateTimeOffset? TraLaiAt { get; set; }
+    public int? SoDemChot { get; set; }
+    public DateTimeOffset? CheckInAt { get; set; }
+    public int? MaBangChungSanSang { get; set; }
+}
+
+public sealed class InternalOrderService : OrderService
+{
+    public required bool LaPhatSinh { get; init; }
+}
+
 public sealed class CareTaskBookingPet : BookingPet
 {
     public CustomerRiskBadgeDto? CanhBao { get; set; }

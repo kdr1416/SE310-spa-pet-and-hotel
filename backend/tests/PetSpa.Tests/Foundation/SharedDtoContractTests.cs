@@ -9,6 +9,45 @@ public sealed class SharedDtoContractTests
     private const string Id = "9de41cc1-c2b9-41a6-875c-99a29cd5cecb";
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
+    [Theory]
+    [InlineData("Care.Checkin", "\"lyDoXacMinh\":\"Đã kiểm tra giấy\"")]
+    [InlineData("Care.CareLogCreate", "\"xacNhanHoanTatSom\":true")]
+    [InlineData("Care.CareLogCreate", "\"maNgoaiLeAnh\":51")]
+    [InlineData("Billing.CheckoutRequestDto", "\"nganHang\":\"Test Bank\"")]
+    public void PendingInputs_CannotSilentlyExecuteLegacyCommands(string name, string field)
+    {
+        var baseline = name == "Billing.CheckoutRequestDto"
+            ? "\"phuongThuc\":\"BANK_TRANSFER\",\"soTienThucNhan\":1,\"soTienDaTraLai\":0,\"thamChieu\":\"QA\""
+            : name == "Care.Checkin" ? "\"maNhanVien\":1" : "\"ghiChu\":\"QA\",\"xacNhanHoanTatSom\":false";
+        Assert.NotNull(Deserialize(name, Command(baseline)));
+        Assert.Throws<JsonException>(() => Deserialize(name, Command(baseline.Replace(",\"xacNhanHoanTatSom\":false", "") + "," + field)));
+    }
+
+    [Fact]
+    public void InternalDetail_RoundTripsNestedFieldsWithoutChangingLegacyShapes()
+    {
+        const string fixture = """
+            {"choPhepGhiNhanTienMuon":true,"thuCung":[{"maChiTietDon":41,"soDemChot":2,
+             "checkInAt":"2026-12-20T09:00:00+07:00","maBangChungSanSang":51,"dichVu":[{"laPhatSinh":true}]}]}
+            """;
+        JsonElement RoundTrip(string name) => JsonSerializer.SerializeToElement(Deserialize(name, fixture), Options);
+        var detail = RoundTrip("Booking.InternalBookingDetailResponse");
+        Assert.True(detail.GetProperty("choPhepGhiNhanTienMuon").GetBoolean());
+        var pet = detail.GetProperty("thuCung")[0];
+        Assert.Equal(2, pet.GetProperty("soDemChot").GetInt32());
+        Assert.Equal(51, pet.GetProperty("maBangChungSanSang").GetInt32());
+        Assert.Equal(TimeSpan.FromHours(7), pet.GetProperty("checkInAt").GetDateTimeOffset().Offset);
+        Assert.True(pet.GetProperty("dichVu")[0].GetProperty("laPhatSinh").GetBoolean());
+
+        foreach (var name in new[] { "Booking.BookingResponse", "Booking.InternalBookingResponse", "Booking.TrackingResponse" })
+        {
+            var legacy = RoundTrip(name);
+            foreach (var field in new[] { "choPhepGhiNhanTienMuon", "maBangChungSanSang", "checkInAt", "soDemChot", "laPhatSinh" })
+                Assert.DoesNotContain(field, legacy.GetRawText());
+            Assert.Equal(41, legacy.GetProperty("thuCung")[0].GetProperty("maChiTietDon").GetInt32());
+        }
+    }
+
     public static TheoryData<string, string> ValidRequests => new()
     {
         { "Billing.ReceiptCreate", Command("\"soTien\":100000,\"phuongThuc\":\"CASH\",\"giaoDichAt\":\"2035-01-01T08:00:00+07:00\"") },
