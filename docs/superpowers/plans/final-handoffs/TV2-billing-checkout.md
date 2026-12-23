@@ -1,8 +1,10 @@
 # TV2 · Cọc, invoice, bàn giao và UI tài chính · Phiên 09
 
-**P0 · feat/final-settlement** → origin/feat/sprint3-enterprise-readiness. Review kỹ thuật / nghiệp vụ TV1 BE + TV4 UI / TV1. Baseline 0682c92d30d529a9c24b17797777d3f7ed2142b3. Chỉ dùng SHA server TV1 xác nhận lại, không lấy develop hoặc local 393509c. Ngày 1 chỉ làm phần F0 được giao, kiểm tĩnh và chuẩn bị fixture sau khi TL cho phép. Đợi G4 và SHA F0 xanh trước implementation module.
+**P0 · feat/final-settlement** → origin/feat/sprint3-enterprise-readiness. Review kỹ thuật / nghiệp vụ TV1 BE + TV4 UI / TV1. Baseline 0682c92d30d529a9c24b17797777d3f7ed2142b3. Mốc này là lịch sử, base hiện tại là integration `64d2024` hoặc SHA mới hơn TV1 đã kiểm. Chỉ dùng SHA server TV1 xác nhận lại, không lấy develop hoặc local 393509c. Ngày 1 chỉ làm phần F0 được giao, kiểm tĩnh và chuẩn bị fixture sau khi TL cho phép. Đợi G4 và SHA F0 xanh trước implementation module.
 
 **HOLD implementation.** Đọc master phần Capacity và Review Focus, dùng giờ và SHA đã được TL xác nhận. Tổng D1–5 của TV2 là 32h gồm 5h review/phối hợp. Không mặc định có đủ thời gian. Proof PostgreSQL nằm trong G1 module trên DB cô lập. Gate chưa đạt thì báo TL, không tự đổi phạm vi hoặc dùng ngày freeze.
+
+**Cập nhật 24/12.** B1 giữ nguyên, giao được ngay. B2, B3 có ghi chú mới. Nhận thêm G2a và G2b. Căn cứ: [spec 24/12](../../specs/2026-12-24-hotel-spa-booking-amendment-design.md) và mục "Bổ sung 24/12" trong [F0](F0-contract-freeze.md), ưu tiên khi khác bản cũ.
 
 Đọc [design](../../specs/2026-12-20-final-business-completion-design.md) §3 đúng AC bên dưới (finding ID kế thừa từng dòng), §8 và §4 B/F, §6, M2 và audit 02 §4–8. Đọc [F0](F0-contract-freeze.md) theo E tương ứng cho DTO, grant, lỗi và JSON, [matrix](../../../qa/final-regression-test-matrix.md) theo QA, [master](../2026-12-20-final-business-completion-plan.md) phần đường găng. So canonical api-contract §1–5 và scope-and-decisions theo D liên quan trên SHA được giao.
 
@@ -22,7 +24,7 @@ S/Billing/{DepositService,DepositAccounting,BillingSettlementHelper}.cs, S/Repor
 
 Ngày 1 TV2 góp patch F0 2h đồng bộ K/DTOs/Care/Handover.cs (ReturnCancelledRequest do TV1 chốt shape, TV2 ghi file), backend/src/PetSpa.Api/Controllers/Care/BookingPetsController.cs, K/Interfaces/Care/IHandoverService.cs, S/Care/HandoverService.cs và T/Care/HandoverEndpointTests.cs. WAF request cũ và false giữ replay, true kiểm Admin + PET_HANDOVER và lý do, đủ điều kiện vẫn 409 chưa bật. Sau F0 giao controller cho TV3. B2 không sửa lại binding. Ngày 3 làm logic nội bộ. Sau C mới dùng hook replay/audit. B2 giữ HandoverService, S/Billing/BillingSettlementHelper.cs, T/Care/{HandoverEndpointTests,PetExceptionsEndpointTests}.cs, T/Flows/SpaFlowTests.cs và FinalLedgerPostgresTests. TV3 hỗ trợ 2h fixture/audit E49 trong test riêng của C, không sửa file B.
 
-- [ ] RED sau E48 A, hai E47 B/C đồng thời. GREEN HandoverAsync, EarlyHandoverAsync, CancelPetAsync và ReturnCancelledPetAsync cùng khóa booking, đọc lại cả đơn. E48 Admin READY còn pet khác, E47 sau đó phải còn pet thật. Không cho dùng E47 giảm giá khách tự đón. Dùng giờ nhận A2, đếm nửa đêm VN tối đa soDemChot, Admin tiệm buộc dừng có audit, sai đêm 409. Combo dở tính phần có dấu. Thử E47↔E48 cùng và khác pet cả hai thứ tự. FR-001 E47 cuối trước nhận có phí 20 phải chặn tới E22c có lý do, không nhả slot sai.
+- [ ] RED sau E48 A, hai E47 B/C đồng thời. GREEN HandoverAsync, EarlyHandoverAsync, CancelPetAsync và ReturnCancelledPetAsync cùng khóa booking, đọc lại cả đơn. E48 Admin READY còn pet khác, E47 sau đó phải còn pet thật. Không cho dùng E47 giảm giá khách tự đón. Dùng giờ nhận A2, đếm nửa đêm VN tối đa soDemChot, Admin tiệm buộc dừng có audit, sai đêm 409. E47 chỉ dùng khi tiệm không chăm tiếp được, khách tự đón sớm đi qua early-ready. Đơn 0 đêm: số đêm đã ở là 0, phần tiền 50% do G2b nối sau. Combo dở tính phần có dấu. Thử E47↔E48 cùng và khác pet cả hai thứ tự. FR-001 E47 cuối trước nhận có phí 20 phải chặn tới E22c có lý do, không nhả slot sai.
 - [ ] E49 trước thu chỉ Admin + PET_HANDOVER có lý do, audit nợ, giữ CANCELLED, trả đúng một lần. Quầy thường theo guard cũ. Kiểm lại cha sau E19/45/49 và E23/26, toàn hủy hết nghĩa vụ mới CANCELLED, còn pet phải PAID, DONE và trả đủ. Giao lỗi cho E1. fix: serialize exception handovers. Rollback khóa ngoại lệ và kiểm kê pet. Kiểm mất role còn PET_HANDOVER trước replay 403, đổi flag/lý do cùng key 409. Chỉ alias fingerprint cũ cho false không lý do. Audit có nợ, actor, booking/pet, lyDo và dấu trả. E19 xong trước E49 vẫn không suy COMPLETED. Test E49 false còn nợ 409, pet chưa nhận/chưa hủy/đã trả 409. Bật true trong B sau khi đủ hook, kiểm cả nhánh âm qua HTTP.
 
 ### B3 · 10h ngày 1–5 · AC02/03/05/14–16/20 · QA05–07/12/14/18, B01–20 · cao
@@ -32,6 +34,36 @@ S/Billing/{InvoiceService,InvoiceProjection,ExtraChargeService}.cs, V/components
 - [ ] RED E20 combo thêm lần mới thiếu suất, E22 phí 20 trước đóng, toàn hủy T0 và T>0. GREEN AddExtraServiceAsync kiểm ca thực, không sửa dòng combo, E22c lý do. E23 xác nhận INVOICE_CREATE, K=min(T,R−H−G), không trừ F lần hai. T0 không invoice, đủ cọc tự PAID. E25 chỉ UNPAID, tranh E26 chỉ một thắng, giữ snapshot. Trễ sau PAID E59 có audit. Test E23 đồng thời một invoice, E59 sau PAID trước E19 có lý do/audit và giữ tiền, không thêm UI P1. TV2 chạy E23↔E44 và E23↔E22a hai chiều trong FinalLedgerPostgresTests, kiểm snapshot và phần dư sau reload.
 - [ ] E26 thu đúng, lệch 1 trả 409. CASH đưa 500 nợ 420 hiện 80, xác nhận bằng chứng trước ghi, PAID nợ 0. UI thu hồi tách khỏi thu. BANK_TRANSFER E26/E42 thiếu ngân hàng/mã 400, normalize theo F0. Hai connection khác booking cùng cặp, chỉ bật tự chặn nếu cả hai route nguyên tử. Nếu không, một người tra sao kê và cả hai nguồn, giữ giao dịch nghi trùng để kiểm tra trước submit, lưu tham chiếu đối soát, không hứa tự chặn. FR-009 kiểm filtered unique GiaoDichThuConfiguration:42, hai service bắt đúng conflict → 409 INVALID_TRANSITION, rollback loser. Kiểm lịch sử null và mixed case, giữ 13A thủ công nếu chưa bảo đảm. Giữ catch BankReceiptIndex hiện có ở DepositService. Bổ sung ở InvoiceService, không bắt nhầm constraint requestId.
 - [ ] G2 kiểm workspace và invoice, ghép inline với TV4 trước E, D6–7 smoke lại cả hai, timeout cùng key, reload, hủy dialog không POST. fix: reconcile settlement and transfer evidence. Rollback ngưng ghi và đối soát, không đảo tiền thật hay sửa PAID. Sau SHA B, TV2 báo TV4 mới bật form muộn trên E. B chưa có E thì G2 kiểm riêng workspace và HTTP.
+
+### Ghi chú B3 · bỏ buổi khi đón sớm · 24/12
+
+- [ ] Hóa đơn bỏ dòng `HUY`, tổng khớp TongTamTinh sau early-ready. Kiểm V5: bỏ hai buổi, còn 2.250.000, trả thêm 1.485.000.
+- [ ] Tổng giảm xuống dưới số cọc: phần dư vào diện chờ hoàn, không ghi hoàn tự động, theo công thức K = min(T, R − H − G) đã chốt.
+- [ ] B không sửa CareService. TV3 giao fixture đơn đã bỏ buổi, TV2 chạy hóa đơn, thu, hoàn trên fixture đó.
+- [ ] TV2 giữ SpaFlowTests. Khi C1 đổi READY làm test này đỏ, TV3 báo đoạn bị ảnh hưởng, TV2 duyệt phần sửa trong PR C.
+
+### G2a · phép tính tiền kỳ ở · sau G0, trước G1 · N4 phần tính · cao
+
+- [ ] Một hàm thuần trong PetSpa.Core, đầu vào là giá, số đêm, ca trả có phụ thu hay không, phí chăm sóc và tỷ lệ đã chốt. Trả tiền phòng, phụ thu ca trả, chăm sóc riêng. Không đọc cấu hình hiện hành.
+- [ ] 0 đêm: 50% một lần, không cộng phụ thu ca trả. Chăm sóc riêng 50.000 × max(1, số đêm). Cọc 30% trên tổng.
+- [ ] Unit test V1–V4 đúng từng đồng: 2.550.000/765.000, 125.000/37.500, 175.000/52.500, 625.000/187.500. V4 theo O1. Đơn cũ không có trường mới cho kết quả như trước.
+
+### G2b · hóa đơn, hủy, hoàn · sau G1 · N4/N10/N14, chạy lại N7 · cao
+
+**Files:** InvoiceService, BillingSettlementHelper, HandoverService, ExtraChargeService, EmailTemplateRenderer.
+
+- [ ] InvoiceService bỏ từ chối số đêm ≤ 0 riêng cho Hotel cùng ngày. Dòng phòng 0 đêm là 1 × 50% giá đêm, vì ràng buộc yêu cầu số lượng > 0 và thành tiền = số lượng × đơn giá.
+- [ ] Phụ thu ca trả và chăm sóc riêng là dòng riêng loại `HOTEL`. Không tạo phụ phí.
+- [ ] BillingSettlementHelper dựng lại TongTamTinh từ các phần. Phải cộng đủ hai khoản mới và tiền 0 đêm, nếu không lần tính lại đầu tiên sẽ làm mất tiền.
+- [ ] HandoverService và E47 nhận số đêm đã ở bằng 0. Phân biệt bằng `SoDemChot`: đơn gửi trong ngày (0) đã nhận bé vẫn tính 50%, đơn nhiều đêm dừng trước nửa đêm đầu vẫn 0 đ, bé hủy khi chưa đến là 0 đ. Sửa cả `RoomTotal` và nhánh pet đã hủy trong InvoiceService, vì cả hai đang bỏ qua khi số đêm là 0.
+- [ ] E47 giữa kỳ (đã chốt 24/12, spec mục 3.5): khi số đêm đã ở ít hơn `SoDemChot`, tiền phòng và chăm sóc riêng tính theo số đêm đã ở, bỏ phụ thu ca trả. Đơn nhiều đêm dừng trước nửa đêm đầu thì cả ba là 0 đ, không gọi nhánh 0 đêm của hàm G2a. Bé hủy khi chưa đến cũng là 0 đ. Test V7: 1.025.000, cọc 307.500, dừng sau 2 đêm còn 600.000, trả thêm 292.500.
+- [ ] ExtraChargeService so ngày quá hạn đúng với đơn cùng ngày và ca trả.
+- [ ] N10: đơn có chăm sóc riêng, không phụ phí, khách vẫn tự hủy được. Test nằm trong BookingManagementEndpointTests của TV1, xin TV1 giao file trước khi sửa. N14: đơn cũ xem, nhận, lập hóa đơn, trả như trước.
+- [ ] Chạy lại N7, V5 và V6 trên build có ca trả và chăm sóc riêng. V6: tổng từ 745.000 còn 125.000, cọc 223.500, dư 98.500 chờ hoàn.
+
+```powershell
+dotnet test backend/PetSpa.sln --filter "FullyQualifiedName~PetSpa.Tests.Billing|FullyQualifiedName~HandoverEndpointTests|FullyQualifiedName~FinalLedgerPostgresTests|FullyQualifiedName~SpaFlowTests"
+```
 
 ## Kiểm chứng và gửi review
 
@@ -51,4 +83,4 @@ git diff --check
 
 ## Prompt triển khai
 
-> Chỉ bắt đầu khi có cho phép của Tech Lead. Tôi là TV2, triển khai đúng final-handoffs/TV2-billing-checkout.md trong docs/superpowers/plans, đọc AGENTS.md, master, F0 và các mục đã dẫn. Giữ giải pháp tối giản, dùng ponytail nếu có. Dùng codebase-memory, executing-plans, test-driven-development (TDD), systematic-debugging khi có lỗi, verification-before-completion, requesting-code-review và impeccable/design-taste-frontend khi có UI. Kiểm Git, bản tài liệu phiên 09, lịch đã duyệt và SHA được giao. Không tự bật command chưa ký hoặc coi fixture là Live. Theo checkbox, dừng phần chưa qua gate và báo TL. Không tự đổi contract, đè việc hoặc file người khác, mở rộng scope, migration Neon, chạm demo, né business rule, tự commit/push/merge. Trả evidence SHA theo mẫu PR và yêu cầu review độc lập.
+> Chỉ bắt đầu khi có cho phép của Tech Lead. Tôi là TV2, triển khai đúng final-handoffs/TV2-billing-checkout.md trong docs/superpowers/plans, đọc AGENTS.md, master, F0 (gồm mục Bổ sung 24/12), spec 24/12 và các mục đã dẫn. Giữ giải pháp tối giản, dùng ponytail nếu có. Dùng codebase-memory, executing-plans, test-driven-development (TDD), systematic-debugging khi có lỗi, verification-before-completion, requesting-code-review và impeccable/design-taste-frontend khi có UI. Kiểm Git, bản tài liệu phiên 09, lịch đã duyệt và SHA được giao. Không tự bật command chưa ký hoặc coi fixture là Live. Theo checkbox, dừng phần chưa qua gate và báo TL. Không tự đổi contract, đè việc hoặc file người khác, mở rộng scope, migration Neon, chạm demo, né business rule, tự commit/push/merge. Trả evidence SHA theo mẫu PR và yêu cầu review độc lập.

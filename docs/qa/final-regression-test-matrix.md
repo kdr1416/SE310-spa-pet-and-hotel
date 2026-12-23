@@ -1,6 +1,6 @@
 # Final regression test matrix · Phiên 09
 
-Kế hoạch kiểm thử trên baseline 0682c92 (PR #93), chưa chạy. [Design §2–5, §8](../superpowers/specs/2026-12-20-final-business-completion-design.md) và FD-01–10 thay expected cũ trong bốn audit. [Master plan](../superpowers/plans/2026-12-20-final-business-completion-plan.md) định nghĩa thời điểm bàn giao. Dùng bộ phiên 09 theo Q1–Q4. FR-V2-001–011 là corrective cần kiểm, chưa phải kết quả pass.
+Kế hoạch kiểm thử trên baseline 0682c92 (PR #93), chưa chạy. [Design §2–5, §8](../superpowers/specs/2026-12-20-final-business-completion-design.md) và FD-01–10 thay expected cũ trong bốn audit. [Master plan](../superpowers/plans/2026-12-20-final-business-completion-plan.md) định nghĩa thời điểm bàn giao. Dùng bộ phiên 09 theo Q1–Q4. [Spec 24/12](../superpowers/specs/2026-12-24-hotel-spa-booking-amendment-design.md) thay các expected về đón sớm, 0 đêm và nhiều buổi, xem mục Bổ sung 24/12. FR-V2-001–011 là corrective cần kiểm, chưa phải kết quả pass.
 
 ## Trace theo AC
 
@@ -12,11 +12,11 @@ Kế hoạch kiểm thử trên baseline 0682c92 (PR #93), chưa chạy. [Design
 |AC02 H-003 B-012 | L E20/21 · C P0 | A3/B3/C1/E1/E2 | 03,11 | JSON thật cho hoàn tất extra, không hủy gốc hoặc dòng đã làm. E20 cho mua lại dịch vụ thuộc combo khi xác nhận lần bổ sung và đủ công suất. Cảnh báo trùng, không nhân đôi dòng cũ. |
 |AC03 H-004 B-003 O-021 | L/Đ M2-05 · C P0 | B2/B3/E1 | 05,07,12 | Toàn hủy có phí tạo được invoice, 0 đồng không tạo rỗng. Giữ lịch sử trên đơn đã đóng. W2-E2 xem trước giấy tiêm Deferred, reset file P2. |
 |AC04 H-005 H-006 H-009 S-007 | L/T D11/15 · D P0 | A2/E1 | 02,08,11,17 | Hôm sau, hồ sơ sai pet/hết hạn, người ngoài ca đều không ghi nhận. Admin không biến người ngoài ca thành hợp lệ. |
-|AC05 H-007 H-010 B-010 | L/T D07 · B P0 | C1/A2/B2/B3/E1/E2 | 09,10,11 | Xong Spa ngày 1/3 vẫn chăm được. Không có xác nhận sớm thì READY bị chặn. Không giảm giá. UI miễn trễ P1. |
+|AC05 H-007 H-010 B-010 | L/T D07 · B P0 | C1/A2/B2/B3/E1/E2 | 09,10,11 | Xong Spa ngày 1/3 vẫn chăm được. Không có xác nhận sớm thì READY bị chặn. Đón sớm bỏ buổi chưa làm và trả chỗ ca, giữ tiền phòng. UI miễn trễ P1. |
 |AC06 H-011 H-014 S-012 | T D05 · P0 | A3/C1/E1/E2 | 08,09,10,12 | Nhận hôm qua vẫn thấy hôm nay, quá hạn và hủy chờ trả còn hiện, giao xong biến mất khỏi danh sách đang ở. |
 |AC07 H-012 | I E03 · P2 | E1 | 08 | Lỗi hết phòng không hiện như danh sách trống hay cho submit. |
 |AC08 H-013 B-009 | T E47/48/49 · P0 | B2/E1 | 12 | A đã giao sớm, Admin được hủy B nếu còn C. Hủy B và C đồng thời chỉ một thành công. Admin trả B trước thu có audit, nợ giữ nguyên. |
-|AC09 H-015 B-005 | L E47 · B P0 | B2/A2/E1 | 09,11,14c | Khách tự đón không được dùng E47 để giảm tiền phòng. Tiệm buộc dừng sau hai đêm, Admin duyệt thì server từ chối 0 đêm. Combo dở chỉ tính phần có dấu. |
+|AC09 H-015 B-005 | L E47 · B P0 | B2/A2/E1 | 09,11,14c | Khách tự đón không được dùng E47 để giảm tiền phòng. Tiệm buộc dừng sau hai đêm, Admin duyệt thì server từ chối 0 đêm. Combo dở chỉ tính phần có dấu.  Đơn 0 đêm: số đêm đã ở là 0 và không bị chặn vì sai đêm (G2b). Dừng giữa kỳ: tiền phòng và chăm sóc riêng theo số đêm đã ở, bỏ phụ thu ca trả, kiểm V7 = 600.000 (G2b).|
 |AC10 H-016 S-013 | Đ/T D17 · D P0 / P1 | A1/A2/D2/C1 | 08,09,17 | Nghỉ giữa kỳ vẫn ghi log, không nhận/trả theo lịch nghỉ mới. Cảnh báo slot lệch P1. |
 |AC11 H-017 O-007 | I E18 · P1 | E2 | 09 | Hiện giờ VN, tác giả, ưu tiên trễ có hạn thật, không dùng hạn ca nhận cho ngày trả. |
 |AC12 B-002 B-006 | L M2-02 · P0 | A1/B1/A3/E1 | 13,14a,14d,15 | Cọc yêu cầu 300.000 đ, thực nhận 0, 200.000 hoặc 300.000 đ. Quầy từ chối trước giờ hẹn 15 phút đều thành công, tổng dành hoàn bằng thực nhận. Retry không tăng tổng. Lệnh 100 và 155 riêng biệt, xác nhận lệnh đầu chỉ ghi 100. |
@@ -55,6 +55,10 @@ Backend tính từ `backend/tests/PetSpa.Tests/` với đuôi `.cs`, UI tính t�
 |D2|TV3|Scheduling/WorkScheduleEndpointTests, Scheduling/WorkScheduleConcurrencyTests|LiveScheduleWorkspace, ScheduleRegistration, ScheduleRosterAndCalendar|
 |E1|TV4|Overview/OverviewEndpointTests (chỉ đọc)|HotelStayList (mới), LiveBookingWorkspace, LiveSpaBookingDetail, LiveSpaBookingForm, LiveSpaCheckin, DashboardOverview, ../unit/permissions, ../unit/sprint1HybridRouting, ../unit/sprint2Cluster3Adapter|
 |E2|TV4|C1 và A2 chạy theo owner|LiveSpaCareTasks, LiveCareComboAndExtras, CareBoard và test mount AppLayout trong LiveSpaCareTasks|
+|G0|TV1, TV2 + TV3 duyệt|Sau A, B, C|Migration lên/xuống trên PostgreSQL tạm, đơn cũ đọc null|
+|G1|TV1|Sau G0 và G2a|AvailabilityEndpointTests, BookingCreateEndpointTests, CapacityTests, AdminCapacityEndpointTests, AdminCapacityPostgresTests, FinalBookingPostgresTests|
+|G2a, G2b|TV2|G2a trước G1, G2b sau G1|Unit test phép tính tiền V1–V4, InvoicesEndpointTests, BillingSettlementTests, HandoverEndpointTests, FinalLedgerPostgresTests|
+|G3|TV4|Sau G1 và G2b|LiveSpaBookingForm, HotelCheckoutPicker, LiveHotelComboBooking, LiveBookingWorkspace, BookingForm, rules và test màn lịch phòng mới|
 
 **PO §8 → điểm kiểm**. 1B AC08, 2B QA12, 3A/4A/5A AC04, 6A AC06, 7A/8A QA09, 9A AC06, 10A AC14, 11A QA05–06, 12A/13A AC16, 14A AC15, 15A QA02, 16A AC02, 17A AC04, 18A AC18–19, 19B AC05, 20A AC23, 21A AC26, 22A AC23–27, 23A AC19, 24A F0 G1/G3 (duyệt field, quyền, lỗi, kiểm public projection), 25A TV1 G5/G6 (5+7+2).
 
@@ -72,9 +76,9 @@ D0 theo Asia/Ho_Chi_Minh, T_ca nằm trong ca hợp lệ. Dựng từng nhánh �
 |QA06|Invoice PAID|Từ QA05 → `staff1` đã thu đủ tiền (`PAID`, `PaidAt != null`), pet vẫn `READY` chưa `handover`.|Nhánh khác từ trước E23 có cọc đủ, tự PAID không sinh receipt 0. Hai E23 đồng thời chỉ một invoice hiệu lực. Hai key E26 chỉ một ghi. Nợ hiện tại 0.|
 |QA07|COMPLETED chưa đánh giá|Từ QA06 → `staff1` đã bàn giao pet (`DONE`, `BanGiaoAt != null`), đơn chuyển `COMPLETED`, chưa có `DanhGia`.|E19 đúng điều kiện rồi khách đánh giá một lần, replay không nhân bản.|
 |QA08|Hotel chờ nhận|`cocHotel = true`, `giuCho = true`; đơn Hotel 2 đêm (`D0` → `D0+2`, `Phòng Tiêu Chuẩn`) đã thu đủ cọc 30% (`DA_DAP_UNG`) và `CONFIRMED`, pet `NOT_ARRIVED`.|Cùng ngày mở nhận có trực cho Hotel thuần. E13 bị chặn cả khi giữ số đêm.|
-|QA09|Hotel đang lưu trú nhiều ngày|Từ QA08 nhận rồi START tại `D0` (trả `D0+2`, 2 đêm) → tại thời điểm `D0+1`, pet đang `IN_PROGRESS` (ngày thứ 2 của kỳ lưu trú).|Đổi người, một assignment hiệu lực, mất quyền cũ ngay. Ngày nghỉ vẫn chăm, không quota log.|
-|QA10|Hotel đến hạn trả|Từ QA09 tiến đồng hồ test tới `D0+2` (ngày `KetThucDuKien`) — pet hoàn tất chăm sóc `READY` hoặc cần tính phụ phí quá giờ / trả sớm.|READY thường đúng ngày, quá hạn còn thấy đến khi giao. Không gia hạn ngầm.|
-|QA11|Spa + Hotel (Combo)|1 pet vừa đặt `Phòng Tiêu Chuẩn` (2 đêm) vừa đặt `Combo Tắm Cắt Toàn Diện` (2 thành phần: Tắm sấy + Cắt tỉa), đã thu cọc 30% tổng đơn và `CONFIRMED` / `IN_PROGRESS`.|Đúng ca, combo theo phần, extra riêng, kiểm phút. Thử nhánh sớm ở dưới.|
+|QA09|Hotel đang lưu trú nhiều ngày|Từ QA08 nhận rồi START tại `D0` (trả `D0+2`, 2 đêm) → tại thời điểm `D0+1`, pet đang `IN_PROGRESS` (ngày thứ 2 của kỳ lưu trú).|Đổi người, một assignment hiệu lực, mất quyền cũ ngay. Ngày nghỉ vẫn chăm, không quota log. Xong buổi 1 không làm buổi sau thành đã làm (N6).|
+|QA10|Hotel đến hạn trả|Từ QA09 tiến đồng hồ test tới `D0+2` (ngày `KetThucDuKien`) — pet hoàn tất chăm sóc `READY` hoặc cần tính phụ phí quá giờ / trả sớm.|READY thường đúng ngày khi mọi buổi ở ca khác đã đánh dấu, còn buổi thì 409 nêu tên. Quá hạn còn thấy đến khi giao. Không gia hạn ngầm.|
+|QA11|Spa + Hotel (Combo)|1 pet vừa đặt `Phòng Tiêu Chuẩn` (2 đêm) vừa đặt `Combo Tắm Cắt Toàn Diện` (2 thành phần: Tắm sấy + Cắt tỉa), đã thu cọc 30% tổng đơn và `CONFIRMED` / `IN_PROGRESS`.|Đúng ca, combo theo phần, extra riêng, kiểm phút. Thử nhánh sớm ở dưới. Combo dở chặn đón sớm (N9).|
 |QA12|Multi-pet nhiều trạng thái|1 đơn có ≥ 2 pet: Pet A đang `IN_PROGRESS` (hoặc `READY`), Pet B đang `NOT_ARRIVED` (hoặc `WAITING` / đã `CANCELLED`).|Tạo biến thể 3 pet đã nhận, A READY được Admin giao E48, B và C đủ điều kiện E47 cùng tranh hủy theo AC08. E49 đặc cách quầy 403, Admin thiếu lý do 400, hợp lệ trả một lần, giữ nợ. Thêm E47↔E48 cùng/khác pet, cả hai thứ tự. FR-004 E49 retry sau mất role 403, đổi lý do/flag 409, audit đúng nợ. E19 trước E49 không đóng sớm. Toàn hủy dùng đơn riêng chưa E48, kiểm phí 0/dương và trạng thái cha.|
 |QA13|Đơn đã thu cọc|Đơn Hotel (hoặc Combo) có `TienCoc.TrangThaiYeuCau = DA_DAP_UNG`, `ThucNhan = SoTienYeuCau`, đã có `GiaoDichThu`, đơn ở `PENDING` (chờ confirm) hoặc `CONFIRMED`.|Biến thể thiếu/đủ/dư, hết hạn và STAFF_REJECTED. Kiểm B08–10.|
 |QA14|Hoàn cọc|Tách sáu nhánh bên dưới|So sổ trước và sau reload|
@@ -90,7 +94,7 @@ D0 theo Asia/Ho_Chi_Minh, T_ca nằm trong ca hợp lệ. Dựng từng nhánh �
 |QA|Task và AC|Dữ liệu, thao tác và expected|
 |---|---|---|
 |QA14a|A1/B1 AC12|Hủy đủ điều kiện R150 → H150. STAFF_REJECTED trước hẹn 15 phút R0/200/300 → G0, H bằng R, không lệnh 0.|
-|QA14b|C1/B3 AC05/09|Khách đón sau 1/3 đêm ×250, đủ 19B → tính 750, không hoàn vì đón sớm.|
+|QA14b|C1/B3 AC05/09|Khách đón sau 1/3 đêm ×250, đủ 19B → tiền phòng vẫn 750, không hoàn phòng vì đón sớm. Buổi Spa chưa làm thì bỏ, tính theo V5, V6.|
 |QA14c|B2/B3 AC09|Tiệm buộc dừng, Admin E47 kèm lý do và audit. Hai nửa đêm VN từ nhận → 500, gửi 0 bị chặn. Tối đa số đêm chốt, Spa theo dấu làm, tính dư riêng.|
 |QA14d|B1/A3/E1 AC12/13/16|FR-V2-001 từ CONFIRMED, DA_DAP_UNG còn nguyên sau CANCELLED. No-show và hủy muộn từng case khóa, đọc G300 trước receipt. E43 và E10b cho phép ghi muộn ở cả hai UI có DEPOSIT_CONFIRM. E42 thêm 200 trả 201, replay 200 → R500 G300 H200 F0 K0. E45 → F200, E70 ghi một lần. Thử hai khoản 80+120 đồng thời, hai lệnh độc lập. STAFF_REJECTED cùng số → G0 H500. Không mở lại đơn. FR-010 kiểm G qua restart và E12↔42, không suy từ lịch sử đã sai.|
 |QA14e|B1 AC12|Hết hạn, 100 rồi 155. Giữ nguyên lệnh đầu, E45 đầu → H255 F100 chờ155.|
@@ -127,7 +131,7 @@ Dùng input [audit Billing §4](final-02-billing-checkout-audit.md), thay expect
 
 ### Kiểm quyền và chuyển trạng thái
 
-- QA09/11 C1/A2/E1/E2. Log thường không đủ. E18 xác nhận đủ việc kèm ảnh mới hoặc E52 đúng pet Admin duyệt, sau đó quầy xác nhận. Thử thiếu quyền, đổi KTV kể cả đổi lại, thêm dịch vụ, hai log chỉ nhận log hợp lệ mới nhất, hai lệnh đồng thời chỉ một READY. Upload thành công DB lỗi không có proof dùng được. E18 thành công bước sau lỗi chỉ retry bước sau, khách đổi ý trước lệnh vẫn IN_PROGRESS. Không tự giao hoặc giảm giá. FR-004/010 kiểm E18 replay sau mất grant/assignment, timestamp trùng, đổi dòng rồi hủy, không lùi về proof cũ. Commit chưa rõ phải kiểm DB trước dọn object.
+- QA09/11 C1/A2/E1/E2. Log thường không đủ. E18 xác nhận đúng các buổi đã làm kèm ảnh mới hoặc E52 đúng pet Admin duyệt, sau đó quầy xác nhận. Thử thiếu quyền, đổi KTV kể cả đổi lại, thêm dịch vụ, hai log chỉ nhận log hợp lệ mới nhất, hai lệnh đồng thời chỉ một READY. Upload thành công DB lỗi không có proof dùng được. E18 thành công bước sau lỗi chỉ retry bước sau, khách đổi ý trước lệnh vẫn IN_PROGRESS. Không tự giao. Tiền phòng giữ nguyên, tổng chỉ giảm bằng giá chốt của buổi bị bỏ. FR-004/010 kiểm E18 replay sau mất grant/assignment, timestamp trùng, đổi dòng rồi hủy, không lùi về proof cũ. Commit chưa rõ phải kiểm DB trước dọn object.
 - QA03/17 C1/E2. 18A thay Q3 UI KTV. Kiểm riêng DOM, network E38/E10b và tracking public. KTV kể cả mixed grant không thấy tracking code, tài chính hay số đầy đủ, tối đa bốn số cuối khi cần. Chỉ đúng assignment và grant xem sức khỏe. Public không có field nội bộ. Đề xuất thu hẹp payload ngoài scope phải xin duyệt. FR-002 trước C dùng fixture test chứa CARE_EARLY_PROOF có ảnh và log thường. E08 đúng pair 200 giữ log thường, proof không ID/loại/URL, spy ký media không nhận object proof. FR-003 mixed CARE_UPDATE + BOOKING_APPROVE từ quầy mở chuông vào Care. Kiểm cả AppLayout, DOM/href, polling và refresh session, Admin thiếu grant và note ngoài assignment.
 - QA16 D2. A rút PENDING cả sau đóng, replay sau xóa trả snapshot cũ của A. B dùng key A → 403 không snapshot. Kiểm grant và chủ thể trước replay, EmployeeScheduleLock và transaction cùng duyệt. A đăng ký lại khi còn mở, replay không xóa dòng mới. Duyệt thắng → self 409, rút thắng → duyệt không còn dòng. REJECTED giữ lịch sử. FR-005 sau xóa B dùng key A vẫn 403, ID chưa tồn tại 404, A mất grant 403, đổi payload 409. Tiêm lỗi giữa delete và audit phải rollback. Kiểm E28/E29/E54/E55 không bị nới.
 
@@ -144,7 +148,30 @@ Mỗi race dùng hai connection PostgreSQL độc lập, barrier, đổi thứ t
 |TV2 RevenueReportEndpointTests|QA18 kiểm cả biên UTC nêu trên, hoàn chỉ ghi một lần theo kỳ thực chi.|
 |TV2 HandoverEndpointTests và PetExceptionsEndpointTests|QA12 E49 false còn nợ 409, chưa hủy/chưa nhận/đã trả 409 với key mới. F0 true đủ quyền chưa bật 409, B2 chuyển test này sang thành công có audit.|
 |TV1 BookingManagementEndpointTests và TV3 FinalCarePostgresTests|Hotel GET chỉ BOOKING_READ 403, Admin thiếu BOOKING_APPROVE 403. Early-ready Admin thiếu từng grant 403.|
-|TV3 FinalCarePostgresTests, phối hợp TV1 A2|QA09/11 E16↔E18 và E16↔early-ready. Đổi trước chặn người cũ hoặc proof cũ. Proof trước rồi đổi làm stale. READY trước thì E16 theo guard READY chưa invoice, không đảo READY.|
+|TV3 FinalCarePostgresTests, phối hợp TV1 A2|QA09/11 E16↔E18 và E16↔early-ready. Đổi trước chặn người cũ hoặc proof cũ. Proof trước rồi đổi làm stale. READY trước thì E16 theo guard READY chưa invoice, không đảo READY. E21, E61, E18 ↔ early-ready: bên vào sau nhận 409, không buổi nào vừa xong vừa bị bỏ, không trả chỗ hai lần (N7, N8).|
+
+## Bổ sung 24/12 · N1–N14
+
+Kết quả cần có nằm ở [spec 24/12 §7](../superpowers/specs/2026-12-24-hotel-spa-booking-amendment-design.md#7-tiêu-chí-nghiệm-thu). Bảng này chỉ ghi người và nơi đặt test. Chưa chạy.
+
+|Mã|Module · người|Nơi đặt test|
+|---|---|---|
+|N1|G1 TV1|AvailabilityEndpointTests, BookingCreateEndpointTests|
+|N2|G1 TV1|FinalBookingPostgresTests, bắt buộc PostgreSQL|
+|N3|G1 TV1|AvailabilityEndpointTests, BookingCreateEndpointTests, CapacityTests|
+|N4|G2a, G2b TV2|Unit test phép tính tiền, InvoicesEndpointTests, DepositsRefundsEndpointTests|
+|N5|G1 TV1|BookingCreateEndpointTests, FinalBookingPostgresTests|
+|N6|C1 TV3|OrderServiceActionsEndpointTests, CareTasksEndpointTests, CareActionsEndpointTests|
+|N7|C1 TV3, G2b TV2 chạy lại|CareActionsEndpointTests, FinalCarePostgresTests|
+|N8|C1 TV3|FinalCarePostgresTests, bắt buộc PostgreSQL|
+|N9|C1 TV3|CareActionsEndpointTests, CareLogsEndpointTests|
+|N10|G2b TV2|BookingManagementEndpointTests, TV1 đồng ý vì là file của TV1|
+|N11|G3 TV4|LiveSpaBookingForm.spec.js, HotelCheckoutPicker.spec.js và chạy thật ở 390px|
+|N12|G1 TV1|AvailabilityEndpointTests, khóa JSON công khai|
+|N13|G1 TV1, G3 TV4|AvailabilityEndpointTests, test màn lịch phòng mới|
+|N14|G2b TV2|BookingManagementEndpointTests, InvoicesEndpointTests, HandoverEndpointTests với đơn có ba cột mới null|
+
+V1–V4 chạy ở G2a. V5, V6 chạy ở B3 với phần có trước G, rồi chạy lại đủ ở G2b. O1 đã chốt nên V4 là expected chính thức. Theo O2, buổi tiệm làm lỡ không tính tiền. X4, X5 có test riêng trong BookingCreateEndpointTests (G1). G1 thêm: đơn 0 đêm khi hết phòng bị từ chối ở cả E03 và E04, đơn chỉ có Hotel tra chỗ được khi ca nhận chưa có KTV, buổi Spa sau ca trả bị từ chối. Đơn 0 đêm, có ca trả và chăm sóc riêng, phải có tổng bằng nhau trước và sau check-in (CheckinEndpointTests, G1).
 
 ## G1–G6 và evidence
 
@@ -159,7 +186,7 @@ Mỗi race dùng hai connection PostgreSQL độc lập, barrier, đổi thứ t
 |---|---|
 |G6-01 TV1|Hotel hai đêm + Spa. D6 đặt/cọc, D7 E15, D8 log, đổi KTV và extra, D9 READY, E23/26, E19, đánh giá và E70.|
 |G6-02 TV2|Đơn riêng đủ cọc 300, no-show đúng mốc hoặc hủy muộn. E42 thêm 200, giữ 300, E45 hoàn 200 kèm ảnh Supabase private, E70 đúng kỳ.|
-|G6-03 TV3|Đơn Hotel riêng 19B trước ngày trả. KTV đủ việc, ảnh hoặc E52, quầy xác nhận đúng log, giữ nguyên giá, không tự giao.|
+|G6-03 TV3|Đơn Hotel riêng 19B trước ngày trả. KTV chọn đúng buổi đã làm kèm ảnh hoặc E52, quầy xác nhận đúng log và danh sách buổi bỏ. Chỗ ca được trả, giữ tiền phòng, không tự giao.|
 |G6-04 TV2|Ba pet đã nhận. E48 giao A, E47 hủy B khi còn C, E49 trả B trước thu, nợ không mất, quyết toán và giao C.|
 |G6-05 TV3|Đăng ký, rút PENDING, đăng ký lại khi mở, duyệt, bảo vệ ca đang có assignment.|
 |G6-06 TV4|Ghi cùng các chặng trên. Quầy, KTV, Admin và mixed, hai viewport, trang 2 pet 3, tracking public, notification và kiểm media trái quyền.|

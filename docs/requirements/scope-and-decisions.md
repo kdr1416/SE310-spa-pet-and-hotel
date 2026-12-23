@@ -30,7 +30,7 @@
 | D04 / Q01 | PENDING giữ sức chứa. Từ chối/hủy/no-show trả đúng tài nguyên đã giữ một lần. | Hotel-only không trừ slot Spa. Slot Spa chỉ đếm pet có Spa, không đếm dòng add-on. |
 | D05 / Q02 | loai_phong.so_luong_phong; 1 pet Hotel = 1 suất phòng, từng đêm [nhận, trả). | Các đơn PENDING/CONFIRMED/IN_PROGRESS/READY giữ phòng. Khóa loại phòng trong transaction khi kiểm tra/đặt; không đếm số booking đơn thuần. |
 | D06 / Q03, Q08 | Lịch nhận/trả dự kiến nằm ở booking cha; mọi pet qua đêm phải có loại phòng. Được bàn giao thực tế từng pet sớm. | Q08 mới nhất thay thế cấm bàn giao lẻ trước đó. Không phát sinh hóa đơn hoặc thu tiền riêng từng pet. |
-| D07 / Q06 | Spa/Combo Spa × hệ số cân nặng; Hotel = giá/đêm × số đêm; kết hợp cộng hai phần. | Check-in chốt theo cân thực tế. Trả sớm không tính lại tiền; đón trễ thêm phụ phí trước snapshot. |
+| D07 / Q06 | Spa/Combo Spa × hệ số cân nặng; Hotel = giá/đêm × số đêm; kết hợp cộng hai phần. | Check-in chốt theo cân thực tế. Trả sớm không tính lại tiền phòng, buổi Spa chưa làm thì bỏ ([§10](#hotel-spa-2412)); đón trễ thêm phụ phí trước snapshot. |
 | D08 / Q06, Q08 | Một hóa đơn hiệu lực, UNPAID khóa thay đổi; được hủy nháp UNPAID để tạo lại; PAID bất biến. | Không thu tiền trước khi mọi pet READY/DONE. Xác nhận đủ tiền + hoàn tất bàn giao là một transaction. |
 | D09 / Q05 | Chỉ tra một đơn bằng SĐT + tracking_code thuộc don_dat_lich; bỏ PIN và khach_hang.ma_tracking_hash. | Không Public lookup hồ sơ/lịch sử chỉ bằng SĐT. Không cho QR/khách tự đánh dấu PAID. |
 | D10 / Q05 | Public map customer ngầm theo SĐT, không ghi đè tên/email cũ, không gộp pet theo tên. Nội bộ xác minh miệng rồi chọn pet cũ. | Thông tin người đặt/email nhận kết quả của lần đặt phải gắn booking, không làm thay đổi hồ sơ master. Check-in lưu cân thực tế từng lần và cập nhật cân hiện tại tại thu_cung. |
@@ -54,7 +54,7 @@
 
 - Kiểm tra từng đêm d: số suất phòng đang giữ + số pet muốn đặt của loại đó <= so_luong_phong.
 - Dòng add-on của cùng pet không giữ thêm suất phòng. Phải tránh đếm lại cùng pet/booking khi mô hình có nhiều dòng dịch vụ.
-- Không tự tính lại ngày/tiền khi trả sớm hoặc trễ vài tiếng. Trả sớm giữ giá cam kết; đón trễ xử lý bằng phụ phí. Chưa xây dựng hệ thống tự gia hạn lưu trú/quản lý overstay nhiều ngày.
+- Không tự tính lại ngày/tiền khi trả sớm hoặc trễ vài tiếng. Trả sớm giữ giá phòng cam kết, buổi Spa chưa làm thì bỏ và không tính tiền ([§10](#hotel-spa-2412)); đón trễ xử lý bằng phụ phí. Chưa xây dựng hệ thống tự gia hạn lưu trú/quản lý overstay nhiều ngày.
 - Khi booking còn hiệu lực, công suất theo khoảng đã đặt; không tự giảm từng đêm chỉ vì pet đã DONE sớm. Nếu mọi pet đã DONE và booking COMPLETED thì không còn là đơn active theo công thức đã chốt.
 
 ### Q03 — Multi-pet
@@ -157,7 +157,7 @@ Checklist 2.6 của nhóm trưởng yêu cầu khóa tra cứu sai 5 lần: áp 
 
 | ID | Quyết định người dùng đã chốt | Tác động và giới hạn |
 |---|---|---|
-| D20 | Giá Hotel giữ **giá/đêm × số đêm** (D07/Q06, đêm tính theo ngày lịch [nhận, trả) như Q02), cộng **phụ thu trả muộn** theo ca trả khách chọn khi đặt: trả ở ca có `gioBatDau` < 12:00 thì không phụ thu; trả ở ca có `gioBatDau` ≥ 12:00 thì phụ thu **50% giá/đêm** của loại phòng. **Gửi trong ngày** (ngày trả = ngày nhận, 0 đêm) tính **50% giá/đêm**. Tỉ lệ 50% là **một mức chung** cho mọi loại phòng. Giá phòng **không** phụ thuộc cân nặng/size. | Chỉ có hiệu lực ở **Pha 2**, cùng migration `ca_tra_id` (kế hoạch `docs/superpowers/plans/2026-11-25-ui-ux-v4-schedule-and-booking.md`). Trước đó vẫn chỉ tính theo đêm và chưa có ca trả. Phụ thu trả muộn là một phần của đơn ban đầu nên **được tính vào cọc 30%** (mở rộng M2-06) và snapshot lúc đặt cùng giá phòng. Phụ phí đón trễ ngoài ca đã hẹn vẫn tạo tay như trước (D07/Q02), không thay đổi. Trả sớm hơn ca đã hẹn không giảm tiền. Ca trả phải đang mở nhận/trả vào ngày trả (D17). Đơn gửi trong ngày vẫn giữ 1 suất phòng của chính ngày đó; khi triển khai cần sửa cách đếm công suất phòng (hiện là [nhận, trả), sẽ rỗng khi 0 đêm) và bỏ ràng buộc "ngày trả phải sau ngày nhận". Thêm `maKhungGioTra` vào E03/E04/E05 là thay đổi API contract, cần duyệt riêng khi vào Pha 2. |
+| D20 | Giá Hotel giữ **giá/đêm × số đêm** (D07/Q06, đêm tính theo ngày lịch [nhận, trả) như Q02), cộng **phụ thu trả muộn** theo ca trả khách chọn khi đặt: trả ở ca có `gioBatDau` < 12:00 thì không phụ thu; trả ở ca có `gioBatDau` ≥ 12:00 thì phụ thu **50% giá/đêm** của loại phòng. **Gửi trong ngày** (ngày trả = ngày nhận, 0 đêm) tính **50% giá/đêm**. Tỉ lệ 50% là **một mức chung** cho mọi loại phòng. Giá phòng **không** phụ thuộc cân nặng/size. | **Cập nhật 24/12/2026:** bật ở **module G** cùng migration `ca_tra_id`, thay cho mốc Pha 2 cũ, xem [§10](#hotel-spa-2412). Trước khi G được bật vẫn chỉ tính theo đêm và chưa có ca trả. Phụ thu trả muộn không áp cho đơn gửi trong ngày. Phụ thu trả muộn là một phần của đơn ban đầu nên **được tính vào cọc 30%** (mở rộng M2-06) và snapshot lúc đặt cùng giá phòng. Phụ phí đón trễ ngoài ca đã hẹn vẫn tạo tay như trước (D07/Q02), không thay đổi. Trả sớm hơn ngày hoặc ca đã hẹn không giảm tiền phòng, phụ thu và chăm sóc riêng; buổi Spa chưa làm thì bỏ và không tính tiền. Tiệm buộc dừng giữa kỳ (E47) thì chỉ thu phần đã ở. Ca trả phải đang mở nhận/trả vào ngày trả (D17). Đơn gửi trong ngày vẫn giữ 1 suất phòng của chính ngày đó; khi triển khai cần sửa cách đếm công suất phòng (hiện là [nhận, trả), sẽ rỗng khi 0 đêm) và bỏ ràng buộc "ngày trả phải sau ngày nhận". Thêm `maKhungGioTra` vào E03/E04/E05 là thay đổi API contract, đã ghi ở [API §5.2](../design/api-contract.md#amendment-24-12), tên field khóa khi G0 được duyệt. |
 
 Ví dụ nghiệm thu D20 (phòng 200.000đ/đêm, nhận ca sáng 26/11):
 
@@ -191,7 +191,7 @@ Phần này chốt phạm vi nghiệp vụ cho các module sau F0, bổ sung D05
 - Nhận đúng ngày Việt Nam. Spa và đơn hỗn hợp đúng ca. Hotel thuần linh hoạt trong ngày khi mở nhận và có trực. Ngày nghỉ vẫn chăm pet đang ở. Giấy phải đúng pet, ngày tiêm không ở tương lai, hạn bằng hôm nay còn hợp lệ. Thiếu hạn cần xác minh trực tiếp và ghi lý do. Không đồng ý giá thì thu gọn có xác nhận hoặc hủy theo chính sách trước nhận.
 - Mỗi pet có một KTV tại một thời điểm. Quầy chủ động chuyển người, kể cả Admin phải chọn người có ca APPROVED hiện tại. Ghi nhật ký theo nhu cầu. Có thể mua thêm lần thực hiện trùng thành phần combo sau cảnh báo, xác nhận riêng và kiểm công suất.
 - Tab lưu trú hiển thị loại phòng, nhận hôm nay chỉ gồm pet đủ điều kiện chưa nhận. Đang ở tính từ lúc nhận đến giao hoặc trả thực tế kể cả hủy chờ trả. Trả hôm nay và quá hạn chỉ gồm pet còn ở. Quá hạn phải kiểm chỗ thực trước nhận, không tự gia hạn.
-- Đón Hotel trước ngày trả cần KTV xác nhận đủ việc với ảnh thành phẩm hoặc miễn ảnh do Admin duyệt, rồi quầy xác nhận khách đón bằng chứng cứ còn hiệu lực. READY chưa phải giao. Khách đổi ý sau READY vẫn theo dõi lưu trú, giữ giá và trạng thái, không tự quay lại chăm sóc.
+- Đón Hotel trước ngày trả cần KTV xác nhận đúng những việc đã làm (24/12, [§10](#hotel-spa-2412)) với ảnh thành phẩm hoặc miễn ảnh do Admin duyệt, rồi quầy xác nhận khách đón bằng chứng cứ còn hiệu lực. READY chưa phải giao. Khách đổi ý sau READY vẫn theo dõi lưu trú, giữ giá và trạng thái, không tự quay lại chăm sóc.
 
 ### Hủy, trả và quyết toán
 
@@ -206,3 +206,17 @@ Phần này chốt phạm vi nghiệp vụ cho các module sau F0, bổ sung D05
 - Trên Care, kể cả tài khoản kiêm nhiệm, chỉ hiện dữ liệu phục vụ chăm sóc, tên khách và bốn số cuối khi cần. Không hiện, sao chép hay chuyển tiếp tracking code, số đầy đủ hoặc tài chính qua link và thông báo. E38 vẫn có trackingCode và giaChot trong Network với người được phép. Không dùng E10b làm fallback. Ghi chú sức khỏe và dị ứng theo đúng assignment và grant.
 - Giữ duyệt từng ca theo tuần. Tự rút PENDING của mình kể cả sau đóng kỳ, đăng ký lại bằng key mới khi kỳ mở. APPROVED chỉ Admin xử lý có kiểm assignment và slot. Giữ REJECTED, chưa cho đăng ký lại. Replay lệnh rút không được xóa đăng ký mới.
 - Quầy và Admin vào tổng quan phù hợp, KTV vào Care theo grant. Ưu tiên schema hiện có, thiếu bằng chứng bền vững cho phân quyền, proof hoặc tiền thì khóa thao tác liên quan để Tech Lead đánh giá.
+
+<a id="hotel-spa-2412"></a>
+## 10. Đặt lịch Hotel và Spa · 24/12/2026
+
+Người dùng chốt ngày 24/12/2026. Chi tiết và ví dụ V1–V7: [spec 24/12](../superpowers/specs/2026-12-24-hotel-spa-booking-amendment-design.md). Giao diện: [API §5.2](../design/api-contract.md#amendment-24-12). Khi khác D07, D20, Q02 hoặc §9 thì theo mục này. Code chưa triển khai.
+
+- **Ngày và ca.** Được nhận và trả cùng ngày, kể cả cùng ca. Ngày nhận và ngày trả không là ngày nghỉ. Chọn ngày không cần kiểm người trực, nhưng buổi Spa vẫn cần ca có KTV được duyệt. Đặt Hotel không bắt buộc có Spa.
+- **Chăm sóc riêng.** 50.000 đ mỗi đêm mỗi bé, một mức dù chọn mấy việc. Gửi trong ngày tính một lần. Gồm uống thuốc, ăn chế độ riêng, đi dạo hoặc chơi thêm, theo dõi sát. Uống thuốc phải ghi tên thuốc và liều. Chỉ chọn lúc đặt, phát sinh giữa kỳ thu bằng phụ phí. Tính vào cọc 30%.
+- **Nhiều buổi Spa.** Khách chọn số buổi, cách nhau 1–7 ngày, xếp vào ca còn trống từ ca nhận tới ca trả. Combo và tắm lẻ của cùng bé không cùng ngày.
+- **Khách đón sớm.** Buổi chưa làm bị bỏ và không tính tiền. Tiền phòng, phụ thu ca trả và chăm sóc riêng tính đủ tới ngày trả đã đặt. Combo đang làm dở phải làm xong và tính đủ. KTV xác nhận đúng những việc đã làm, thay cho xác nhận đủ việc.
+- **Tiệm lỡ buổi Spa.** Quầy bỏ buổi kèm lý do, không tính tiền.
+- **Tiệm buộc dừng (E47, Admin duyệt, sau khi nhận bé).** Chỉ thu phần đã ở: phòng và chăm sóc riêng theo số đêm thực tế, bỏ phụ thu ca trả, Spa theo phần đã làm. Đơn gửi trong ngày đã nhận bé vẫn tính 50% giá đêm và chăm sóc riêng một lần.
+- **Quản lý phòng.** Đếm theo loại phòng và theo đêm, xem được các bé đang giữ chỗ. Không đánh số từng phòng.
+- **Thứ tự.** Phần đón sớm và đánh dấu từng buổi làm ở C1. Phần đặt lịch, giá và lịch phòng làm ở module G sau khi A, B, C đã ghép.
