@@ -472,7 +472,7 @@ public class BookingPetsController(
     [HttpPost("{id:int}/return-cancelled")]
     public async Task<ActionResult<ApiResponse<BookingPet>>> ReturnCancelledPet(
         [FromRoute] int id,
-        [FromBody] BookingCommand request,
+        [FromBody] ReturnCancelledRequest request,
         CancellationToken cancellationToken)
     {
         if (!int.TryParse(User.FindFirst("id")?.Value, out var actorId) || actorId <= 0)

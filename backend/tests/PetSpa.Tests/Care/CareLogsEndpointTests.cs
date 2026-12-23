@@ -25,6 +25,37 @@ namespace PetSpa.Tests.Care;
 
 public class CareLogsEndpointTests
 {
+    [Theory]
+    [InlineData("\"xacNhanHoanTatSom\":true")]
+    [InlineData("\"xacNhanHoanTatSom\":null")]
+    [InlineData("\"maNgoaiLeAnh\":51")]
+    [InlineData("\"maNgoaiLeAnh\":null")]
+    public async Task E18_F0Guard_RejectsEarlyProofFieldsWith400ValidationFailedAndNoMutation(string blockedField)
+    {
+        using var factory = CareTestSupport.Create(db => SeedCareLogScenario(db));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", GenerateJwtFor(new NhanVien { Id = 202, TenDangNhap = "care1", VaiTro = Role.STAFF }));
+
+        var rawPayload = $$"""{"requestId":"{{Guid.NewGuid()}}","ghiChu":"Chăm sóc",{{blockedField}}}""";
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(rawPayload, Encoding.UTF8, "application/json"), "payload");
+        var fileContent = new ByteArrayContent(ValidPngBytes);
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        form.Add(fileContent, "anh", "log.png");
+
+        var response = await client.PostAsync("/api/internal/booking-pets/10/care-logs", form);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var body = await response.Content.ReadFromJsonAsync<ApiResponse<CareLog>>(JsonOptions);
+        body!.Success.Should().BeFalse();
+        body.ErrorCode.Should().Be("VALIDATION_FAILED");
+        body.Data.Should().BeNull();
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        (await db.NhatKyChamSocSet.AsNoTracking().CountAsync()).Should().Be(0);
+        (await db.AuditLogSet.AsNoTracking().CountAsync()).Should().Be(0);
+    }
     private static readonly byte[] ValidPngBytes =
     [
         0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,

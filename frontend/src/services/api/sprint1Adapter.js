@@ -473,6 +473,7 @@ function collectInvoice(payload, invoiceId) {
   return httpClient.post(`/internal/invoices/${invoiceId}/checkout`, {
     requestId: ensureRequestId(payload),
     phuongThuc, soTienThucNhan, soTienDaTraLai, thamChieu, bangChungTraThua,
+    ...(hasText(payload.nganHang) ? { nganHang: payload.nganHang.trim() } : {}),
   });
 }
 

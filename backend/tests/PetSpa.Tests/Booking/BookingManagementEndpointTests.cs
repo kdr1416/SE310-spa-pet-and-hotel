@@ -391,6 +391,8 @@ public sealed class BookingManagementEndpointTests
         {
             db.NhatKyChamSocSet.AddRange(
                 Log(1, "CARE_LOG", "care/own.jpg", "Ảnh đang chăm sóc"),
+                Log(1, "CARE_EARLY_PROOF", "care/private-proof.jpg", "internal-proof"),
+                Log(1, "care_early_proof", "care/private-proof-lower.jpg", "internal-proof-lower"),
                 Log(1, "CHECK_IN", "care/arrival.jpg", "internal-health-note"),
                 Log(3, "CARE_LOG", "care/other-booking.jpg", "other-booking-note"));
             await db.ChiTietDonSet.Where(pet => pet.Id == 1).ExecuteUpdateAsync(pets => pets
@@ -411,7 +413,9 @@ public sealed class BookingManagementEndpointTests
         Assert.Equal(new[] { "CANCEL" }, data["hanhDongChoPhep"]!.AsArray().Select(x => (string?)x));
         var json = data.ToJsonString();
         foreach (var secret in new[] { "objectPath", "internal-health-note", "other-booking-note", "other-booking.jpg",
-                     "lienHe", "emailDelivery", "staff-login", "noi-bo-ghi-chu", "care/own.jpg" })
+                     "CARE_EARLY_PROOF", "care_early_proof", "private-proof", "internal-proof", "maBangChungSanSang",
+                     "laPhatSinh", "choPhepGhiNhanTienMuon", "soDemChot", "checkInAt", "ghiChuDiUng", "ghiChuSucKhoe",
+                     "ngayTraHotel", "canhBao", "lienHe", "emailDelivery", "staff-login", "noi-bo-ghi-chu", "care/own.jpg" })
             Assert.DoesNotContain(secret, json, StringComparison.Ordinal);
         var pet = data["thuCung"]![0]!;
         Assert.Equal("ROI_NHE", (string?)pet["tinhTrangLong"]![0]);

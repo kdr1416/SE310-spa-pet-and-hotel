@@ -29,6 +29,39 @@ namespace PetSpa.Tests.Care;
 
 public class CheckinEndpointTests
 {
+    [Theory]
+    [InlineData("\"Đã kiểm tra giấy\"")]
+    [InlineData("null")]
+    public async Task E15_F0Guard_RejectsLyDoXacMinhWith400ValidationFailedAndNoMutation(string lyDoJson)
+    {
+        using var factory = CareTestSupport.Create(db => SeedCheckinScenario(db));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", GenerateJwtFor(new NhanVien { Id = 201, TenDangNhap = "reception1", VaiTro = Role.STAFF }));
+
+        var rawPayload = $$"""
+            {"requestId":"{{Guid.NewGuid()}}","canNangThucTe":7.5,"tinhTrangLong":["BINH_THUONG"],"maNhanVien":202,"ghiChuSucKhoe":"Khỏe mạnh","quyetDinhGia":"SIZE_THUC_TE","xacNhanKhach":true,"lyDoXacMinh":{{lyDoJson}}}
+            """;
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(rawPayload, Encoding.UTF8, "application/json"), "payload");
+        var fileContent = new ByteArrayContent(ValidPngBytes);
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        form.Add(fileContent, "anhTiepNhan", "checkin.png");
+
+        var response = await client.PostAsync("/api/internal/booking-pets/10/check-in", form);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var body = await response.Content.ReadFromJsonAsync<ApiResponse<BookingPet>>(JsonOptions);
+        body!.Success.Should().BeFalse();
+        body.ErrorCode.Should().Be("VALIDATION_FAILED");
+        body.Data.Should().BeNull();
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        var pet = await db.ChiTietDonSet.AsNoTracking().SingleAsync(p => p.Id == 10);
+        pet.TrangThaiChamSoc.Should().Be(PetCareState.NOT_ARRIVED);
+        pet.CheckInAt.Should().BeNull();
+        (await db.AuditLogSet.AsNoTracking().CountAsync()).Should().Be(0);
+    }
     private static readonly byte[] ValidPngBytes =
     [
         0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,

@@ -97,7 +97,7 @@ E03 đổi GET draft thành POST cùng /api/availability để truyền nhu cầ
 | E46 | GET | /api/admin/refunds | DEPOSIT_REFUND | Hoàn cọc | BookingQuery | PageRefund | 200 |
 | E47 | POST | /api/admin/booking-pets/{id}/cancel | PET_CANCEL_LINE | UC19B | PetCancel | BookingPet | 200 |
 | E48 | POST | /api/admin/booking-pets/{id}/early-handover | EARLY_HANDOVER_APPROVE | UC30 | Reason | BookingPet | 200 |
-| E49 | POST | /api/internal/booking-pets/{id}/return-cancelled | PET_HANDOVER | UC19B | Command | BookingPet | 200 |
+| E49 | POST | /api/internal/booking-pets/{id}/return-cancelled | PET_HANDOVER (+ Admin nếu true) | UC19B | ReturnCancelledRequest | BookingPet | 200 |
 | E50 | POST | /api/tracking/resend | Public | UC15/D19 | TrackingResend | Acknowledged | 202 |
 | E51 | POST | /api/admin/tracking/unlock | TRACKING_UNLOCK | UC15 | Unlock | Acknowledged | 200 |
 | E52 | POST | /api/admin/booking-pets/{id}/photo-exception | PHOTO_EXCEPTION_APPROVE | UC24 | Reason | PhotoException | 201 |
@@ -156,6 +156,7 @@ P1-R2 trả strong ETag từ cùng snapshot Employee/grant metadata; CORS expose
 |---|---|
 | None | Không body/query ngoài path. |
 | Command | requestId:uuid |
+| ReturnCancelledRequest | requestId:uuid, traTruocQuyetToan?:bool mặc định false, lyDo?:text(1..1000) sau trim, bắt buộc khi true. Xem §5.1 về giới hạn F0. |
 | Reason | requestId:uuid; lyDo:text(1..1000) |
 | Login | tenDangNhap:text(1..50); matKhau:text(1..128) |
 | PageQuery | trang?:int>=1=1; kichThuocTrang?:int[1,100]=20 |
@@ -381,6 +382,36 @@ E32 áp biên mới cho pet chưa check-in kể cả booking cũ; không tự s�
 
 E14 `phutTrongCa`, E69 `phutDichVu` loại HUY; mẫu số `tyLeDungHan` dùng phút sau lọc, null khi không còn pet có phút Spa hợp lệ. Không đổi chỉ số pet/ca/công thức điểm.
 **Clarification Scheduling Task 11 (GitHub #48) — được người dùng duyệt 2026-11-24:** Phân biệt thời hạn nhân viên đăng ký (E28) với thao tác Admin chốt/điều chuyển lịch (E29/E55); không yêu cầu một đợt đang mở để tạo E54. Không đổi route, DTO, schema hoặc thêm bước publish. Thiết kế chi tiết: [Issue #24](../superpowers/specs/2026-11-23-issue-24-shift-scheduling-design.md).
+
+### 5.1. Amendment F0 · Final Business Completion · 20/12/2026
+
+Baseline 0682c92. Các dòng dưới bổ sung hoặc thay thế đúng phần tương ứng của §2–5 khi module ghi trong dòng được bật. Giữ envelope, quyền, format và guard khác. Không cấp mã E hoặc cộng route dự kiến vào số đã bàn giao. Xem [quyết định nghiệp vụ §9](../requirements/scope-and-decisions.md#final-business).
+
+**Hiệu lực ở F0**
+
+- E04/E08/E09 loại toàn bộ log CARE_EARLY_PROOF trước khi ký ảnh. Không trả field nội bộ mới, audit, risk hay ghi chú sức khỏe kể cả null. E05, E10b và E11–13 giữ response hiện hành. Không thêm laPhatSinh vào OrderService chung.
+- E49 bỏ flag và false không lý do dùng cùng fingerprint cũ. Nếu có lý do, fingerprint gồm flag và lý do đã trim. Không nhận field lạ hoặc null. True cần đăng nhập, PET_HANDOVER hiện hành và Admin, thiếu quyền 403, thiếu hoặc sai lý do 400. Yêu cầu hợp lệ vẫn trả 409 INVALID_TRANSITION trước replay và không ghi đến B2. Không trả snapshot false cho true.
+- Adapter E26 chuyển nguyên nganHang khi được cung cấp. Chưa gửi từ UI. F0 từ chối 400 nếu gửi nganHang ở E26, lyDoXacMinh ở E15, xacNhanHoanTatSom=true hoặc maNgoaiLeAnh ở E18 để tránh bỏ qua ý định mới. E18 false tương đương bỏ cờ. Chỉ gỡ chặn cùng validation, fingerprint và lưu dữ liệu của module tương ứng. Khi lệch version, dừng thao tác, tải lại, không tự bỏ field để retry.
+
+**Giao diện đã chốt cho các module tiếp theo**
+
+I = /api/internal. Dấu ? ở input cho phép bỏ field, không nhận null. Các field output ghi nullable phải hiện diện khi chưa có giá trị. Quyền và scope hiện tại được kiểm trước replay, kể cả sau chờ khóa hoặc conflict. Cùng actor, operation, target, requestId và fingerprint chuẩn hóa trả snapshot 200. Đổi payload cùng key trả 409 IDEMPOTENCY_CONFLICT. Mutation trên cùng đơn khóa booking trước đọc lại, ghi dữ liệu, audit và snapshot trong cùng transaction.
+
+| Module | Giao diện và giới hạn |
+|---|---|
+| A1 · E09/12/13 | Còn phí hiệu lực chặn đóng trước nhận, xử lý E22c trước, kể cả E47 cuối. STAFF_REJECTED chỉ trên PENDING (dù chưa nhận cọc, nhận thiếu hay đã nhận đủ), không áp phạt hủy muộn, hoàn toàn bộ thực nhận kể cả sát giờ (không tạo lệnh hoàn 0 đồng khi chưa nhận cọc; chỉ Admin xác nhận đã hoàn sau thực chi). E13 có Hotel hoặc Spa nhiều ca không ánh xạ được trả 409 INVALID_TRANSITION, thiếu phút/suất trả 409 CAPACITY_EXCEEDED. |
+| A2 · E14–16 | Gợi ý phải được kiểm lại khi gán, kể cả Admin. Ca APPROVED hiện tại, sai trả 409 ASSIGNMENT_UNAVAILABLE. E15 Checkin thêm lyDoXacMinh?:text(1..1000), bắt buộc cùng xacNhanGiayHopLe=true khi thiếu hạn. Sai pet, ngày tiêm tương lai, hết hạn không được override. E16 đổi người kể cả READY trước khóa, không tự PAUSE, vô hiệu proof. |
+| A3 · GET I/hotel-stays | BOOKING_APPROVE, nhom bắt buộc DANG_O/NHAN_HOM_NAY/TRA_HOM_NAY/QUA_HAN. Chỉ dùng trang ≥1 mặc định 1, kichThuocTrang 1–100 mặc định 20 thay page/pageSize. Sai nhóm/biên 400. 200 PageHotelStay theo PageX, vượt cuối items rỗng, giữ tongSo. Item gồm maDon:id, maChiTietDon:id, tenThuCung:text, tenLoaiPhong:text, ngayNhan:date, ngayTra:date, checkInAt:instant nullable, trangThai:PetState, tenNhanVienPhuTrach:text nullable, choTraLai:bool, quaHan:bool. Lọc trước phân trang, quá hạn trước rồi ngayTra và maChiTietDon tăng. |
+| A3 · E10b | InternalBookingDetailResponse giữ field Booking nội bộ, thêm choPhepGhiNhanTienMuon:bool cấp đơn, false nếu không cọc. thuCung dùng InternalBookingPet giữ field BookingPet, thêm soDemChot:int ≥0, checkInAt:instant, maBangChungSanSang:id đều nullable. Chỉ trả ID proof còn hiệu lực theo C1. |
+| C1 · E38 | Giữ field CareTaskBookingPet cũ kể cả trackingCode và giaChot trong payload. Thêm ghiChuDiUng:text, ghiChuSucKhoe:text, ngayTraHotel:date đều nullable. Giới hạn note theo grant và assignment trước projection và ký ảnh, kể cả Admin. Cả E38 và E10b dùng dichVu:InternalOrderService[] giữ field OrderService và thêm laPhatSinh:bool bắt buộc. Thiếu cờ phải đọc lại. |
+| C1 · E17/18/52 | E17 READY thường chặn Hotel trước ngày trả. E18 multipart CareLogCreate thêm xacNhanHoanTatSom?:bool mặc định false, maNgoaiLeAnh?:id chỉ khi true. True cần PHOTO_UPLOAD + CARE_UPDATE, đúng KTV đang trực, Hotel IN_PROGRESS trước ngày trả, chưa khóa. Kiểm combo và phát sinh đã xong, ghi hoàn tất Spa lẻ gốc cùng log CARE_EARLY_PROOF, vẫn IN_PROGRESS. Cần ảnh anh mới hoặc E52 đúng pet còn hiệu lực và ghi chú server khi miễn. Thiếu cả hai 400. Fingerprint gồm cờ, ID miễn và hash file. 201 CareLog. E52 hiện trả 200, C1 chuyển lần đầu sang 201, replay 200. |
+| C1 · POST I/booking-pets/{id}/early-ready | CHECKIN_PERFORM + BOOKING_APPROVE, Reason + maNhatKy:id → 200 BookingPet. Kiểm lại trạng thái, công việc, file hoặc E52, người đang gán và proof mới nhất. Đổi người kể cả đổi lại hoặc sửa việc sau log làm stale, trả 409. Ghi READY, ReadyAt và audit, không giao hay đổi giá. Không chứng minh được thứ tự mutation và liên kết thì khóa nhánh này. |
+| B1 · E42/43 | E43 PageDeposit dùng item DepositListItemDto = Deposit + choPhepGhiNhanTienMuon:bool. E42 vẫn trả Deposit, đọc lại eligibility dưới khóa sau xử lý hết hạn. Dùng cùng quy tắc §9 với E10b, không dựa vào cờ client. |
+| B1/B3 · E42/26 | Collect thêm nganHang?:text(1..100). BANK_TRANSFER bắt buộc ngân hàng và mã text(1..150) là maGiaoDich ở E42, thamChieu ở E26. Trim, uppercase invariant, giữ số 0 đầu, kiểm độ dài, sai 400. Replay trước kiểm trùng. Khi đã chứng minh unique nguyên tử trên cả hai nguồn, trùng khác key trả 409 INVALID_TRANSITION thay đề xuất DUPLICATE_TRANSACTION. Trước đó đối soát thủ công. CASH giữ quy tắc cũ. |
+| B1 · E44/45 | Tạo từng lệnh trong dư khả dụng. Xác nhận đúng ID CHO_HOAN sau thực chi. E45 giữ JSON khi đủ điều kiện hoặc multipart payload + bangChung, file quá 5 MiB trả 400 VALIDATION_FAILED. |
+| B2 · E47–49 | E47 sau nhận Hotel cần Admin xác nhận tiệm buộc dừng có lý do, kiểm số nửa đêm VN đã qua tối đa soDemChot, sai 409. E47/E48 cùng khóa và giữ pet khả dụng cuối sau giao riêng. E49 true hợp lệ mới ghi traLaiAt một lần, audit actor, pet, đơn, lý do, cờ, dư nợ và thời điểm, giữ CANCELLED và invoice. |
+| B3 · E20/23/25, C1 · E21 | Mua thêm lần riêng sau xác nhận và kiểm công suất. E21 chỉ thao tác dòng phát sinh hợp lệ. E23 xác nhận phân bổ trước khóa, đủ cọc tự PAID không tạo receipt 0. Toàn hủy còn phí dương vẫn lập, không lập rỗng. E25 giữ snapshot REVOKED, lần lập mới tính lại. |
+| D2 · hai route đã có | GET I/shift-windows với SCHEDULE_REGISTER → 200 ShiftWindow[]. POST I/shift-registrations/{id}/cancel với Command + lyDo?:text không trắng → 200 ShiftRegistration snapshot trước xóa. Self SCHEDULE_REGISTER hoặc Admin SCHEDULE_APPROVE. Khóa theo chủ đăng ký. Kiểm actor, owner và target từ audit SHIFT_CANCEL sau xóa, mất quyền 403, không có target/lịch sử trong scope 404. Không thêm state CANCELLED. |
 
 ## 6. Ví dụ và quy tắc ánh xạ
 

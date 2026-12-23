@@ -17,6 +17,23 @@ public sealed record BookingResponse(
     string EmailDelivery,
     IReadOnlyList<FeeDto>? PhuPhi = null);
 
+public sealed record InternalBookingDetailResponse(
+    int MaDon,
+    string TrackingCode,
+    string TrangThai,
+    DateTimeOffset BatDauDuKien,
+    DateTimeOffset KetThucDuKien,
+    Contact LienHe,
+    decimal TongTamTinh,
+    IReadOnlyList<InternalBookingPet> ThuCung,
+    DepositDto? TienCoc,
+    InvoiceResponseDto? HoaDon,
+    string EmailDelivery,
+    bool ChoPhepGhiNhanTienMuon,
+    IReadOnlyList<FeeDto>? PhuPhi = null,
+    CustomerRiskBadgeDto? CanhBao = null,
+    DateTimeOffset? MocCuoiCa = null);
+
 public sealed record InternalBookingResponse(
     int MaDon,
     string TrackingCode,

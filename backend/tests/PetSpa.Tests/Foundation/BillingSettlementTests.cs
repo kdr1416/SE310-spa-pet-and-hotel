@@ -10,6 +10,41 @@ public sealed class BillingSettlementTests
     private static readonly DateTimeOffset Now = BookingDepositProjectionTests.Now;
 
     [Theory]
+    [InlineData(DepositRequestState.DA_DAP_UNG, CancellationType.NO_SHOW)]
+    [InlineData(DepositRequestState.DA_DAP_UNG, CancellationType.CUSTOMER_CANCELLED)]
+    [InlineData(DepositRequestState.DA_DAP_UNG, CancellationType.STAFF_CANCELLED)]
+    [InlineData(DepositRequestState.DA_DAP_UNG, CancellationType.STAFF_REJECTED)]
+    [InlineData(DepositRequestState.HET_HAN, CancellationType.NO_SHOW)]
+    [InlineData(DepositRequestState.HUY, CancellationType.STAFF_REJECTED)]
+    public void LateReceipt_RequiresWholeCancellationBeforeIntake(DepositRequestState state, CancellationType reason)
+    {
+        var booking = new DonDatLich { TrangThai = BookingState.CANCELLED, LoaiHuy = reason,
+            ChiTietDonDonDatLichItems = [new ChiTietDon()] };
+        Assert.False(DepositAccounting.CanRecordLateReceipt(booking));
+        booking.TienCocDonDatLich = new TienCoc { TrangThaiYeuCau = state };
+        Assert.True(DepositAccounting.CanRecordLateReceipt(booking));
+        booking.LoaiHuy = null;
+        Assert.False(DepositAccounting.CanRecordLateReceipt(booking));
+        booking.LoaiHuy = reason;
+        foreach (var other in Enum.GetValues<BookingState>().Where(s => s != BookingState.CANCELLED))
+        {
+            booking.TrangThai = other;
+            Assert.False(DepositAccounting.CanRecordLateReceipt(booking));
+        }
+        booking.TrangThai = BookingState.CANCELLED;
+        booking.ChiTietDonDonDatLichItems.Add(new ChiTietDon { CheckInAt = Now });
+        Assert.False(DepositAccounting.CanRecordLateReceipt(booking));
+        booking.ChiTietDonDonDatLichItems.Clear();
+        booking.ChiTietDonDonDatLichItems.Add(new ChiTietDon { CheckInAt = null, CheckInBoiId = 1 });
+        Assert.False(DepositAccounting.CanRecordLateReceipt(booking));
+        booking.ChiTietDonDonDatLichItems.Clear();
+        Assert.False(DepositAccounting.CanRecordLateReceipt(booking));
+        booking.ChiTietDonDonDatLichItems.Add(new ChiTietDon());
+        booking.TienCocDonDatLich.TrangThaiYeuCau = DepositRequestState.CHO_THU;
+        Assert.False(DepositAccounting.CanRecordLateReceipt(booking));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void CancelledTarget_UsesActualNightsBeforeOrAfterStateMutation_AndFrozenOtherPetPrice(bool alreadyCancelled)

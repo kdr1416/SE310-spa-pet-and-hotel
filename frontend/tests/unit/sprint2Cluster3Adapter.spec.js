@@ -27,6 +27,7 @@ describe("sprint2Adapter — Cụm 3 (E42–E49)", () => {
       phuongThuc: "BANK_TRANSFER",
       giaoDichAt: "2035-01-01T10:00:00Z",
       maGiaoDich: "FT123",
+      nganHang: "Test Bank",
     });
     expect(http.post).toHaveBeenCalledWith(
       "/internal/deposits/7/receipts",
@@ -35,6 +36,7 @@ describe("sprint2Adapter — Cụm 3 (E42–E49)", () => {
         soTien: 300000,
         phuongThuc: "BANK_TRANSFER",
         maGiaoDich: "FT123",
+        nganHang: "Test Bank",
       }),
     );
   });

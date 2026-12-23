@@ -5,8 +5,18 @@ namespace PetSpa.Api.Services.Billing;
 
 internal sealed record DepositAmounts(decimal ThucNhan, decimal KhauTru, decimal GiuLai, decimal DanhHoan, decimal DaHoan);
 
-internal static class DepositAccounting
+public static class DepositAccounting
 {
+    // Requires the deposit and all pets to be loaded. This is eligibility only, not authorization.
+    public static bool CanRecordLateReceipt(DonDatLich booking) =>
+        booking.TrangThai == BookingState.CANCELLED &&
+        booking.LoaiHuy is CancellationType.CUSTOMER_CANCELLED or CancellationType.STAFF_CANCELLED
+            or CancellationType.NO_SHOW or CancellationType.STAFF_REJECTED &&
+        booking.TienCocDonDatLich?.TrangThaiYeuCau is DepositRequestState.HUY
+            or DepositRequestState.HET_HAN or DepositRequestState.DA_DAP_UNG &&
+        booking.ChiTietDonDonDatLichItems.Count > 0 &&
+        !booking.ChiTietDonDonDatLichItems.Any(p => p.CheckInAt.HasValue || p.CheckInBoiId.HasValue);
+
     internal static DepositAmounts Calculate(DonDatLich booking)
     {
         var activeInvoices = booking.HoaDonDonDatLichItems.Where(x => x.TrangThai != InvoiceState.REVOKED).ToArray();

@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using PetSpa.Api.Data;
 using PetSpa.Api.Services.Identity;
@@ -17,6 +18,7 @@ using PetSpa.Core.Entities.Care;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Entities.Scheduling;
 using PetSpa.Core.Enums;
+using PetSpa.Tests.Foundation;
 using PetSpa.Tests.Infrastructure;
 using Xunit;
 
@@ -28,6 +30,44 @@ public sealed class Issue17EndpointTests
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CreateBooking_StillReturnsLegacyPetAndServiceShapes(bool internalBooking)
+    {
+        var now = DateTimeOffset.Parse("2035-01-15T05:00:00Z");
+        await using var fixture = await FoundationTestSupport.CreateAsync(now);
+        await using var db = fixture.Database.CreateContext();
+        var settings = await db.CauHinhHeThongSet.SingleAsync(x => x.Khoa == "EXTENSION_SETTINGS");
+        settings.GiaTri = """{"otpEmail":false,"cocHotel":false,"giuCho":false}""";
+        var day = new DateOnly(2035, 1, 16);
+        var shift = await db.CaLamViecSet.OrderBy(x => x.Id).FirstAsync();
+        var slot = new KhungGioDatLich { Ngay = day, CaLamViecId = shift.Id, MoNhanKhach = true, TongSlot = 10, TranPhut = 600 };
+        db.KhungGioDatLichSet.Add(slot);
+        var admin = await db.NhanVienSet.SingleAsync(x => x.TenDangNhap == "admin");
+        db.DangKyCaSet.Add(new DangKyCa
+        {
+            NhanVienId = admin.Id, Ngay = day, CaLamViecId = shift.Id, TrangThai = ShiftRegistrationState.APPROVED,
+            Dot = new DotDangKyCa { TuNgay = day, DenNgay = day, MoAt = now.AddDays(-3), DongAt = now.AddDays(-1), TaoBoiId = admin.Id }
+        });
+        await db.SaveChangesAsync();
+        var service = await db.DichVuSet.SingleAsync(x => x.TenDichVu == "Tắm sấy vệ sinh");
+        var request = new BookingCreate(Guid.NewGuid(), new Contact("Khách QA", "0901234567", "qa@example.test"), slot.Id, day,
+            [new PetSelection(4m, [new PetSpa.Core.DTOs.Availability.ServiceSelection { MaDichVu = service.Id, MaKhungGio = slot.Id }],
+                TenThuCung: "Milo", LoaiPet: "CHO")]);
+        using var client = internalBooking ? await fixture.AdminClientAsync() : fixture.Host.CreateClient();
+        var route = internalBooking ? "/api/internal/bookings" : "/api/bookings";
+        using var response = await client.PostAsJsonAsync(route, request, JsonOptions);
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        json.GetProperty("success").GetBoolean().Should().BeTrue();
+        var data = json.GetProperty("data");
+        data.GetProperty("thuCung")[0].GetProperty("dichVu").GetArrayLength().Should().Be(1);
+        data.TryGetProperty("canhBao", out _).Should().Be(internalBooking);
+        foreach (var field in new[] { "maBangChungSanSang", "laPhatSinh", "choPhepGhiNhanTienMuon", "ghiChuSucKhoe", "ghiChuDiUng", "soDemChot", "checkInAt" })
+            data.GetRawText().Should().NotContain(field);
+    }
 
     private static void SeedData(PetSpaDbContext db)
     {
@@ -583,6 +623,23 @@ public sealed class Issue17EndpointTests
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    private static readonly string[] DeferredF0Fields =
+    [
+        "maBangChungSanSang", "laPhatSinh", "choPhepGhiNhanTienMuon",
+        "ghiChuSucKhoe", "ghiChuDiUng", "soDemChot", "checkInAt", "ngayTraHotel"
+    ];
+
+    private static void AssertLegacyShape(string payload, bool forbidInternalRisk = false)
+    {
+        foreach (var field in DeferredF0Fields)
+            payload.Should().NotContain(field);
+        if (forbidInternalRisk)
+        {
+            payload.Should().NotContain("canhBao");
+            payload.Should().NotContain("mocCuoiCa");
+        }
+    }
+
     [Fact]
     public async Task GetById_WhenFound_Returns200WithFullDetails()
     {
@@ -592,7 +649,9 @@ public sealed class Issue17EndpointTests
         var response = await client.GetAsync("/api/internal/bookings/1");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var json = await response.Content.ReadFromJsonAsync<ApiResponse<BookingResponse>>(JsonOptions);
+        var rawPayload = await response.Content.ReadAsStringAsync();
+        AssertLegacyShape(rawPayload);
+        var json = JsonSerializer.Deserialize<ApiResponse<BookingResponse>>(rawPayload, JsonOptions);
         json.Should().NotBeNull();
         json!.Success.Should().BeTrue();
         json.Data.Should().NotBeNull();
@@ -630,7 +689,9 @@ public sealed class Issue17EndpointTests
         var response = await client.PostAsJsonAsync("/api/internal/bookings/2/confirm", new BookingCommand(Guid.NewGuid()), JsonOptions);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var json = await response.Content.ReadFromJsonAsync<ApiResponse<BookingResponse>>(JsonOptions);
+        var rawPayload = await response.Content.ReadAsStringAsync();
+        AssertLegacyShape(rawPayload, forbidInternalRisk: true);
+        var json = JsonSerializer.Deserialize<ApiResponse<BookingResponse>>(rawPayload, JsonOptions);
         json!.Success.Should().BeTrue();
         json.Data!.TrangThai.Should().Be("CONFIRMED");
     }
@@ -715,7 +776,9 @@ public sealed class Issue17EndpointTests
         var response = await client.PostAsJsonAsync("/api/internal/bookings/6/cancel", cancelRequest, JsonOptions);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var json = await response.Content.ReadFromJsonAsync<ApiResponse<BookingResponse>>(JsonOptions);
+        var rawPayload = await response.Content.ReadAsStringAsync();
+        AssertLegacyShape(rawPayload, forbidInternalRisk: true);
+        var json = JsonSerializer.Deserialize<ApiResponse<BookingResponse>>(rawPayload, JsonOptions);
         json!.Data!.TrangThai.Should().Be("CANCELLED");
         json.Data.TienCoc!.DanhHoan.Should().Be(60_000m);
         json.Data.TienCoc.GiuLai.Should().Be(0m);
@@ -783,7 +846,9 @@ public sealed class Issue17EndpointTests
         var response = await client.PostAsJsonAsync("/api/internal/bookings/3/reschedule", rescheduleRequest, JsonOptions);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var json = await response.Content.ReadFromJsonAsync<ApiResponse<BookingResponse>>(JsonOptions);
+        var rawPayload = await response.Content.ReadAsStringAsync();
+        AssertLegacyShape(rawPayload, forbidInternalRisk: true);
+        var json = JsonSerializer.Deserialize<ApiResponse<BookingResponse>>(rawPayload, JsonOptions);
         json!.Success.Should().BeTrue();
         json.Data!.TrangThai.Should().Be("CONFIRMED");
 
@@ -837,7 +902,24 @@ public sealed class Issue17EndpointTests
     [Fact]
     public async Task TrackingCancel_Success_CancelsAndCreatesRefund()
     {
-        using var factory = AuthApplicationFactory.Create(SeedData);
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            SeedData(db);
+            db.NhatKyChamSocSet.AddRange(
+                new NhatKyChamSoc
+                {
+                    ChiTietDonId = 6, NhanVienId = 1, LoaiNhatKy = "CARE_EARLY_PROOF",
+                    ObjectPath = "care/private-proof-e09.jpg", GhiChu = "internal-proof-e09",
+                    GhiNhanAt = DateTimeOffset.UtcNow
+                },
+                new NhatKyChamSoc
+                {
+                    ChiTietDonId = 6, NhanVienId = 1, LoaiNhatKy = "care_early_proof",
+                    ObjectPath = "care/private-proof-e09-lower.jpg", GhiChu = "internal-proof-e09-lower",
+                    GhiNhanAt = DateTimeOffset.UtcNow
+                });
+            db.SaveChanges();
+        });
         var client = factory.CreateClient();
 
         // Booking 6 is 2 days in future (>= 2h) with paid deposit
@@ -851,7 +933,11 @@ public sealed class Issue17EndpointTests
         var response = await client.PostAsJsonAsync("/api/tracking/cancel", cancelRequest, JsonOptions);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var json = await response.Content.ReadFromJsonAsync<ApiResponse<BookingResponse>>(JsonOptions);
+        var payload = await response.Content.ReadAsStringAsync();
+        AssertLegacyShape(payload, forbidInternalRisk: true);
+        foreach (var secret in new[] { "CARE_EARLY_PROOF", "care_early_proof", "private-proof-e09", "internal-proof-e09" })
+            payload.Should().NotContain(secret);
+        var json = JsonSerializer.Deserialize<ApiResponse<BookingResponse>>(payload, JsonOptions);
         json!.Success.Should().BeTrue();
         json.Data!.TrangThai.Should().Be("CANCELLED");
         json.Data.TienCoc!.DanhHoan.Should().Be(60_000m);
