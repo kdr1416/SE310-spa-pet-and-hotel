@@ -8,11 +8,15 @@
 
 **Tech Stack:** .NET 10, xUnit, PostgreSQL, Vue 3, PrimeVue 4, Vitest.
 
-**Spec:** [Design §2–8](../specs/2026-12-20-final-business-completion-design.md) · [F0](final-handoffs/F0-contract-freeze.md) · [Regression](../../qa/final-regression-test-matrix.md)
+**Spec:** [Design §2–8](../specs/2026-12-20-final-business-completion-design.md) · [Bổ sung 24/12](../specs/2026-12-24-hotel-spa-booking-amendment-design.md) (ưu tiên khi hai spec khác nhau) · [F0](final-handoffs/F0-contract-freeze.md) · [Regression](../../qa/final-regression-test-matrix.md)
 
 ## Global Constraints
 
 **Phiên 09 · Corrective Planning v2.** TL duyệt Q1–Q4 theo [review v2](../reviews/2026-12-20-final-business-completion/07-implementation-readiness-review-v2.md) và triage. Giữ HOLD implementation đến khi đủ các cổng dưới đây. Bảy tài liệu là một bộ. Checkbox dành cho phiên triển khai được phép. Không tự mở branch, commit, push, migration, sửa auth/CI, chạm demo hay đổi design/canonical trong phiên planning.
+
+**Cập nhật 24/12.** F0 đã merge tại `49e5bc0`. Base để tách nhánh là integration `64d2024` hoặc SHA mới hơn đã kiểm lại. Các gạch dưới về root develop và "trước khi mở F0" là lịch sử, nhưng vẫn kiểm git status, worktree, PR mở và SHA trước mỗi lần tách nhánh. Bộ tài liệu gồm thêm spec 24/12 và [checklist TV3](../../qa/tv3-pre-push-checklist.md). Module mới G nhận phần đặt lịch theo spec 24/12.
+
+**Được giao ngay:** A1, B1, D2 và phần E không đụng đặt lịch hay đón sớm. C1 dùng handoff đã sửa ngày 24/12. Khi C đã ghép mà E chưa ghép, đơn Hotel có Spa ở nhiều ca không bấm READY được vì chưa có nút đánh dấu buổi: không đưa C lên demo một mình. O1–O4 và X1–X8 đã chốt ngày 24/12, G0–G3 chỉ còn đợi A, B, C ghép xong và TL xếp ngày riêng.
 
 - Root develop 035de7d (+2/−17 với origin/develop), 34 worktree kể cả root, nhánh integration local đang dùng trong .claude/worktrees/sprint3-enterprise ở 393509c. Không dùng cả hai làm base. Git status có tài liệu untracked, kể cả sáu đầu vào. Bàn giao bản đọc cùng phiên bản ngoài checkout nếu chưa được phép đưa vào Git.
 - **FR-V2-003 · Preflight 20/12/2026, khoảng 23h32 VN.** Sau lỗi HTTPS 443 và REST timeout, curl đọc GitHub REST kdr1416/SE310-spa-pet-and-hotel thành công. Branch detail và branches?per_page=100 cùng trả feat/sprint3-enterprise-readiness = 0682c92d30d529a9c24b17797777d3f7ed2142b3 (#93). git ls-remote --heads xác nhận lại cùng SHA và 74 heads. pulls?state=open&per_page=100 trả 0 PR, không trùng sáu tên dưới đây trên remote hay refs local/cache. HEAD server trùng origin/feat/sprint3-enterprise-readiness và baseline, diff rỗng. Nhánh local chậm 175 commit. Kết quả chỉ đúng tại thời điểm đọc. Phát cùng phiên bản master, F0, TV1–4, matrix, design, review và audit tham chiếu vì có file untracked.
@@ -37,11 +41,13 @@
 - [ ] Cuối ngày 1, 3 và trước bàn giao ngày 5 so giờ còn lại theo từng người, SHA thực có và lịch review. Nếu thiếu, TL giữ HOLD phần phụ thuộc. Tái dùng E16, index, fixture, bỏ tách form và mọi P1 trước. Nếu vẫn thiếu, trình PO lịch khác hoặc cắt nguyên luồng có khóa thao tác và tính lại toàn bộ. Không tự giảm scope hay dùng ngày freeze. Không coi proof thất bại là giờ tiết kiệm.
 - [ ] D6–12 mỗi TV 35h ở mức 5h/ngày. Dự toán 93/140h gồm 14h ghép, 28h G5, 18h G6, 24h corrective/RC và 9h smoke bổ sung. TV1 22h, TV2 25h, TV3 20h, TV4 26h. TV2 thêm 2h D6 + 1h D7, TV4 thêm 3h mỗi ngày D6–7. G2 module vẫn bắt buộc trước merge. Không chuyển test chặn đặt/nhận sang sau khi ghi demo. 47h dư theo tổng không bù được thời gian hai đêm.
 
-P0 theo §3 và §8 gồm cả giữ lịch sử REJECTED, privacy và fallback ngân hàng. P1 ngoài lịch cam kết. P2 AC07/21/22/27/28 và reset file để ngoài sprint. Deferred gồm đăng ký lại AC26, global search, đổi URL, wizard, dashboard mới, bulk, phòng vật lý, bank automation, Playwright mới, prepare-qa, TEMPLATE và fixture framework. O-021 giữ lịch sử invoice P0, xem trước giấy tiêm W2-E2 Deferred, reset file W2-E3 P2.
+**Giờ sau bổ sung 24/12.** Bảng trên chưa tính việc thêm ở C1, E1, E2 và module G. TL cùng TV3, TV4 xác nhận lại giờ C1, E1, E2 trước khi hai người bắt đầu các phần đó. Nếu vượt 32,5h thì dời việc, không cắt test. G không nằm trong 126h và cần ngày riêng (O3). Không lấy 47h đệm của ngày 6–12 cho G.
+
+P0 theo §3 và §8 gồm cả giữ lịch sử REJECTED, privacy và fallback ngân hàng. P1 ngoài lịch cam kết. P2 AC07/21/22/27/28 và reset file để ngoài sprint. Deferred gồm đăng ký lại AC26, global search, đổi URL, dashboard mới, bulk, phòng vật lý, bank automation, Playwright mới, prepare-qa, TEMPLATE và fixture framework. O-021 giữ lịch sử invoice P0, xem trước giấy tiêm W2-E2 Deferred, reset file W2-E3 P2.
 
 ## Đường găng và quyền ghi
 
-**Q2 · FR-V2-007. F0 → (D, C, A) → B → E.** Sáu PR cùng base integration, không stack nhánh. Các module phát triển song song sau SHA F0 xanh. D chỉ Scheduling. A1/A2 và GET độc lập. C cung cấp duy nhất predicate proof cho A3 và policy/audit cho B2. Khi A3 gọi predicate phải ghép C trước A. B làm nội bộ trước, chờ A để kiểm E12↔42, C để kiểm E49 và E20↔proof. E dùng fixture trước, ghép Live sau đủ producer. Không import symbol chưa merge, không tự viết predicate thứ hai.
+**Q2 · FR-V2-007. F0 → D → C → A → B → G → E.** D, C, A phát triển song song nhưng ghép theo thứ tự này. Phần E không đụng đặt lịch hay đón sớm làm trước G được. G chỉ tách nhánh sau khi A, B, C đã ghép, trong đó G0 → G2a (phép tính tiền) → G1 → G2b → G3. Các PR cùng base integration, không stack nhánh. Các module phát triển song song sau SHA F0 xanh. D chỉ Scheduling. A1/A2 và GET độc lập. C cung cấp duy nhất predicate proof cho A3 và policy/audit cho B2. Khi A3 gọi predicate phải ghép C trước A. B làm nội bộ trước, chờ A để kiểm E12↔42, C để kiểm E49 và E20↔proof. E dùng fixture trước, ghép Live sau đủ producer. Không import symbol chưa merge, không tự viết predicate thứ hai.
 
 |PR · branch feat/|Kỹ thuật / nghiệp vụ|Gate và thời điểm|
 |---|---|---|
@@ -51,6 +57,11 @@ P0 theo §3 và §8 gồm cả giữ lịch sử REJECTED, privacy và fallback 
 |C final-care|TV4 / TV2|D4 mục tiêu giao predicate và audit sau G2–4|
 |B final-settlement|TV1 BE + TV4 UI / TV1|D5 sau A và C, nhận fixture E49 từ TV3|
 |E final-operations|TV3 / TV1|D5 sau A B C D, Live trước merge|
+|G0 `schema/amend-hotel-day-stay`|TV2 + TV3 duyệt|Sau A, B, C. O1–O4, X1–X8 đã chốt 24/12. Chỉ thêm cột null|
+|G1 final-booking-flow|TV2 / TV4|Sau G0. Đặt lịch, công suất, hai GET mới|
+|G2a final-stay-pricing-core|TV1 / TV3|Sau G0, trước G1. Chỉ một hàm thuần và unit test, chưa đổi hành vi|
+|G2b final-stay-billing|TV1 / TV3|Sau G1. E47 giữa kỳ tính theo spec 24/12 mục 3.5. Không đưa G1 lên demo khi G2b chưa ghép, vì hóa đơn đơn 0 đêm sẽ bị từ chối|
+|G3 final-booking-ui|TV3 / TV1|Sau G1 và G2. Form 3 bước, xếp buổi, lịch phòng|
 
 |File hoặc interface (đường dẫn chi tiết trong handoff)|Writer → consumer, khóa bàn giao|
 |---|---|
@@ -63,13 +74,19 @@ P0 theo §3 và §8 gồm cả giữ lịch sử REJECTED, privacy và fallback 
 |router/index.js, layouts/AppLayout.vue, utils/permissions.js, utils/formatters.js, services/api/{sprint1Adapter,sprint2Adapter,phase2Adapter,bookingService,staffService,adapterHelpers}.js|TV4 E → B/D giữ chữ ký cũ. TV2 financeService.js, TV3 scheduleService.js tự dùng HTTP hiện có nếu cần field mới, không phụ thuộc E.|
 |LiveBookingWorkspace, LiveSpaBookingDetail, LiveSpaBookingForm, Care và overview|TV4 giữ shell và inline E42 trong E1, không tách LiveDepositReceipt. TV2 B giữ finance workspace E42, LiveSpaInvoice E26/E19, LiveBookingFeesPanel, duyệt expected tiền. F0 TV4 chỉ thêm passthrough E26 và unit test sau TL duyệt. E42 đã truyền đủ ở sprint2Adapter. Hai UI thu cọc phải cùng xanh trước phát hành.|
 |Test chung|TV1 giữ Infrastructure, Flows/Sprint2HotelComboFlowTests và CareTestSupport, TV2 giữ Flows/SpaFlowTests, test riêng theo handoff. Thay đổi ngoài danh sách phải giao lại một writer và SHA trước sửa.|
+|AvailabilityService, BookingCreateService, HotelCapacityCalculator, SpaCapacityCalculator, CapacityAdminService, entity, configuration, migration|TV1: A1 nếu handoff ghi, sau đó G0/G1. Không ai khác sửa.|
+|Phép tính tiền kỳ ở dùng chung (file mới, hàm thuần)|TV2 viết ở G2a, TV1 gọi từ G1, TV2 gọi từ G2b. Một công thức duy nhất cho báo giá, tạo đơn, hóa đơn, hủy. Check-in giữ số đã chốt, không tính lại.|
+|CheckinService, BookingManagementService, BookingProjection, TrackingService ở module G|TV1, sau khi A ghép.|
+|InvoiceService, BillingSettlementHelper, HandoverService, ExtraChargeService ở module G|TV2, sau khi B ghép.|
+|Đoạn trả chỗ ca Spa dùng chung cho E21 và early-ready|TV3 C, nằm trong CareService.|
+|LiveSpaBookingForm, utils/pricing.js, utils/dates.js, HotelCheckoutPicker, màn lịch phòng|TV4 G3, sau khi E1/E2 không còn sửa form.|
 
 - [ ] Ngày 1 chỉ foundation, baseline và chuẩn bị fixture. TV2/3 mỗi người 1h kiểm tĩnh FD05/07 và FD04/09 song song trong B1/C1. TV2 góp E49 2h trong B2, TV4 góp E26 và mẫu JSON trong E1. TV1 làm phần độc lập đồng thời, gom patch và review sớm, chừa thời gian CI, không chờ 11h proof cũ. Trước G4 F0 không viết logic module. Nếu chưa xanh cuối D1, đánh giá lại lịch, không nén review. Các giờ task còn lại ngày 1 chỉ cho fixture, baseline, chuẩn bị test và review, không bật command.
 - [ ] Ngày 2–3 G1 bắt đầu bằng PostgreSQL theo bảng F0. D giao ngày 3. Ngày 4 review C/A/B theo diff. D5 nhận SHA theo thứ tự trên, chạy lại test phụ thuộc tại mỗi lần ghép. R TV2 gồm 1,5h F0, 0,5h đọc sớm, 1,5h review A/C, 1,5h sửa B. D5 có nhiều gate nối tiếp, không cam kết CI xong theo giờ. Cuối D5 TV1 chốt build, smoke và người trực. Nếu trễ, giữ HOLD D6 tới khi đủ điều kiện, không giả định có 24h đệm.
 - [ ] Q4 · FR-V2-006. Theo sáu hành trình G6 ở matrix. D5 TV1 xác nhận lịch, giấy, phòng, ca và grant cùng TV3, hạn cọc với TV2, media private với TV4. D6 chỉ đặt sau smoke đặt/cọc/giữ suất thành công trên build được phép. D7 kiểm E15/Care trước nhận. Nếu lỡ, hạn đặt D7 cho D8–10, quá hạn báo dời RC.
 - [ ] D8 đổi KTV, kiểm log/quyền qua đêm và extra. D9 READY đúng ngày, thu, giao, đánh giá và đối soát. D8–10 G5 đủ QA và B, chạy thêm nhánh hủy trên đơn độc lập. Ghi SHA mỗi chặng, thay đổi rule giữa kỳ phải diễn tập lại nhánh bị ảnh hưởng. Không chỉnh giờ hệ thống.
 - [ ] TV1 giữ manifest G6. D9 quyết định đơn gối đầu D10–12 theo matrix, chỉ khi cần và đủ điều kiện. Cuối D10 khóa evidence chính. D11 phân tích ảnh hưởng, chạy lại từ chặng đầu bị mất hiệu lực. D12 chỉ ký RC sau checkout dự phòng nếu dùng, G5 và xác nhận G6 hợp lệ. Không đủ hai đêm mới thì dời RC. D13–14 freeze.
-- [ ] Rollback theo consumer trước producer E → B → A → C → D → F0 khi an toàn, giữ guard và audit. Không revert dữ liệu, đối soát thủ công nếu có giao dịch. Còn lỗi tiền/quyền/mất pet, blocker demo, trạng thái kẹt, Critical/High hoặc P0 thiếu bằng chứng đều NO-GO.
+- [ ] Rollback theo consumer trước producer E → G3 → G2b → G1 → G2a → B → A → C → D → F0 khi an toàn. Cột null của G0 giữ lại, không chạy migration xuống khi đã có đơn dùng ca trả, giữ guard và audit. Không revert dữ liệu, đối soát thủ công nếu có giao dịch. Còn lỗi tiền/quyền/mất pet, blocker demo, trạng thái kẹt, Critical/High hoặc P0 thiếu bằng chứng đều NO-GO.
 
 ## Review và bàn giao
 
@@ -105,5 +122,24 @@ FD-01/02 → capacity và writer, FD-03 → F0, FD-04 → C1, FD-05/07 → B1/B3
 |FR-V2-009|TV1 chốt phân trang, 409, Q3 UI và note mới|
 |FR-V2-010|TV1 đối chiếu AC05/10/19/26, CoreEnvelopeTests và writer|
 |FR-V2-011|Mọi TV dùng nguyên tắc tối giản dù thiếu skill, mẫu serializer theo SHA, W2-E2 hoãn|
+
+### Truy vết bổ sung 24/12
+
+|Mã trong spec 24/12 §7|Owner|Module|
+|---|---|---|
+|N1, N2, N3, N5, N12|TV1|G1|
+|N4, N10, N14|TV2|G2a, G2b|
+|N6, N7, N8, N9|TV3|C1. TV2 chạy lại N7 trong G2b khi có tiền ca trả và chăm sóc riêng|
+|N11|TV4|G3|
+|N13|TV4 màn hình, TV1 API|G1 + G3|
+
+**PO đã chốt ngày 24/12:**
+
+|Mã|Quyết định|Module áp dụng|
+|---|---|---|
+|O1 phụ thu trả ca từ 12:00|Bật, 50% giá đêm, không áp cho 0 đêm|G2a, G3|
+|O2 tiệm lỡ buổi, bé vẫn ở tới ngày trả|Quầy bỏ buổi kèm lý do qua `early-ready`, không tính tiền|C1, G2b|
+|O3 thời điểm làm G|Sau A, B, C, thêm ngày riêng|G0–G3|
+|O4 trang khách và quầy|Dùng chung một form, TV4 phụ trách|G3|
 
 Các dòng trên giao trách nhiệm, chưa xác nhận test pass. TL phê duyệt Q1–Q4 không tự mở quyền ghi canonical hoặc triển khai.

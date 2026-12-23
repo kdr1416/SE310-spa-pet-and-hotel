@@ -404,14 +404,56 @@ I = /api/internal. Dấu ? ở input cho phép bỏ field, không nhận null. C
 | A3 · GET I/hotel-stays | BOOKING_APPROVE, nhom bắt buộc DANG_O/NHAN_HOM_NAY/TRA_HOM_NAY/QUA_HAN. Chỉ dùng trang ≥1 mặc định 1, kichThuocTrang 1–100 mặc định 20 thay page/pageSize. Sai nhóm/biên 400. 200 PageHotelStay theo PageX, vượt cuối items rỗng, giữ tongSo. Item gồm maDon:id, maChiTietDon:id, tenThuCung:text, tenLoaiPhong:text, ngayNhan:date, ngayTra:date, checkInAt:instant nullable, trangThai:PetState, tenNhanVienPhuTrach:text nullable, choTraLai:bool, quaHan:bool. Lọc trước phân trang, quá hạn trước rồi ngayTra và maChiTietDon tăng. |
 | A3 · E10b | InternalBookingDetailResponse giữ field Booking nội bộ, thêm choPhepGhiNhanTienMuon:bool cấp đơn, false nếu không cọc. thuCung dùng InternalBookingPet giữ field BookingPet, thêm soDemChot:int ≥0, checkInAt:instant, maBangChungSanSang:id đều nullable. Chỉ trả ID proof còn hiệu lực theo C1. |
 | C1 · E38 | Giữ field CareTaskBookingPet cũ kể cả trackingCode và giaChot trong payload. Thêm ghiChuDiUng:text, ghiChuSucKhoe:text, ngayTraHotel:date đều nullable. Giới hạn note theo grant và assignment trước projection và ký ảnh, kể cả Admin. Cả E38 và E10b dùng dichVu:InternalOrderService[] giữ field OrderService và thêm laPhatSinh:bool bắt buộc. Thiếu cờ phải đọc lại. |
-| C1 · E17/18/52 | E17 READY thường chặn Hotel trước ngày trả. E18 multipart CareLogCreate thêm xacNhanHoanTatSom?:bool mặc định false, maNgoaiLeAnh?:id chỉ khi true. True cần PHOTO_UPLOAD + CARE_UPDATE, đúng KTV đang trực, Hotel IN_PROGRESS trước ngày trả, chưa khóa. Kiểm combo và phát sinh đã xong, ghi hoàn tất Spa lẻ gốc cùng log CARE_EARLY_PROOF, vẫn IN_PROGRESS. Cần ảnh anh mới hoặc E52 đúng pet còn hiệu lực và ghi chú server khi miễn. Thiếu cả hai 400. Fingerprint gồm cờ, ID miễn và hash file. 201 CareLog. E52 hiện trả 200, C1 chuyển lần đầu sang 201, replay 200. |
-| C1 · POST I/booking-pets/{id}/early-ready | CHECKIN_PERFORM + BOOKING_APPROVE, Reason + maNhatKy:id → 200 BookingPet. Kiểm lại trạng thái, công việc, file hoặc E52, người đang gán và proof mới nhất. Đổi người kể cả đổi lại hoặc sửa việc sau log làm stale, trả 409. Ghi READY, ReadyAt và audit, không giao hay đổi giá. Không chứng minh được thứ tự mutation và liên kết thì khóa nhánh này. |
+| C1 · E17/18/52 | E17 READY thường chặn Hotel trước ngày trả. E18 multipart CareLogCreate thêm xacNhanHoanTatSom?:bool mặc định false, maNgoaiLeAnh?:id chỉ khi true. True cần PHOTO_UPLOAD + CARE_UPDATE, đúng KTV đang trực, Hotel IN_PROGRESS trước ngày trả, chưa khóa. Kiểm combo và phát sinh đã xong, ghi hoàn tất Spa lẻ gốc cùng log CARE_EARLY_PROOF, vẫn IN_PROGRESS. **24/12:** không hoàn tất mọi dòng nữa, chỉ dòng trong maDichVuDaLam; combo chưa bắt đầu và phát sinh còn chờ không chặn, xem [§5.2](#amendment-24-12). Cần ảnh anh mới hoặc E52 đúng pet còn hiệu lực và ghi chú server khi miễn. Thiếu cả hai 400. Fingerprint gồm cờ, ID miễn và hash file. 201 CareLog. E52 hiện trả 200, C1 chuyển lần đầu sang 201, replay 200. |
+| C1 · POST I/booking-pets/{id}/early-ready | CHECKIN_PERFORM + BOOKING_APPROVE, Reason + maNhatKy:id → 200 BookingPet. Kiểm lại trạng thái, công việc, file hoặc E52, người đang gán và proof mới nhất. Đổi người kể cả đổi lại hoặc sửa việc sau log làm stale, trả 409. Ghi READY, ReadyAt và audit, không giao. **24/12:** thêm maDichVuBo, bỏ tiền buổi chưa làm và giữ tiền phòng, xem [§5.2](#amendment-24-12). Không chứng minh được thứ tự mutation và liên kết thì khóa nhánh này. |
 | B1 · E42/43 | E43 PageDeposit dùng item DepositListItemDto = Deposit + choPhepGhiNhanTienMuon:bool. E42 vẫn trả Deposit, đọc lại eligibility dưới khóa sau xử lý hết hạn. Dùng cùng quy tắc §9 với E10b, không dựa vào cờ client. |
 | B1/B3 · E42/26 | Collect thêm nganHang?:text(1..100). BANK_TRANSFER bắt buộc ngân hàng và mã text(1..150) là maGiaoDich ở E42, thamChieu ở E26. Trim, uppercase invariant, giữ số 0 đầu, kiểm độ dài, sai 400. Replay trước kiểm trùng. Khi đã chứng minh unique nguyên tử trên cả hai nguồn, trùng khác key trả 409 INVALID_TRANSITION thay đề xuất DUPLICATE_TRANSACTION. Trước đó đối soát thủ công. CASH giữ quy tắc cũ. |
 | B1 · E44/45 | Tạo từng lệnh trong dư khả dụng. Xác nhận đúng ID CHO_HOAN sau thực chi. E45 giữ JSON khi đủ điều kiện hoặc multipart payload + bangChung, file quá 5 MiB trả 400 VALIDATION_FAILED. |
-| B2 · E47–49 | E47 sau nhận Hotel cần Admin xác nhận tiệm buộc dừng có lý do, kiểm số nửa đêm VN đã qua tối đa soDemChot, sai 409. E47/E48 cùng khóa và giữ pet khả dụng cuối sau giao riêng. E49 true hợp lệ mới ghi traLaiAt một lần, audit actor, pet, đơn, lý do, cờ, dư nợ và thời điểm, giữ CANCELLED và invoice. |
-| B3 · E20/23/25, C1 · E21 | Mua thêm lần riêng sau xác nhận và kiểm công suất. E21 chỉ thao tác dòng phát sinh hợp lệ. E23 xác nhận phân bổ trước khóa, đủ cọc tự PAID không tạo receipt 0. Toàn hủy còn phí dương vẫn lập, không lập rỗng. E25 giữ snapshot REVOKED, lần lập mới tính lại. |
+| B2 · E47–49 | E47 sau nhận Hotel cần Admin xác nhận tiệm buộc dừng có lý do, kiểm số nửa đêm VN đã qua tối đa soDemChot, sai 409. Đơn 0 đêm, phụ thu và chăm sóc riêng theo [§5.2](#amendment-24-12). E47/E48 cùng khóa và giữ pet khả dụng cuối sau giao riêng. E49 true hợp lệ mới ghi traLaiAt một lần, audit actor, pet, đơn, lý do, cờ, dư nợ và thời điểm, giữ CANCELLED và invoice. |
+| B3 · E20/23/25, C1 · E21 | Mua thêm lần riêng sau xác nhận và kiểm công suất. E21 CANCEL chỉ thao tác dòng phát sinh hợp lệ, COMPLETE thêm dòng lẻ gốc theo [§5.2](#amendment-24-12). E23 xác nhận phân bổ trước khóa, đủ cọc tự PAID không tạo receipt 0. Toàn hủy còn phí dương vẫn lập, không lập rỗng. E25 giữ snapshot REVOKED, lần lập mới tính lại. |
 | D2 · hai route đã có | GET I/shift-windows với SCHEDULE_REGISTER → 200 ShiftWindow[]. POST I/shift-registrations/{id}/cancel với Command + lyDo?:text không trắng → 200 ShiftRegistration snapshot trước xóa. Self SCHEDULE_REGISTER hoặc Admin SCHEDULE_APPROVE. Khóa theo chủ đăng ký. Kiểm actor, owner và target từ audit SHIFT_CANCEL sau xóa, mất quyền 403, không có target/lịch sử trong scope 404. Không thêm state CANCELLED. |
+
+<a id="amendment-24-12"></a>
+### 5.2. Amendment đặt lịch Hotel và Spa · 24/12/2026
+
+Người dùng đã duyệt nghiệp vụ. Nguồn: [spec 24/12](../superpowers/specs/2026-12-24-hotel-spa-booking-amendment-design.md) và [scope §10](../requirements/scope-and-decisions.md#hotel-spa-2412). **Planned, chưa có trong code.** Mỗi dòng có hiệu lực khi module ghi trong dòng được bật. Khi khác §2–5.1 thì theo mục này. Không cộng route mới vào số operation đã bàn giao.
+
+- **Phần C1** đã chốt, TV3 làm theo được ngay.
+- **Phần G** đã chốt hành vi. Tên field và đường dẫn dưới đây là đề xuất, khóa khi G0 được duyệt.
+
+**Phần C1 · đánh dấu từng buổi và đón sớm**
+
+| Giao diện | Quy tắc |
+|---|---|
+| E18 `CareLogCreate` | Thêm `maDichVuDaLam?:id[]`, là `maDichVuTrongDon`. Bắt buộc có khi `xacNhanHoanTatSom=true`, mảng rỗng hợp lệ. Gửi khi cờ false, ID lạ, trùng hoặc của bé khác: 400. Chỉ nhận dòng lẻ gốc đang chờ, ca không ở tương lai. Dòng không còn chờ: 409. Chỉ các dòng này thành `HOAN_TAT`, buổi khác giữ trạng thái chờ và không chặn. |
+| POST I/booking-pets/{id}/early-ready | Body `requestId, lyDo, maNhatKy:id, maDichVuBo:id[]`. Bắt buộc có `maDichVuBo`, mảng rỗng khi không bỏ gì. Phải trùng khớp tập dòng còn chờ (lẻ gốc, phát sinh, combo chưa bắt đầu) lúc server đã khóa. Lệch: 409, không ghi gì. |
+| early-ready thành công | Một transaction: dòng bị bỏ thành `HUY` kèm lý do và giờ, trả suất và phút của ca, tính lại tổng, READY, audit. Giữ tiền phòng, phụ thu ca trả và chăm sóc riêng. Một email sau commit. Replay cùng key không trả chỗ lần hai. |
+| Guard chung của hai lệnh | Bé phải `IN_PROGRESS`. Combo đã làm một phần hoặc còn hóa đơn hiệu lực: 409. Ở ngày trả hoặc sau đó vẫn dùng được khi còn buổi chưa làm, không còn buổi nào thì 409 và dùng READY thường. Tiệm lỡ buổi cũng bỏ qua luồng này, kèm lý do. |
+| Bằng chứng | Ghi tập buổi còn chờ lúc E18. Thay đổi dịch vụ sau đó làm bằng chứng mất hiệu lực, trừ việc bỏ buổi trong chính lệnh early-ready. |
+| Fingerprint | E18 thêm `maDichVuDaLam` đã sắp thứ tự. early-ready gồm `maNhatKy`, `lyDo`, `maDichVuBo` đã sắp thứ tự. |
+| E21 | `COMPLETE` nhận thêm dòng lẻ gốc khi bé `IN_PROGRESS`, ca của buổi đã bắt đầu, KTV đúng phân công. Combo gốc: 409, dùng E61. `CANCEL` vẫn chỉ cho dòng phát sinh. |
+| E17 READY | Chỉ tự hoàn tất dòng lẻ gốc thuộc ca hiện tại. Dòng chờ ở ca khác: 409 và nêu tên buổi. Bé không có Hotel và mọi dòng cùng một ca giữ hành vi cũ, kể cả bấm trễ. |
+| E10b, E38 | `InternalOrderService` thêm `ngay:date` và `tenCa:text` của buổi. `trangThai` giữ như `OrderService`. |
+
+**Phần G · đặt lịch, giá và lịch phòng**
+
+| Giao diện | Quy tắc |
+|---|---|
+| E03 `AvailabilityQuery`, E04/E05 `BookingCreate` | Thêm `maKhungGioTra?:id`. Có Hotel mới dùng. Không gửi thì chạy như trước: ngày trả phải sau ngày nhận, không tính phụ thu ca trả. |
+| Cùng ngày | Có `maKhungGioTra` thì `ngayTra` được bằng ngày nhận, ca trả bằng hoặc sau ca nhận, sai: 400. Đơn 0 đêm giữ 1 suất phòng của ngày đó. |
+| E04/E05 `PetSelection` | Thêm `chamSocRieng?:PrivateCare`, chỉ cho bé có Hotel. `PrivateCare` = `viec:(UONG_THUOC/AN_RIENG/DAO_CHOI/THEO_DOI_SAT)[1..4]` không trùng; `ghiChuThuoc?:text(1..500)`, bắt buộc ghi tên thuốc và liều khi có `UONG_THUOC`. Client không gửi giá. |
+| Ngày nghỉ và người trực | Ngày nhận hoặc ngày trả là ngày nghỉ: từ chối như hiện hành. Ngày nghỉ giữa kỳ vẫn ở được, không xếp Spa. Đơn không có Spa ở ca nhận không cần KTV trực ca đó, ca vẫn phải đang mở. |
+| Nhiều buổi Spa | Mỗi buổi là một `ServiceSelection` có `maKhungGio` riêng, nằm từ ca nhận tới ca trả. Hai buổi của gói lặp cách nhau 1–7 ngày. Combo và tắm lẻ của cùng bé không cùng ngày. Sai: 400, không lưu đơn. |
+| Hết chỗ | E04/E05 trả 409 `CAPACITY_EXCEEDED`, `errors[]` nêu ca hoặc đêm thiếu. E03 giữ 200 với `coTheDat=false`, `lyDo` nêu ca hoặc đêm thiếu. Một buổi hết chỗ thì cả đơn không lưu. |
+| Giá, chốt lúc đặt | Phòng = giá đêm × số đêm, 0 đêm là 50% giá đêm một lần. Phụ thu 50% giá đêm khi ca trả bắt đầu từ 12:00, không áp cho 0 đêm. Chăm sóc riêng = 50.000 × max(1, số đêm) mỗi bé. Cọc 30% trên tổng gồm cả các khoản này. |
+| E23/E25 | Chăm sóc riêng và phụ thu ca trả là dòng `loaiKhoan=HOTEL` có tên riêng. Đơn 0 đêm: 1 × 50% giá đêm. Dòng `HUY` không vào hóa đơn. |
+| E47 sau nhận | Tiệm buộc dừng, Admin duyệt: phòng và chăm sóc riêng theo `soDemDaO`, bỏ phụ thu ca trả, Spa theo phần đã làm. Đơn nhiều đêm dừng trước nửa đêm đầu: phòng và chăm sóc riêng 0 đ. Đơn 0 đêm đã nhận: vẫn 50% giá đêm và chăm sóc riêng một lần. Hủy trước nhận: 0 đ. |
+| GET /api/stay-availability | Public. Query `tuNgay:date; denNgay:date`, `tuNgay<=denNgay`, từ hôm nay đến +90 ngày như E64. 200 `StayDay[]`. `StayDay` = `ngay:date; ngayNghi:bool; ca:StayShift[]; phong:RoomAvailability[]`. `StayShift` = `BookingShiftOption` của E64 thêm `slotConLai:int; phutConLai:int`, ca chưa mở slot trả 0. Không trả tên khách, tên bé, ghi chú. |
+| GET I/room-calendar | BOOKING_APPROVE. Query `tuNgay:date; denNgay:date`, tối đa 90 ngày. 200 `RoomCalendarCell[]` = `maLoaiPhong:id; tenPhong:text; ngay:date; tongSuat:int; suatConLai:int; dangGiu:{maDon:id; maChiTietDon:id; tenThuCung:text}[]`. Cùng phép đếm với lúc tạo đơn, gồm đơn gửi trong ngày. |
+| E08, E10a, E10b, E38 | `Booking` thêm `maKhungGioTra`, `tenCaTra` nullable. `BookingPet` thêm `chamSocRieng` nullable gồm `viec` và `phiMoiDem`. E08 còn trả `ngay`, `tenCa` của từng buổi. `ghiChuThuoc` chỉ có ở API nội bộ, E38 theo assignment và grant như ghi chú sức khỏe. API công khai không có property này, kể cả null. |
+| E13 | Vẫn chặn đơn có Hotel. |
+
+Chưa mở phần đặt lịch G1 cho người dùng khi G2b chưa ghép, vì hóa đơn còn từ chối đơn 0 đêm.
 
 ## 6. Ví dụ và quy tắc ánh xạ
 

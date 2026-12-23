@@ -2,6 +2,28 @@
 
 **Phiên 09.** TL đã duyệt Q1–Q4 về ngân sách, ownership, privacy và G6. 24A cho phép đề xuất delta. Cần ký từng dòng trước triển khai F0. Căn cứ [design §2–5, §8](../../specs/2026-12-20-final-business-completion-design.md), [contract §1–5](../../../design/api-contract.md) tại **0682c92** (đọc bằng git show theo SHA nếu checkout khác). Các DTO gọi theo tên kế thừa nguyên bộ field, giới hạn, kiểu và status canonical trừ delta ghi rõ. Không tự đặt mã E, mở schema amendment hay sửa canonical trong phiên 09.
 
+## Bổ sung 24/12 · thay một phần FD-04
+
+F0 đã merge tại `49e5bc0`. Mục này ghi contract mới theo [spec 24/12](../../specs/2026-12-24-hotel-spa-booking-amendment-design.md) §4.2–4.3, không mở lại PR F0. Khi khác phần cũ bên dưới thì theo mục này. TV3 đưa DTO vào ở C1. Canonical đã cập nhật ở [api-contract §5.2](../../../design/api-contract.md#amendment-24-12) và [scope §10](../../../requirements/scope-and-decisions.md#hotel-spa-2412), TV3 không sửa canonical.
+
+|Contract|Quy tắc|
+|---|---|
+|E18 `maDichVuDaLam?:id[]`|Bắt buộc khi `xacNhanHoanTatSom=true`. ID là `maDichVuTrongDon`. Mảng rỗng hợp lệ khi buổi đã làm được đánh dấu từ trước hoặc chưa làm buổi nào. Chỉ nhận dòng lẻ gốc đang chờ của đúng bé, ca không ở tương lai. ID lạ, trùng hoặc của bé khác 400. Dòng không còn chờ 409. Gửi trường này khi cờ là false 400.|
+|early-ready `maDichVuBo:id[]`|Bắt buộc có trường, mảng rỗng khi không bỏ gì. Phải trùng khớp tập dòng còn chờ (dòng lẻ gốc, phát sinh, combo chưa bắt đầu) lúc server đã khóa. Lệch 409, không ghi gì.|
+|early-ready thành công|Một transaction: dòng bị bỏ thành `HUY` kèm lý do và giờ, trả suất và phút của ca, tính lại tổng, READY, audit. Giữ tiền phòng và chăm sóc riêng. Một email sau commit. Replay cùng key không trả chỗ lần hai.|
+|Combo dở|Có thành phần đã xong mà chưa xong hết: chặn cả hai lệnh, 409.|
+|Hóa đơn còn hiệu lực|Chặn cả hai lệnh, 409.|
+|E21 `COMPLETE`|Nhận thêm dòng lẻ gốc khi bé `IN_PROGRESS`, ca của buổi đã bắt đầu, KTV đúng phân công. Combo gốc vẫn đi qua E61. `CANCEL` vẫn chỉ cho dòng phát sinh.|
+|E17 READY|Chỉ tự hoàn tất dòng lẻ gốc thuộc ca hiện tại. Dòng chờ ở ca khác 409 và nêu tên buổi. Bé không có Hotel và mọi dòng cùng một ca giữ hành vi cũ, kể cả bấm READY trễ sau giờ ca.|
+|E10b, E38|Mỗi buổi có thêm ngày, tên ca, trạng thái. Chỉ thêm field. Ca trả và chăm sóc riêng thêm ở G1.|
+|Ngày trả hoặc sau đó|`early-ready` và E18 xác nhận vẫn dùng được khi còn buổi chưa làm. Bắt buộc có, vì khách gửi trong ngày đón trước khi làm combo (V6) là P7 đã chốt, và nếu thiếu thì đơn còn buổi lỡ không READY được. Không còn buổi nào thì 409, dùng READY thường.|
+|O2, PO chốt 24/12|Tiệm lỡ buổi thì quầy bỏ buổi kèm lý do, không tính tiền.|
+|Bé còn WAITING|Hai lệnh vẫn cần IN_PROGRESS. KTV bấm START trước, không thêm lối tắt từ WAITING.|
+
+Bằng chứng ghi tập buổi còn chờ tại lúc E18. Mọi thay đổi dịch vụ sau đó làm bằng chứng cũ mất hiệu lực. Ngoại lệ duy nhất: việc bỏ buổi trong chính lệnh `early-ready` không tự làm hỏng bằng chứng của lệnh đó.
+
+Contract đặt lịch của module G (`maKhungGioTra`, `chamSocRieng`, hai GET mới) nằm ở api-contract §5.2 phần G, spec 24/12 §4.2 và handoff TV1 G1. Tên field và đường dẫn chưa đóng băng trước khi G0 được duyệt.
+
 ## Cổng bàn giao FD-03
 
 - [ ] TV1 đối chiếu lại SHA integration, ghi version bằng SHA F0, thống nhất DTO dùng chung, route, mã lỗi và đường serialize nội bộ. TV2 kiểm tiền, TV3 kiểm assignment, proof và replay, TV4 kiểm JSON thành công/lỗi và fallback.
@@ -24,7 +46,7 @@ I = /api/internal, A = /api/admin, p = booking-pets/{id}. ID nguyên dương. Ng
 
 Command có requestId UUID, Reason thêm lyDo trim 1–1000. JSON trừ multipart ghi rõ bên dưới. Kiểm đăng nhập → quyền hiện hành và scope kể cả ownership → replay theo actor, operation, target, requestId và fingerprint payload chuẩn hóa gồm nội dung file nếu có → kiểm state mới. Cùng yêu cầu đã commit trả snapshot 200, không lặp side effect. Cùng key khác payload trả 409 IDEMPOTENCY_CONFLICT sau authorization. Retry timeout dùng lại key và payload, ý định mới dùng key mới. Serialize replay cạnh tranh, khóa booking trước khi đọc lại pet/dòng/cọc/invoice và ghi mutation, audit, kết quả replay trong cùng transaction. Không áp khóa booking cho shift độc lập.
 
-**FR-004.** TV3 C giữ CareOperation. Kiểm role, mọi grant và assignment cần thiết trước cả replay đầu, sau khóa và nhánh catch unique. Phân biệt quyền hiện hành với guard state đã đổi sau commit. Không chỉ chặn ký ảnh. Giao TV2 policy cho E49 true và cách ghi audit nội bộ gồm booking, pet, actor, lyDo, flag, dư nợ tại thao tác và dấu trả, không đổi public DTO. Fingerprint E49 bao gồm flag và lyDo trim, alias cũ chỉ cho false không lý do. E18 gồm flag, ID miễn và hash ảnh. Test mất role/grant hoặc đổi KTV khi retry → 403 không data. Cùng key đổi ý định sau khi đủ quyền → 409.
+**FR-004.** TV3 C giữ CareOperation. Kiểm role, mọi grant và assignment cần thiết trước cả replay đầu, sau khóa và nhánh catch unique. Phân biệt quyền hiện hành với guard state đã đổi sau commit. Không chỉ chặn ký ảnh. Giao TV2 policy cho E49 true và cách ghi audit nội bộ gồm booking, pet, actor, lyDo, flag, dư nợ tại thao tác và dấu trả, không đổi public DTO. Fingerprint E49 bao gồm flag và lyDo trim, alias cũ chỉ cho false không lý do. E18 gồm flag, ID miễn, hash ảnh và maDichVuDaLam đã sắp thứ tự. early-ready gồm maNhatKy, lyDo và maDichVuBo đã sắp thứ tự. Test mất role/grant hoặc đổi KTV khi retry → 403 không data. Cùng key đổi ý định sau khi đủ quyền → 409.
 
 400 VALIDATION_FAILED theo field, 401 UNAUTHENTICATED, 403 FORBIDDEN, 404 NOT_FOUND trong scope, 409 INVALID_TRANSITION mặc định cho guard mới, 413/415 cho file, 503 TEMPORARY_FAILURE trước commit. Giữ mã chuyên biệt hiện có trừ delta duyệt. Không ghi payload, thông tin sức khỏe, URL ký hoặc chứng từ vào telemetry.
 
@@ -33,18 +55,18 @@ Command có requestId UUID, Reason thêm lyDo trim 1–1000. JSON trừ multipar
 |Route|Grant và request → response lần đầu|Delta, guard và hành vi khi lệch phiên bản|Giao|
 |---|---|---|---|
 |GET I/hotel-stays|BOOKING_APPROVE · nhom bắt buộc DANG_O/NHAN_HOM_NAY/TRA_HOM_NAY/QUA_HAN, trang ≥1 mặc định 1, kichThuocTrang 1–100 mặc định 20 → 200 PageHotelStay|FR-V2-009 theo 24A thay tên query proposal §5 cho đồng nhất E10/E38, không nhận alias. Sai nhóm hoặc biên 400, vượt cuối trả [] với tổng thật. 404 route cũ ẩn tab, mở danh sách Booking không lọc ngày.|TV1 A3 → TV4 E1|
-|E10b GET I/bookings/{id}|BOOKING_APPROVE · không body → 200 InternalBookingDetailResponse (Booking nội bộ)|Thêm choPhepGhiNhanTienMuon:bool cấp đơn và thuCung[] thêm soDemChot:int≥0 hoặc null, checkInAt:instant hoặc null, maBangChungSanSang:id hoặc null (chỉ proof còn dùng được). Không có ID thì khóa xác nhận sớm. Đọc lại sau command.|TV1 A3 nhận điều kiện C1 → TV4 E1, TV2 B3|
-|E38 GET I/care-tasks|CARE_UPDATE · BookingQuery → 200 PageBookingPet|CareTaskBookingPet thêm ghiChuDiUng:text hoặc null từ hồ sơ, ghiChuSucKhoe:text hoặc null từ nhận, ngayTraHotel:date hoặc null. Thiếu dữ liệu hiện chưa rõ. Không gộp canhBao khách với sức khỏe.|TV3 C1 → TV4 E2|
+|E10b GET I/bookings/{id}|BOOKING_APPROVE · không body → 200 InternalBookingDetailResponse (Booking nội bộ)|Thêm choPhepGhiNhanTienMuon:bool cấp đơn và thuCung[] thêm soDemChot:int≥0 hoặc null, checkInAt:instant hoặc null, maBangChungSanSang:id hoặc null (chỉ proof còn dùng được). Không có ID thì khóa xác nhận sớm. Đọc lại sau command.|TV1 A3 nhận điều kiện C1 → TV4 E1, TV2 B3 Từng buổi kèm ngày, ca, trạng thái (24/12).|
+|E38 GET I/care-tasks|CARE_UPDATE · BookingQuery → 200 PageBookingPet|CareTaskBookingPet thêm ghiChuDiUng:text hoặc null từ hồ sơ, ghiChuSucKhoe:text hoặc null từ nhận, ngayTraHotel:date hoặc null. Thiếu dữ liệu hiện chưa rõ. Không gộp canhBao khách với sức khỏe.|TV3 C1 → TV4 E2 Từng buổi kèm ngày, ca, trạng thái (24/12).|
 |E12 POST I/bookings/{id}/cancel|BOOKING_APPROVE · Cancel → 200 Booking|STAFF_REJECTED trên PENDING hoàn toàn bộ thực nhận bất kể sát giờ, giữ guard từng loại khác. FR-001 chặn đóng trước nhận khi còn phí, kể cả E09 public pair và E47 cuối. E22c có lý do trước khi thử lại. Chờ B1 trước thử tiền thật trên test.|TV1 A1 nhận rule TV2 B1 → TV4 E1|
 |E13 POST I/bookings/{id}/reschedule|BOOKING_RESCHEDULE · Reschedule → 200 Booking|Có Hotel hoặc Spa nhiều ca không ánh xạ được trả 409 INVALID_TRANSITION. Thiếu phút/suất 409 CAPACITY_EXCEEDED. Client ẩn đổi Hotel ngay và giải thích lỗi cũ.|TV1 A1 → TV4 E1|
 |E14 GET I/assignment-candidates|CHECKIN_PERFORM · ShiftQuery → 200 AssignmentCandidate[]|Danh sách gợi ý không đảm bảo còn ca. E15/E16 kiểm lại dưới khóa, 409 ASSIGNMENT_UNAVAILABLE thì tải lại.|TV1 A2 → TV4 E1|
 |E15 POST I/p/check-in|CHECKIN_PERFORM · multipart payload Checkin + anhTiepNhan → 200 BookingPet|Thêm lyDoXacMinh?:text 1–1000 bắt buộc cùng xacNhanGiayHopLe=true nếu thiếu hạn. Sai pet, ngày tiêm tương lai, giấy hết hạn không được override. Hạn bằng hôm nay hợp lệ theo proposal. 3A–5A,15A,17A. Cần client mới trước khi bật nhánh thiếu hạn.|TV1 A2 → TV4 E1|
 |E16 PUT I/p/assignment|CHECKIN_PERFORM · Assignment → 200 BookingPet|Chỉ ca APPROVED hiện tại kể cả Admin gán. Đổi READY trước khóa, không tự PAUSE. Hủy hiệu lực proof cũ. Client refresh E10b/E38.|TV1 A2 → TV4 E1|
-|E17 POST I/p/care-actions|CARE_UPDATE · multipart payload CareAction + anhThanhPham khi READY trừ E52 hợp lệ → 200 BookingPet|START/PAUSE/RESUME/READY giữ nghĩa. READY thường từ IN_PROGRESS đủ việc, Hotel trước ngày trả 409 kể cả có ảnh. Client cũ không được fallback khi luồng sớm lỗi.|TV3 C1 → TV4 E2|
-|E18 POST I/p/care-logs|PHOTO_UPLOAD · multipart payload CareLogCreate + anh → 201 CareLog|Thêm xacNhanHoanTatSom?:bool mặc định false, maNgoaiLeAnh?:id chỉ nhánh true. False giữ log thường có nội dung hoặc ảnh. True thêm CARE_UPDATE và kiểm bảng FD-04. Chỉ coi thành công khi loại trả về đúng CARE_EARLY_PROOF.|TV3 C1 → TV4 E2|
-|POST I/p/early-ready|CHECKIN_PERFORM **và** BOOKING_APPROVE · Reason + maNhatKy:id → 200 BookingPet|FD-04. Chỉ mở sau cả E18 mới và E10b mới. 404/409 tải lại, không tự gọi E17 hay E48.|TV3 C1 → TV4 E1|
+|E17 POST I/p/care-actions|CARE_UPDATE · multipart payload CareAction + anhThanhPham khi READY trừ E52 hợp lệ → 200 BookingPet|START/PAUSE/RESUME/READY giữ nghĩa. READY thường từ IN_PROGRESS đủ việc, Hotel trước ngày trả 409 kể cả có ảnh. Còn buổi ở ca khác chưa đánh dấu 409 nêu tên buổi. Client cũ không được fallback khi luồng sớm lỗi.|TV3 C1 → TV4 E2|
+|E18 POST I/p/care-logs|PHOTO_UPLOAD · multipart payload CareLogCreate + anh → 201 CareLog|Thêm xacNhanHoanTatSom?:bool mặc định false, maNgoaiLeAnh?:id và maDichVuDaLam?:id[] chỉ nhánh true. False giữ log thường có nội dung hoặc ảnh. True thêm CARE_UPDATE và kiểm bảng FD-04. Chỉ coi thành công khi loại trả về đúng CARE_EARLY_PROOF.|TV3 C1 → TV4 E2|
+|POST I/p/early-ready|CHECKIN_PERFORM **và** BOOKING_APPROVE · Reason + maNhatKy:id + maDichVuBo:id[] → 200 BookingPet|FD-04. Chỉ mở sau cả E18 mới và E10b mới. 404/409 tải lại, không tự gọi E17 hay E48.|TV3 C1 → TV4 E1|
 |E52 POST A/p/photo-exception|Admin + PHOTO_EXCEPTION_APPROVE · Reason → 201 PhotoException|FR-012 source BookingPetsController:469 trả 200. Đề nghị sửa trong C thành 201 lần đầu theo canonical, 200 replay, client chấp nhận cả hai. Kiểm ngoại lệ đúng pet bằng dữ liệu server. Thiếu liên kết tin cậy thì chặn miễn ảnh.|TV3 C1 → TV4 E2|
-|E20 POST I/p/extra-services, E21 POST I/extra-services/{id}/actions|INVOICE_CREATE · ExtraService → 201 OrderService. CARE_UPDATE cho COMPLETE, PET_CANCEL_LINE cho hủy · ServiceAction → 200 OrderService|16A cảnh báo và xác nhận lần thêm riêng trong UI, gửi requestId mới sau xác nhận, kiểm công suất lại. Không tự thêm field ngoài DTO. Chỉ tác động extra còn hợp lệ.|TV2 B3 E20 → TV4 E1, TV3 C1 E21 → TV4 E2|
+|E20 POST I/p/extra-services, E21 POST I/extra-services/{id}/actions|INVOICE_CREATE · ExtraService → 201 OrderService. CARE_UPDATE cho COMPLETE, PET_CANCEL_LINE cho hủy · ServiceAction → 200 OrderService|16A cảnh báo và xác nhận lần thêm riêng trong UI, gửi requestId mới sau xác nhận, kiểm công suất lại. Không tự thêm field ngoài DTO. E20 và E21 CANCEL chỉ tác động extra còn hợp lệ. E21 COMPLETE nhận thêm dòng lẻ gốc theo mục Bổ sung 24/12.|TV2 B3 E20 → TV4 E1, TV3 C1 E21 → TV4 E2|
 |E47 POST A/p/cancel|Admin + PET_CANCEL_LINE · PetCancel → 200 BookingPet|Sau nhận Hotel chỉ Admin xác nhận tiệm buộc dừng bằng hành động có lyDo và audit. So soDemDaO với số nửa đêm VN đã qua tối đa soDemChot. Sai 409. 1B, combo tính theo dấu server. UI cũ khóa nhánh này.|TV2 B2 → TV4 E1|
 |E48 POST A/p/early-handover|Admin + EARLY_HANDOVER_APPROVE · Reason → 200 BookingPet|Giao riêng READY khi vẫn còn pet chưa giao, chưa hủy. E47/E48 tranh cùng khóa, sau E48 không được hủy pet khả dụng cuối. Tải lại cả đơn.|TV2 B2 → TV4 E1|
 |E49 POST I/p/return-cancelled|PET_HANDOVER · ReturnCancelledRequest (Command mở rộng riêng) → 200 BookingPet|traTruocQuyetToan?:bool mặc định false giữ guard cũ. True thêm Admin và lyDo 1–1000 bắt buộc. Ghi traLaiAt một lần, audit dư nợ, giữ CANCELLED và invoice. Ẩn ngoại lệ trên server cũ.|TV2 F0 binding, B2 behavior → TV4 E1|
@@ -68,7 +90,7 @@ Command có requestId UUID, Reason thêm lyDo trim 1–1000. JSON trừ multipar
 - TV3 C1 chuyển CareTaskBookingPet sang shape độc lập giữ đủ field E38 cũ, List<InternalOrderService> DichVu và ba field Care mới. Đổi CareProjection.TaskPet cùng lần, xử lý ràng buộc Populate<T> where T : BookingPet trong CareOperation. Không ép cast hay phát false khi chưa có nguồn. TV1 giao K/DTOs/Care/BookingPet.cs sau F0 cho TV3. Một predicate EarlyReadyEvidence của C dùng cho cả E10b và lệnh quầy.
 - TV2 F0 đổi đồng bộ ReturnCancelledRequest, BookingPetsController, IHandoverService, HandoverService và WAF. Giữ requestId, bỏ flag tương đương false, replay cũ tương thích. Không sửa BookingCommand dùng chung. Khi true, kiểm đăng nhập, PET_HANDOVER, Admin và lý do. Trước B2 yêu cầu hợp lệ trả 409 INVALID_TRANSITION không ghi hoặc trả snapshot của false. B2 mới bật behavior sau hook C. Controller sau F0 thuộc TV3 C, B2 không sửa binding.
 
-**Phối hợp version.** Với E15, E26 và E42, ghép UI và validation trong cùng build phát hành, không gửi field lạ sang server cũ. Nếu lệch phiên bản, tạm dừng thao tác bị ảnh hưởng, giữ read-only và thông báo tải lại. E18/early-ready, ngoại lệ E49 và E47 chỉ khả dụng trên cặp đã xác minh. Không hạ guard hoặc tự retry bằng payload thiếu chứng từ.
+**Phối hợp version.** `maDichVuDaLam` và `maDichVuBo` phát hành cùng cặp C và E1/E2, không bật riêng một bên. Với E15, E26 và E42, ghép UI và validation trong cùng build phát hành, không gửi field lạ sang server cũ. Nếu lệch phiên bản, tạm dừng thao tác bị ảnh hưởng, giữ read-only và thông báo tải lại. E18/early-ready, ngoại lệ E49 và E47 chỉ khả dụng trên cặp đã xác minh. Không hạ guard hoặc tự retry bằng payload thiếu chứng từ.
 
 ## FD-04 · transition và cổng khả thi 19B
 
@@ -76,10 +98,10 @@ TV3 kiểm đầu tiên NhatKyChamSocConfiguration, mapping loại log (<40 ký 
 
 |Trước / sự kiện|Kết quả bắt buộc và bằng chứng kiểm|
 |---|---|
-|Hotel trước ngày trả, IN_PROGRESS, chưa khóa, KTV đang gán và trực, E18 true|KTV xác nhận việc gốc đã làm, server kiểm combo theo thành phần và extra hiệu lực đã xong. Ghi HOAN_TAT và dấu giờ Spa lẻ gốc cùng log CARE_EARLY_PROOF. Giữ IN_PROGRESS. Thiếu việc 409, thiếu grant 403, không ghi một phần.|
+|Hotel trước ngày trả, IN_PROGRESS, chưa khóa, KTV đang gán và trực, E18 true|KTV chọn đúng buổi đã làm trong maDichVuDaLam, server kiểm không có combo dở. Chỉ các dòng này ghi HOAN_TAT và dấu giờ cùng log CARE_EARLY_PROOF. Buổi chưa làm giữ trạng thái chờ và không chặn. Giữ IN_PROGRESS. Combo dở 409, thiếu grant 403, không ghi một phần.|
 |Ảnh thành phẩm mới hoặc miễn E52|Nhận file anh, không URL, hoặc ID miễn đã duyệt đúng pet. Khi miễn, server tạo ghiChu và audit liên kết. Thiếu cả hai 400, sai liên kết 409. Ảnh cũ hay log thường không thay proof.|
-|Quầy xác nhận khách đón kèm lý do và ID log|Kiểm lại cả hai grant, pet Hotel trước ngày trả, IN_PROGRESS, chưa invoice, mọi dòng xong, chứng cứ mới nhất đúng người đang gán, file tồn tại hoặc E52 còn hợp lệ. READY + ReadyAt + audit actor/lý do/log. Không giao, không giảm giá. PAUSED/hủy/READY mới 409.|
-|Đổi người kể cả đổi về người cũ, thêm hay sửa việc sau log|Vô hiệu proof cũ, E10b trả null, 409 khi dùng lại. KTV hiện tại phải xác nhận lại sau hoàn tất. Test race theo cả hai thứ tự commit.|
+|Quầy xác nhận khách đón kèm lý do và ID log|Kiểm lại cả hai grant, pet Hotel trước ngày trả, IN_PROGRESS, chưa invoice, maDichVuBo khớp mọi dòng còn chờ, không combo dở, chứng cứ mới nhất đúng người đang gán, file tồn tại hoặc E52 còn hợp lệ. READY + ReadyAt + audit actor/lý do/log. Không giao. Giữ tiền phòng, chỉ bỏ tiền buổi chưa làm. PAUSED/hủy/READY mới 409.|
+|Đổi người kể cả đổi về người cũ, thêm hay sửa việc sau log|Vô hiệu proof cũ, E10b trả null, 409 khi dùng lại. Trừ việc bỏ buổi trong chính lệnh early-ready. KTV hiện tại phải xác nhận lại sau hoàn tất. Test race theo cả hai thứ tự commit.|
 |Hai log xác nhận|Chọn log proof mới nhất theo thời điểm ghi server và ID trong thứ tự ghi tuần tự. Không lùi về log trước nếu mới nhất mất hiệu lực. Không chứng minh thứ tự với mutation khác thì yêu cầu chứng cứ mới.|
 |Hai early-ready đồng thời|Một lần ghi READY. Cùng key và payload replay 200, khác key 409. Chỉ một audit chuyển trạng thái.|
 |E18 thành công, lệnh quầy lỗi|Log đã commit còn nguyên. Tải lại ID, retry đúng key nếu không rõ kết quả. Nếu stale, tạo proof mới và command mới, không upload lại chỉ vì timeout.|
@@ -135,9 +157,9 @@ Delta E10b thuCung[0], E38 items[0] và OrderService tương ứng để ghép v
 E18 payload nhánh miễn → 201 → body early-ready → ví dụ 409 stale.
 
 ```json
-[{"requestId":"00000000-0000-4000-8000-000000000001","xacNhanHoanTatSom":true,"maNgoaiLeAnh":61},
+[{"requestId":"00000000-0000-4000-8000-000000000001","xacNhanHoanTatSom":true,"maNgoaiLeAnh":61,"maDichVuDaLam":[91]},
 {"success":true,"data":{"maNhatKy":51,"loaiNhatKy":"CARE_EARLY_PROOF","ghiChu":"Miễn ảnh đã duyệt","anhUrl":null,"canNangTheoDoi":null,"tenTacGia":"KTV QA","ghiNhanAt":"2026-12-21T09:10:00+07:00"},"message":"OK"},
-{"requestId":"00000000-0000-4000-8000-000000000002","maNhatKy":51,"lyDo":"Khách xác nhận đón sớm"},
+{"requestId":"00000000-0000-4000-8000-000000000002","maNhatKy":51,"lyDo":"Khách xác nhận đón sớm","maDichVuBo":[92,93]},
 {"success":false,"data":null,"message":"Cần xác nhận lại công việc.","errorCode":"INVALID_TRANSITION","errors":[],"traceId":"qa-409"}]
 ```
 
