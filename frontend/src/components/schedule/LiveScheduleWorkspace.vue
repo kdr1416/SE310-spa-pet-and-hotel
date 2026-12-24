@@ -218,13 +218,15 @@
                     :class="
                       reg.trangThai === 'APPROVED'
                         ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
-                        : 'border-amber-200 bg-amber-50 text-amber-950'
+                        : reg.trangThai === 'REJECTED'
+                          ? 'border-rose-200 bg-rose-50 text-rose-950'
+                          : 'border-amber-200 bg-amber-50 text-amber-950'
                     "
                     @click="selectCell(cell.date, reg.maCa)"
                   >
                     <div class="font-bold truncate">{{ shiftLabel(reg.maCa) }}</div>
                     <div class="text-[10px] text-stone-600">
-                      {{ formatEnumLabel("ShiftRegistrationState", reg.trangThai) }} · {{ reg.soPetDuocGan ?? 0 }} pet
+                      {{ formatEnumLabel("ShiftRegistrationState", reg.trangThai) }}<template v-if="reg.trangThai !== 'REJECTED'"> · {{ reg.soPetDuocGan ?? 0 }} pet</template>
                     </div>
                   </button>
                 </div>
@@ -272,14 +274,16 @@
                       class="mb-1 space-y-0.5 rounded border px-1.5 py-1 text-[11px]"
                       :class="item.trangThai === 'APPROVED'
                         ? 'border-emerald-200 bg-emerald-50/60 text-emerald-950'
-                        : 'border-amber-200 bg-amber-50/70 text-amber-950'"
+                        : item.trangThai === 'REJECTED'
+                          ? 'border-rose-200 bg-rose-50/70 text-rose-950'
+                          : 'border-amber-200 bg-amber-50/70 text-amber-950'"
                     >
                       <div class="flex items-center justify-between gap-1 font-semibold">
                         <span class="truncate">
                           {{ admin ? employeeLabel(item) : formatEnumLabel("ShiftRegistrationState", item.trangThai) }}
                         </span>
                       </div>
-                      <div class="text-[10px] text-stone-600 tabular-nums">
+                      <div v-if="item.trangThai !== 'REJECTED'" class="text-[10px] text-stone-600 tabular-nums">
                         Gán: <strong>{{ item.soPetDuocGan ?? 0 }}</strong> pet
                       </div>
                     </div>
@@ -362,7 +366,17 @@
         <template v-else-if="!admin && auth.can('SCHEDULE_REGISTER')">
           <div data-testid="shift-register-section" class="space-y-3">
             <article
-              v-if="selectedCellItems.length"
+              v-if="selectedCellItems[0]?.trangThai === 'REJECTED'"
+              class="rounded-lg border border-rose-200 bg-rose-50/60 p-3 space-y-2 text-xs"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <strong class="text-slate-900">Yêu cầu đã bị từ chối</strong>
+                <StatusBadge domain="ShiftRegistrationState" value="REJECTED" />
+              </div>
+              <p class="text-stone-600">Admin đã từ chối yêu cầu này nên bạn không thể đăng ký lại ca này. Hãy chọn ca khác hoặc liên hệ Admin.</p>
+            </article>
+            <article
+              v-else-if="selectedCellItems.length"
               class="rounded-lg border p-3 space-y-2 text-xs"
               :class="selectedCellItems[0].trangThai === 'APPROVED' ? 'border-emerald-200 bg-emerald-50/60' : 'border-amber-200 bg-amber-50/60'"
             >
@@ -566,13 +580,13 @@ function cellItems(day, maCa) {
     (i) =>
       i.ngay === day &&
       i.maCa === maCa &&
-      (props.admin && isSelectedWindowClosed.value ? i.trangThai === "APPROVED" : i.trangThai !== "REJECTED"),
+      (!props.admin || (isSelectedWindowClosed.value ? i.trangThai === "APPROVED" : i.trangThai !== "REJECTED")),
   );
 }
 
 function dayRegistrations(day) {
   return items.value
-    .filter((i) => i.ngay === day && i.trangThai !== "REJECTED")
+    .filter((i) => i.ngay === day)
     .sort((a, b) => a.maCa - b.maCa);
 }
 

@@ -48,16 +48,16 @@ describe("LiveScheduleWorkspace v4 Master-Detail Board", () => {
 
   const dialogStub = { props: ["visible"], template: '<div v-if="visible" role="dialog"><slot /></div>' };
 
-  async function staffBoard(closed = false) {
+  async function staffBoard(closed = false, registrations = [
+    { maDangKy: 10, maNhanVien: 2, ngay: "2035-01-01", maCa: 1, trangThai: "PENDING" },
+    { maDangKy: 11, maNhanVien: 2, ngay: "2035-01-01", maCa: 2, trangThai: "APPROVED" },
+  ]) {
     useAuthStore().user = { maNhanVien: 2, vaiTro: "STAFF", dangHoatDong: true, quyen: ["SCHEDULE_REGISTER"] };
     scheduleApi.listShiftWindows.mockResolvedValue({ success: true, data: [{
       maDot: 1, tuNgay: "2035-01-01", denNgay: "2035-01-14", moAt: "2020-01-01T00:00:00Z",
       dongAt: closed ? "2020-01-02T00:00:00Z" : "2040-01-01T00:00:00Z",
     }] });
-    scheduleApi.getWorkSchedule.mockResolvedValue({ success: true, data: [
-      { maDangKy: 10, maNhanVien: 2, ngay: "2035-01-01", maCa: 1, trangThai: "PENDING" },
-      { maDangKy: 11, maNhanVien: 2, ngay: "2035-01-01", maCa: 2, trangThai: "APPROVED" },
-    ] });
+    scheduleApi.getWorkSchedule.mockResolvedValue({ success: true, data: registrations });
     const wrapper = mount(LiveScheduleWorkspace, { global: { plugins: [pinia], stubs: { Dialog: dialogStub } } });
     await flushPromises();
     return wrapper;
@@ -70,6 +70,19 @@ describe("LiveScheduleWorkspace v4 Master-Detail Board", () => {
     expect(wrapper.find('[data-testid="cancel-shift-10"]').exists()).toBe(true);
     await wrapper.get('[data-testid="cell-2035-01-01-2"]').trigger("click");
     expect(wrapper.find('[data-testid^="cancel-shift-"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it.each([false, true])("AC26 explains a rejected shift and never offers to register it again (closed: %s)", async (closed) => {
+    const wrapper = await staffBoard(closed, [{ maDangKy: 12, maNhanVien: 2, ngay: "2035-01-01", maCa: 1, trangThai: "REJECTED" }]);
+    const cell = wrapper.get('[data-testid="cell-2035-01-01-1"]');
+    expect(cell.text()).toContain("Từ chối ca");
+    await cell.trigger("click");
+    const inspector = wrapper.get('[data-testid="schedule-inspector"]');
+    expect(inspector.text()).toContain("Yêu cầu đã bị từ chối");
+    expect(inspector.text()).toContain("không thể đăng ký lại ca này");
+    expect(inspector.find('[data-testid="register-selected-cell"]').exists()).toBe(false);
+    expect(inspector.find('[data-testid^="cancel-shift-"]').exists()).toBe(false);
     wrapper.unmount();
   });
 
