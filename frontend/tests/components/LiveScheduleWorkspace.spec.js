@@ -46,6 +46,88 @@ describe("LiveScheduleWorkspace v4 Master-Detail Board", () => {
     });
   });
 
+  const dialogStub = { props: ["visible"], template: '<div v-if="visible" role="dialog"><slot /></div>' };
+
+  async function staffBoard(closed = false) {
+    useAuthStore().user = { maNhanVien: 2, vaiTro: "STAFF", dangHoatDong: true, quyen: ["SCHEDULE_REGISTER"] };
+    scheduleApi.listShiftWindows.mockResolvedValue({ success: true, data: [{
+      maDot: 1, tuNgay: "2035-01-01", denNgay: "2035-01-14", moAt: "2020-01-01T00:00:00Z",
+      dongAt: closed ? "2020-01-02T00:00:00Z" : "2040-01-01T00:00:00Z",
+    }] });
+    scheduleApi.getWorkSchedule.mockResolvedValue({ success: true, data: [
+      { maDangKy: 10, maNhanVien: 2, ngay: "2035-01-01", maCa: 1, trangThai: "PENDING" },
+      { maDangKy: 11, maNhanVien: 2, ngay: "2035-01-01", maCa: 2, trangThai: "APPROVED" },
+    ] });
+    const wrapper = mount(LiveScheduleWorkspace, { global: { plugins: [pinia], stubs: { Dialog: dialogStub } } });
+    await flushPromises();
+    return wrapper;
+  }
+
+  it("D20 D21 shows only self withdrawal for pending shifts even after closing", async () => {
+    const wrapper = await staffBoard(true);
+    expect(scheduleApi.getWorkSchedule).toHaveBeenCalledWith({ tuNgay: "2035-01-01", denNgay: "2035-01-14" });
+    await wrapper.get('[data-testid="cell-2035-01-01-1"]').trigger("click");
+    expect(wrapper.find('[data-testid="cancel-shift-10"]').exists()).toBe(true);
+    await wrapper.get('[data-testid="cell-2035-01-01-2"]').trigger("click");
+    expect(wrapper.find('[data-testid^="cancel-shift-"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("D22 cancels without sending then confirms once and refreshes", async () => {
+    const wrapper = await staffBoard();
+    const withdraw = wrapper.get('[data-testid="cancel-shift-10"]');
+    await withdraw.trigger("click");
+    await wrapper.get('[role="dialog"] button[type="button"]').trigger("click");
+    expect(scheduleApi.cancelShiftRegistration).not.toHaveBeenCalled();
+    scheduleApi.cancelShiftRegistration.mockResolvedValue({ success: true });
+    scheduleApi.getWorkSchedule.mockResolvedValue({ success: true, data: [] });
+    await withdraw.trigger("click");
+    await wrapper.get('[role="dialog"] form').trigger("submit");
+    await flushPromises();
+    expect(scheduleApi.cancelShiftRegistration).toHaveBeenCalledTimes(1);
+    expect(scheduleApi.getWorkSchedule).toHaveBeenCalledTimes(2);
+    expect(wrapper.find('[data-testid="cancel-shift-10"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("D22 retries an uncertain withdrawal with the same request and reason", async () => {
+    const wrapper = await staffBoard();
+    scheduleApi.cancelShiftRegistration
+      .mockRejectedValueOnce({ errorCode: "TEMPORARY_FAILURE", message: "Mất kết nối" })
+      .mockResolvedValueOnce({ success: true });
+    await wrapper.get('[data-testid="cancel-shift-10"]').trigger("click");
+    const form = wrapper.get('[role="dialog"] form');
+    await form.get("textarea").setValue("  Bận  ");
+    await form.trigger("submit");
+    await flushPromises();
+    expect(form.text()).toContain("Thử lại");
+    expect(form.get("textarea").element.disabled).toBe(true);
+    await form.trigger("submit");
+    await flushPromises();
+    const calls = scheduleApi.cancelShiftRegistration.mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][0]).toEqual({ maDangKy: 10, lyDo: "Bận", requestId: expect.any(String) });
+    expect(calls[1][0]).toEqual(calls[0][0]);
+    expect(scheduleApi.getWorkSchedule).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
+  it("D23 refreshes a 409 without hiding the error or showing success", async () => {
+    const wrapper = await staffBoard();
+    scheduleApi.cancelShiftRegistration.mockRejectedValue({ status: 409, errorCode: "INVALID_TRANSITION", message: "Ca vừa được duyệt" });
+    scheduleApi.getWorkSchedule.mockResolvedValue({ success: true, data: [
+      { maDangKy: 10, maNhanVien: 2, ngay: "2035-01-01", maCa: 1, trangThai: "APPROVED" },
+    ] });
+    await wrapper.get('[data-testid="cancel-shift-10"]').trigger("click");
+    await wrapper.get('[role="dialog"] form').trigger("submit");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Ca vừa được duyệt");
+    expect(wrapper.text()).not.toContain("Đã hủy yêu cầu");
+    expect(wrapper.find('[data-testid="cancel-shift-10"]').exists()).toBe(false);
+    expect(scheduleApi.getWorkSchedule).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
   it("sorts shift windows ascending, hides Admin controls for STAFF, and never sends maNhanVien on E27", async () => {
     useAuthStore().user = { maNhanVien: 2, vaiTro: "STAFF", dangHoatDong: true, quyen: ["SCHEDULE_REGISTER"] };
     scheduleApi.getWorkSchedule.mockResolvedValue({
@@ -54,7 +136,7 @@ describe("LiveScheduleWorkspace v4 Master-Detail Board", () => {
     });
     scheduleApi.cancelShiftRegistration.mockResolvedValue({ success: true, data: { maDangKy: 10 } });
 
-    const wrapper = mount(LiveScheduleWorkspace, { props: { admin: false }, global: { plugins: [pinia] } });
+    const wrapper = mount(LiveScheduleWorkspace, { props: { admin: false }, global: { plugins: [pinia], stubs: { Dialog: dialogStub } } });
     await flushPromises();
 
     // Window tabs sorted ascending: maDot 1 (2035-01-01) before maDot 2 (2035-01-08)
@@ -68,6 +150,7 @@ describe("LiveScheduleWorkspace v4 Master-Detail Board", () => {
     // Staff can cancel their own PENDING shift
     await wrapper.get('[data-testid="cell-2035-01-08-1"]').trigger("click");
     await wrapper.get('[data-testid="cancel-shift-10"]').trigger("click");
+    await wrapper.get('[role="dialog"] form').trigger("submit");
     await flushPromises();
     expect(scheduleApi.cancelShiftRegistration).toHaveBeenCalledWith(
       expect.objectContaining({ maDangKy: 10, requestId: expect.any(String) }),

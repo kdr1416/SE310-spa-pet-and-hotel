@@ -97,7 +97,8 @@ public sealed class WorkScheduleService(PetSpaDbContext db, TimeProvider clock)
                 if (source is null) return Missing<ShiftRegistrationDto>();
                 await EmployeeScheduleLock.AcquireAsync(db, source.NhanVienId, ct);
                 if (await FindActorAsync(actorId, "SCHEDULE_APPROVE", true, ct) is null) return Forbidden<ShiftRegistrationDto>();
-                source = await db.DangKyCaSet.AsNoTracking().SingleAsync(x => x.Id == registrationId, ct);
+                source = await db.DangKyCaSet.AsNoTracking().SingleOrDefaultAsync(x => x.Id == registrationId, ct);
+                if (source is null) return Missing<ShiftRegistrationDto>();
                 if (source.TrangThai != ShiftRegistrationState.PENDING) return Invalid<ShiftRegistrationDto>("Chỉ quyết định đăng ký đang chờ duyệt.");
                 var shift = await db.CaLamViecSet.AsNoTracking().SingleAsync(x => x.Id == source.CaLamViecId, ct);
                 var approve = request.QuyetDinh == "APPROVE";
@@ -339,7 +340,7 @@ public sealed class WorkScheduleService(PetSpaDbContext db, TimeProvider clock)
                 db.DangKyCaSet.Remove(row);
                 await db.SaveChangesAsync(ct);
                 return new ScheduleResult<ShiftRegistrationDto>(200, previous, "Đã hủy đăng ký ca.");
-            }, ct, request.LyDo?.Trim(), () => previous);
+            }, ct, request.LyDo?.Trim(), () => previous, cancelId: registrationId);
     }
 
     private Task<NhanVien?> FindActorAsync(int id, string permission, bool adminOnly, CancellationToken ct) =>
@@ -349,24 +350,38 @@ public sealed class WorkScheduleService(PetSpaDbContext db, TimeProvider clock)
 
     private async Task<ScheduleResult<T>> ExecuteMutationAsync<T>(int actorId, Guid requestId, string operation,
         object payload, string traceId, Func<NhanVien, Task<ScheduleResult<T>>> perform, CancellationToken ct,
-        string? reason = null, Func<object?>? before = null) where T : class
+        string? reason = null, Func<object?>? before = null, int? cancelId = null) where T : class
     {
         var permission = operation == "SHIFT_REGISTER" ? "SCHEDULE_REGISTER" : "SCHEDULE_APPROVE";
         var adminOnly = operation != "SHIFT_REGISTER";
+        async Task<NhanVien?> CurrentActorAsync() =>
+            await FindActorAsync(actorId, permission, adminOnly, ct) ??
+            (operation == "SHIFT_CANCEL" ? await FindActorAsync(actorId, "SCHEDULE_REGISTER", false, ct) : null);
         var fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(payload, Json)));
         try
         {
-            var actor = await FindActorAsync(actorId, permission, adminOnly, ct);
+            var actor = await CurrentActorAsync();
             if (actor is null) return Forbidden<T>();
-            var replay = await FindReplayAsync<T>(actorId, requestId, operation, fingerprint, ct);
-            if (replay is not null) return replay;
+            if (operation != "SHIFT_CANCEL")
+            {
+                var cached = await FindReplayAsync<T>(actorId, requestId, operation, fingerprint, ct);
+                if (cached is not null) return cached;
+            }
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var key = BinaryPrimitives.ReadInt64BigEndian(SHA256.HashData(Encoding.UTF8.GetBytes(
                 $"shift-scheduling:{actorId}:{operation}:{requestId:N}")));
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({key})", ct);
-            actor = await FindActorAsync(actorId, permission, adminOnly, ct);
+            if (cancelId is int id)
+            {
+                var owner = await db.DangKyCaSet.AsNoTracking().Where(x => x.Id == id)
+                    .Select(x => (int?)x.NhanVienId).SingleOrDefaultAsync(ct);
+                if (owner is null && await FindCancelSnapshotAsync(id, ct) is { } snapshot)
+                    owner = snapshot.MaNhanVien;
+                if (owner.HasValue) await EmployeeScheduleLock.AcquireAsync(db, owner.Value, ct);
+            }
+            actor = await CurrentActorAsync();
             if (actor is null) return Forbidden<T>();
-            replay = await FindReplayAsync<T>(actorId, requestId, operation, fingerprint, ct);
+            var replay = await FindReplayAsync<T>(actorId, requestId, operation, fingerprint, ct, cancelId);
             if (replay is not null) return replay;
             var result = await perform(actor);
             if (result.StatusCode is < 200 or >= 300) return result;
@@ -395,8 +410,8 @@ public sealed class WorkScheduleService(PetSpaDbContext db, TimeProvider clock)
         { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ix_audit_log_actor_id_hanh_dong_request_id" })
         {
             db.ChangeTracker.Clear();
-            if (await FindActorAsync(actorId, permission, adminOnly, ct) is null) return Forbidden<T>();
-            return await FindReplayAsync<T>(actorId, requestId, operation, fingerprint, ct)
+            if (await CurrentActorAsync() is null) return Forbidden<T>();
+            return await FindReplayAsync<T>(actorId, requestId, operation, fingerprint, ct, cancelId)
                 ?? throw new InvalidOperationException("Committed scheduling request could not be read.", error);
         }
         catch (DbUpdateException error) when (error.InnerException is PostgresException
@@ -411,11 +426,30 @@ public sealed class WorkScheduleService(PetSpaDbContext db, TimeProvider clock)
         }
     }
 
+    private async Task<ShiftRegistrationDto?> FindCancelSnapshotAsync(int id, CancellationToken ct)
+    {
+        var json = await db.AuditLogSet.AsNoTracking().Where(x => x.HanhDong == "SHIFT_CANCEL" &&
+            x.LoaiDoiTuong == "DangKyCa" && x.DoiTuongId == id).Select(x => x.KetQua).SingleOrDefaultAsync(ct);
+        var snapshot = json is null ? null : JsonSerializer.Deserialize<ShiftRegistrationDto>(json, Json);
+        return snapshot?.MaDangKy == id ? snapshot : null;
+    }
+
     private async Task<ScheduleResult<T>?> FindReplayAsync<T>(int actorId, Guid requestId, string operation,
-        string fingerprint, CancellationToken ct) where T : class
+        string fingerprint, CancellationToken ct, int? cancelId = null) where T : class
     {
         var audit = await db.AuditLogSet.AsNoTracking().SingleOrDefaultAsync(x => x.ActorId == actorId &&
             x.HanhDong == operation && x.RequestId == requestId, ct);
+        if (operation == "SHIFT_CANCEL")
+        {
+            if (cancelId is not int id) return Forbidden<T>();
+            var snapshot = await FindCancelSnapshotAsync(id, ct);
+            if (snapshot is not null && snapshot.MaNhanVien != actorId &&
+                await FindActorAsync(actorId, "SCHEDULE_APPROVE", true, ct) is null)
+                return Forbidden<T>();
+            if (audit is not null && audit.Fingerprint == fingerprint &&
+                (audit.LoaiDoiTuong != "DangKyCa" || audit.DoiTuongId != id || snapshot is null))
+                return Forbidden<T>();
+        }
         if (audit is null) return null;
         if (audit.Fingerprint == fingerprint && audit.KetQua is not null && JsonSerializer.Deserialize<T>(audit.KetQua, Json) is { } data)
             return new(200, data, "Yêu cầu đã được thực hiện.");
