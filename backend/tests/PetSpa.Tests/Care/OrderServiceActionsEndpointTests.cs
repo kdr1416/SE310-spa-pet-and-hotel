@@ -444,6 +444,27 @@ public class OrderServiceActionsEndpointTests
     }
 
     [Fact]
+    public async Task E61_ReplayAfterReassign_IsForbiddenForFormerKtv()
+    {
+        await using var factory = CareTestSupport.Create(db => SeedScenario(db));
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        var pet = await db.ChiTietDonSet.SingleAsync(x => x.Id == 10);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            GenerateJwtFor(await db.NhanVienSet.SingleAsync(x => x.Id == pet.NhanVienId)));
+        var request = new { requestId = Guid.NewGuid() };
+        (await client.PostAsJsonAsync("/api/internal/order-services/100/components/1001/complete", request))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        pet.NhanVienId = 203;
+        await db.SaveChangesAsync();
+
+        (await client.PostAsJsonAsync("/api/internal/order-services/100/components/1001/complete", request))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
     public async Task E61_AuthorizationAdminOverrideAndIdempotency_EnforcedCorrectly()
     {
         await using var factory = CareTestSupport.Create(db => SeedScenario(db));

@@ -613,7 +613,7 @@ public class CareLogsEndpointTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task CareLogs_ReplayRedactsPhotoAfterAssignmentOrShiftRevocation(bool revokeAssignment)
+    public async Task CareLogs_ReplayIsForbiddenAfterReassignAndRedactsPhotoAfterShiftRevocation(bool revokeAssignment)
     {
         var storage = new CareTestSupport.Storage();
         using var factory = CareTestSupport.Create(db => SeedCareLogScenario(db), storage);
@@ -638,13 +638,22 @@ public class CareLogsEndpointTests
         using var retryForm = BuildCareLogForm(request, ValidPngBytes);
         using var retry = await client.PostAsync("/api/internal/booking-pets/10/care-logs", retryForm);
 
+        storage.Reads.Should().ContainSingle();
+        storage.Uploads.Should().ContainSingle();
+        var body = await retry.Content.ReadFromJsonAsync<ApiResponse<CareLog>>();
+        if (revokeAssignment)
+        {
+            // FR-004: losing the assignment blocks the whole snapshot, not only the signed photo.
+            retry.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            body!.Data.Should().BeNull();
+            return;
+        }
+
         retry.StatusCode.Should().Be(HttpStatusCode.OK);
-        var replay = (await retry.Content.ReadFromJsonAsync<ApiResponse<CareLog>>())!.Data!;
+        var replay = body!.Data!;
         replay.MaNhatKy.Should().Be(committed.MaNhatKy);
         replay.GhiChu.Should().Be(committed.GhiChu);
         replay.AnhUrl.Should().BeNull();
-        storage.Reads.Should().ContainSingle();
-        storage.Uploads.Should().ContainSingle();
     }
 
     [Fact]

@@ -265,6 +265,8 @@ public sealed class CareOperation(
             audit.RequestId == command.RequestId, cancellationToken);
         if (prior is null)
             return null;
+        if (!await HasReplayScopeAsync(command, cancellationToken))
+            return CareResult<T>.Forbidden();
 
         if (prior.LoaiDoiTuong == TargetType && prior.DoiTuongId == command.PetId &&
             (prior.Fingerprint == command.Fingerprint ||
@@ -274,6 +276,14 @@ public sealed class CareOperation(
 
         return new CareResult<T>(409, Message: "RequestId đã được sử dụng với dữ liệu khác.", ErrorCode: "IDEMPOTENCY_CONFLICT");
     }
+
+    // KTV commands stay tied to the current assignment; Admin and desk commands are scoped by grant alone.
+    private async Task<bool> HasReplayScopeAsync(CareCommand command, CancellationToken cancellationToken) =>
+        command.Permission is not ("CARE_UPDATE" or "PHOTO_UPLOAD") ||
+        await db.ChiTietDonSet.AsNoTracking().AnyAsync(
+            pet => pet.Id == command.PetId && pet.NhanVienId == command.ActorId, cancellationToken) ||
+        await db.NhanVienSet.AsNoTracking().AnyAsync(
+            employee => employee.Id == command.ActorId && employee.VaiTro == Role.ADMIN, cancellationToken);
 
     private async Task<CareResult<T>> SignMediaAsync<T>(CareCommand command, CareResult<T> result, CancellationToken cancellationToken)
         where T : class

@@ -618,4 +618,113 @@ public class FinalCarePostgresTests
         read.AuditLogSet.Count(x => x.HanhDong == "CARE_EARLY_READY").Should().Be(0);
         read.EmailOutboxSet.Count(x => x.Loai == "SERVICES_CHANGED").Should().Be(0);
     }
+
+    // Another booking takes a seat in the slot while the request waits for the slot lock.
+    private static async Task<HttpResponseMessage> SendWhileSeatIsTakenAsync(
+        PostgresTestDatabase database, int slotId, Func<Task<HttpResponseMessage>> send)
+    {
+        await using var other = database.CreateContext();
+        await using var transaction = await other.Database.BeginTransactionAsync();
+        await other.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE khung_gio_dat_lich SET slot_da_dat = slot_da_dat + 1, phut_da_giu = phut_da_giu + 60 WHERE id = {slotId}");
+        var pending = send();
+
+        await using var watch = database.CreateContext();
+        var blocked = false;
+        for (var i = 0; i < 100 && !blocked; i++)
+        {
+            await Task.Delay(100);
+            blocked = await watch.Database.SqlQueryRaw<bool>(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock') AS \"Value\"")
+                .SingleAsync();
+        }
+        blocked.Should().BeTrue("the request must be waiting for the slot lock");
+        await transaction.CommitAsync();
+        return await pending;
+    }
+
+    [Fact]
+    public async Task EarlyReady_KeepsSeatBookedWhileWaitingForSlotLock()
+    {
+        var (database, host, _) = await CreatePgHostAsync();
+        await using var _db = database;
+        await using var _h = host;
+        using var ktv = Client(host, 202);
+        using var desk = Client(host, 200);
+        var logId = await PostEarlyProofAsync(ktv, [100]);
+
+        using var response = await SendWhileSeatIsTakenAsync(database, 2, () => desk.PostAsJsonAsync(PetUrl + "early-ready",
+            new { requestId = Guid.NewGuid(), lyDo = "Đón sớm", maNhatKy = logId, maDichVuBo = new[] { 101, 102 } }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        await using var read = database.CreateContext();
+        var slot = read.KhungGioDatLichSet.Single(x => x.Id == 2);
+        (slot.SlotDaDat, slot.PhutDaGiu).Should().Be((1, 60));
+    }
+
+    [Fact]
+    public async Task E21Cancel_KeepsSeatBookedWhileWaitingForSlotLock()
+    {
+        var (database, host, _) = await CreatePgHostAsync(db =>
+        {
+            db.DichVuTrongDonSet.Add(new DichVuTrongDon
+            {
+                Id = 150, RequestId = Guid.NewGuid(), ChiTietDonId = 10, DichVuId = 1, KhungGioId = 2,
+                TenSnapshot = "Phát sinh", ThoiLuongSnapshot = 60, GiaChot = 50000, SizeChot = SizeBand.M,
+                LaPhatSinh = true, TrangThai = OrderServiceState.CHO_THUC_HIEN
+            });
+            db.KhungGioDatLichSet.Single(x => x.Id == 2).PhutDaGiu = 120;
+        });
+        await using var _db = database;
+        await using var _h = host;
+        using var desk = Client(host, 200);
+
+        using var response = await SendWhileSeatIsTakenAsync(database, 2, () => desk.PostAsJsonAsync(
+            "/api/internal/extra-services/150/actions", new { requestId = Guid.NewGuid(), hanhDong = "CANCEL", lyDo = "Khách đổi ý" }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        await using var read = database.CreateContext();
+        var slot = read.KhungGioDatLichSet.Single(x => x.Id == 2);
+        (slot.SlotDaDat, slot.PhutDaGiu).Should().Be((2, 120));
+    }
+
+    [Fact]
+    public async Task CareReplay_AfterReassign_IsForbiddenForFormerKtv()
+    {
+        var (database, host, _) = await CreatePgHostAsync(db =>
+            db.KhungGioDatLichSet.Single(x => x.Id == 2).Ngay = new DateOnly(2026, 11, 19));
+        await using var _db = database;
+        await using var _h = host;
+        using var ktv = Client(host, 202);
+        using var admin = Client(host, 200);
+
+        async Task<HttpStatusCode> PostPayloadAsync(string path, string payload)
+        {
+            using var form = new MultipartFormDataContent { { new StringContent(payload, Encoding.UTF8, "application/json"), "payload" } };
+            using var response = await ktv.PostAsync(PetUrl + path, form);
+            return response.StatusCode;
+        }
+
+        var actionKey = Guid.NewGuid();
+        var logKey = Guid.NewGuid();
+        var completeKey = Guid.NewGuid();
+        async Task<HttpStatusCode[]> SendAllAsync()
+        {
+            using var complete = await ktv.PostAsJsonAsync("/api/internal/extra-services/101/actions",
+                new { requestId = completeKey, hanhDong = "COMPLETE" });
+            return
+            [
+                complete.StatusCode,
+                await PostPayloadAsync("care-logs", $$"""{"requestId":"{{logKey}}","ghiChu":"Theo dõi"}"""),
+                await PostPayloadAsync("care-actions", $$"""{"requestId":"{{actionKey}}","hanhDong":"PAUSE","ghiChu":"Nghỉ"}""")
+            ];
+        }
+
+        (await SendAllAsync()).Should().Equal(HttpStatusCode.OK, HttpStatusCode.Created, HttpStatusCode.OK);
+        (await SendAllAsync()).Should().OnlyContain(status => status == HttpStatusCode.OK, "the assigned KTV may replay");
+        (await admin.PutAsJsonAsync(PetUrl + "assignment",
+            new { requestId = Guid.NewGuid(), maNhanVien = 203, lyDo = "Đổi KTV" })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await SendAllAsync()).Should().OnlyContain(status => status == HttpStatusCode.Forbidden);
+    }
 }

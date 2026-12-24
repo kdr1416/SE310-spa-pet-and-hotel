@@ -759,6 +759,9 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
                     .FromSqlInterpolated($"SELECT * FROM khung_gio_dat_lich WHERE id = {slotId} FOR UPDATE")
                     .SingleOrDefaultAsync(cancellationToken)
                 : await dbContext.KhungGioDatLichSet.SingleOrDefaultAsync(s => s.Id == slotId, cancellationToken);
+            // The slot was tracked before the lock was acquired; EF keeps those stale counters otherwise.
+            if (slot is not null && dbContext.Database.IsRelational())
+                await dbContext.Entry(slot).ReloadAsync(cancellationToken);
 
             var totalMinutes = group.Sum(l => l.ThoiLuongSnapshot);
             if (slot is null || slot.PhutDaGiu < totalMinutes)
