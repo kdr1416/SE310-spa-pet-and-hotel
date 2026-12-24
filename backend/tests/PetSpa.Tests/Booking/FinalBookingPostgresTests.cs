@@ -117,6 +117,8 @@ public sealed class FinalBookingPostgresTests
         }
         else
         {
+            await AssertConflictAsync(loser, "INVALID_TRANSITION");
+            Assert.Null(saved.ChiTietDonDonDatLichItems.Single().CheckInAt);
             Assert.Equal(afternoon, saved.KhungGioId);
             Assert.Equal((0, 0), seats[morning]);
             Assert.Equal((1, 60), seats[afternoon]);

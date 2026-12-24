@@ -569,6 +569,8 @@ public class AssignmentEndpointTests
     [Theory]
     [InlineData(PetCareState.WAITING)]
     [InlineData(PetCareState.IN_PROGRESS)]
+    [InlineData(PetCareState.PAUSED)]
+    [InlineData(PetCareState.READY)]
     public async Task Reassign_ValidState_UpdatesAssigneePreservesOldLogsAndWritesAudit(PetCareState state)
     {
         using var factory = CareTestSupport.Create(db => SeedAssignmentScenario(db, petState: state));
@@ -593,10 +595,32 @@ public class AssignmentEndpointTests
         var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
         var savedPet = await db.ChiTietDonSet.SingleAsync(p => p.Id == 10);
         savedPet.NhanVienId.Should().Be(203);
+        savedPet.TrangThaiChamSoc.Should().Be(state);
         var oldLog = await db.NhatKyChamSocSet.SingleAsync(l => l.Id == 500);
         oldLog.NhanVienId.Should().Be(202);
         var audit = await db.AuditLogSet.SingleAsync();
         audit.LyDo.Should().Be("Điều phối sang KTV trống tay hơn");
+    }
+
+    [Fact]
+    public async Task Reassign_ThereAndBack_KeepsOneAuditPerChange()
+    {
+        using var factory = CareTestSupport.Create(db => SeedAssignmentScenario(db, petState: PetCareState.READY));
+        using var client = CreateAuthorizedClient(factory);
+
+        foreach (var (employeeId, reason) in new[] { (203, "Đổi sang KTV 2"), (202, "Trả lại KTV 1") })
+            (await client.PutAsJsonAsync("/api/internal/booking-pets/10/assignment",
+                new AssignmentRequest { RequestId = Guid.NewGuid(), MaNhanVien = employeeId, LyDo = reason }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        (await db.ChiTietDonSet.SingleAsync(p => p.Id == 10)).NhanVienId.Should().Be(202);
+        var audits = await db.AuditLogSet.OrderBy(x => x.Id).ToListAsync();
+        audits.Select(x => x.LyDo).Should().Equal("Đổi sang KTV 2", "Trả lại KTV 1");
+        audits.Select(x => JsonDocument.Parse(x.Sau!).RootElement.EnumerateObject()
+            .Single(p => p.Name.Equals("maNhanVienPhuTrach", StringComparison.OrdinalIgnoreCase)).Value.GetInt32())
+            .Should().Equal(203, 202);
     }
 
     [Theory]

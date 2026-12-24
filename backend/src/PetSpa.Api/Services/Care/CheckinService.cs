@@ -240,8 +240,13 @@ public class CheckinService(PetSpaDbContext dbContext, CareOperation operation, 
             request.XacNhanGiayHopLe
         };
 
-        var fingerprint = CareOperation.Fingerprint(new { payload, PhotoHash = CareOperation.PhotoFingerprint(photo.Content) });
-        var legacyFingerprint = CareOperation.Fingerprint(new
+        var reason = request.LyDoXacMinh?.Trim();
+        var photoHash = CareOperation.PhotoFingerprint(photo.Content);
+        // Requests without a reason keep the fingerprint of commands committed before this field existed.
+        var fingerprint = reason is null
+            ? CareOperation.Fingerprint(new { payload, PhotoHash = photoHash })
+            : CareOperation.Fingerprint(new { payload, PhotoHash = photoHash, LyDoXacMinh = reason });
+        var legacyFingerprint = reason is not null ? null : CareOperation.Fingerprint(new
         {
             payload.chiTietDonId,
             payload.RequestId,
@@ -275,6 +280,7 @@ public class CheckinService(PetSpaDbContext dbContext, CareOperation operation, 
             .Include(pet => pet.ThuCung)
             .Include(pet => pet.LoaiPhong)
             .Include(pet => pet.DonDatLich).ThenInclude(booking => booking.HoaDonDonDatLichItems)
+            .Include(pet => pet.DonDatLich).ThenInclude(booking => booking.KhungGio).ThenInclude(slot => slot.CaLamViec)
             .Include(pet => pet.DichVuTrongDonChiTietDonItems).ThenInclude(line => line.DichVu)
             .AsSplitQuery()
             .SingleOrDefaultAsync(pet => pet.Id == petId, cancellationToken);
@@ -300,29 +306,24 @@ public class CheckinService(PetSpaDbContext dbContext, CareOperation operation, 
         if (booking.HoaDonDonDatLichItems.Any(invoice => invoice.TrangThai != InvoiceState.REVOKED))
             return CareResult<BookingPet>.InvalidTransition("Đơn đặt lịch đã có hóa đơn hiệu lực, không thể check-in.");
 
-        var (vaccinationRequired, frozenSize) = ReadBookingPolicy(pet);
-        if (request.MaHoSoTiemChung is { } vaccinationId && !await dbContext.HoSoTiemChungSet
-                .AnyAsync(record => record.Id == vaccinationId && record.ThuCungId == pet.ThuCungId, cancellationToken))
-            return new CareResult<BookingPet>(404, Message: "Không tìm thấy hồ sơ tiêm chủng của thú cưng.", ErrorCode: "NOT_FOUND");
+        var local = TimeZoneInfo.ConvertTime(now, CareOperation.ClinicTimeZone);
+        var (today, time) = (DateOnly.FromDateTime(local.DateTime), TimeOnly.FromDateTime(local.DateTime));
+        if (booking.KhungGio.Ngay != today)
+            return CareResult<BookingPet>.InvalidTransition("Chỉ có thể check-in đúng ngày nhận đã đặt.");
 
-        if (vaccinationRequired && !request.MaHoSoTiemChung.HasValue && request.XacNhanGiayHopLe != true)
-            return new CareResult<BookingPet>(400, Message: "Dịch vụ yêu cầu xác nhận hồ sơ hoặc giấy tiêm chủng hợp lệ.",
-                ErrorCode: "VALIDATION_FAILED", Errors:
-                [
-                    new ApiErrorItem
-                    {
-                        Field = "xacNhanGiayHopLe",
-                        Message = "Cần cung cấp maHoSoTiemChung hoặc xacNhanGiayHopLe = true."
-                    }
-                ]);
+        var (vaccinationRequired, frozenSize) = ReadBookingPolicy(pet);
+        if (await ValidateVaccinationAsync(pet, request, vaccinationRequired, today, cancellationToken) is { } invalidVaccination)
+            return invalidVaccination;
 
         var assignee = await operation.FindEmployeeWithGrantAsync(request.MaNhanVien, "CARE_UPDATE", cancellationToken);
         if (assignee is null)
             return AssignmentUnavailable("Nhân viên được phân công phải hoạt động và có quyền CARE_UPDATE.");
 
-        var hasCurrentShift = await operation.HasCurrentShiftAsync(assignee.Id, now, cancellationToken);
-        if (!hasCurrentShift && actor.VaiTro != Role.ADMIN)
+        if (!await operation.HasCurrentShiftAsync(assignee.Id, now, cancellationToken))
             return AssignmentUnavailable("Nhân viên được phân công không có ca làm việc được duyệt tại thời điểm check-in.");
+        if (!await IsAdmissionShiftAsync(booking, today, time, cancellationToken))
+            return CareResult<BookingPet>.InvalidTransition(
+                "Đơn có dịch vụ Spa phải check-in đúng ca đã đặt; đơn chỉ lưu trú chỉ nhận ở ca đang mở nhận khách.");
 
         var bands = await dbContext.HeSoCanNangSet.AsNoTracking().OrderBy(band => band.CanNangTu).ToListAsync(cancellationToken);
         var actualBand = FindBand(bands, request.CanNangThucTe);
@@ -413,7 +414,54 @@ public class CheckinService(PetSpaDbContext dbContext, CareOperation operation, 
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return new CareResult<BookingPet>(200, CareProjection.Pet(pet, actor, assignee.TenNhanVien),
-            AssigneeId: assignee.Id, OverrideReason: hasCurrentShift ? null : "ADMIN_OVERRIDE_SHIFT");
+            AssigneeId: assignee.Id, OverrideReason: request.LyDoXacMinh?.Trim());
+    }
+
+    private async Task<CareResult<BookingPet>?> ValidateVaccinationAsync(
+        ChiTietDon pet, Checkin request, bool required, DateOnly today, CancellationToken ct)
+    {
+        if (!required && !request.MaHoSoTiemChung.HasValue && request.XacNhanGiayHopLe != true)
+            return null;
+
+        var recordId = request.MaHoSoTiemChung ?? pet.HoSoTiemChungId;
+        var record = recordId is null ? null : await dbContext.HoSoTiemChungSet.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Id == recordId && item.ThuCungId == pet.ThuCungId, ct);
+        if (recordId.HasValue && record is null)
+            return new CareResult<BookingPet>(404, Message: "Không tìm thấy hồ sơ tiêm chủng của thú cưng.", ErrorCode: "NOT_FOUND");
+
+        if (required && !request.MaHoSoTiemChung.HasValue && request.XacNhanGiayHopLe != true)
+            return InvalidVaccination("xacNhanGiayHopLe", "Cần cung cấp maHoSoTiemChung hoặc xacNhanGiayHopLe = true.");
+        if (record?.NgayTiem > today)
+            return InvalidVaccination("maHoSoTiemChung", "Ngày tiêm không được sau ngày nhận.");
+        if (record?.HieuLucDen < today)
+            return InvalidVaccination("maHoSoTiemChung", "Hồ sơ tiêm chủng đã hết hạn trước ngày nhận.");
+
+        // Without an expiry date, staff must verify the paper by hand and say why.
+        if (record is null ? required : record.HieuLucDen is null)
+        {
+            if (request.XacNhanGiayHopLe != true)
+                return InvalidVaccination("xacNhanGiayHopLe", "Hồ sơ không có hạn hiệu lực, cần xacNhanGiayHopLe = true.");
+            if (request.LyDoXacMinh is null)
+                return InvalidVaccination("lyDoXacMinh", "Giấy không có hạn hiệu lực trên hệ thống, cần nhập lý do xác minh.");
+        }
+        return null;
+    }
+
+    private static CareResult<BookingPet> InvalidVaccination(string field, string message) =>
+        new(400, Message: "Hồ sơ hoặc giấy tiêm chủng không hợp lệ.", ErrorCode: "VALIDATION_FAILED",
+            Errors: [new ApiErrorItem { Field = field, Message = message }]);
+
+    private async Task<bool> IsAdmissionShiftAsync(DonDatLich booking, DateOnly today, TimeOnly time, CancellationToken ct)
+    {
+        var booked = booking.KhungGio.CaLamViec;
+        if (booked.GioBatDau <= time && time < booked.GioKetThuc)
+            return true;
+
+        // Extra services sold during the stay do not turn a Hotel-only booking into a Spa appointment.
+        var hasBookedService = await dbContext.DichVuTrongDonSet.AnyAsync(line => line.ChiTietDon.DonDatLichId == booking.Id &&
+            line.TrangThai != OrderServiceState.HUY && !line.LaPhatSinh, ct);
+        return !hasBookedService && await dbContext.KhungGioDatLichSet.AnyAsync(slot => slot.Ngay == today && slot.MoNhanKhach &&
+            slot.CaLamViec.IsActive && slot.CaLamViec.GioBatDau <= time && time < slot.CaLamViec.GioKetThuc, ct);
     }
 
     private async Task LockAssignmentResourcesAsync(ChiTietDon pet, int employeeId, CancellationToken ct)
@@ -515,6 +563,11 @@ public class CheckinService(PetSpaDbContext dbContext, CareOperation operation, 
         if (request.MaNhanVien <= 0)
         {
             errors.Add(new ApiErrorItem { Field = "maNhanVien", Message = "maNhanVien phải lớn hơn 0." });
+        }
+
+        if (request.LyDoXacMinh is { } reason && reason.Trim().Length is < 1 or > 1000)
+        {
+            errors.Add(new ApiErrorItem { Field = "lyDoXacMinh", Message = "lyDoXacMinh phải có từ 1 đến 1000 ký tự." });
         }
 
         if (string.IsNullOrWhiteSpace(request.GhiChuSucKhoe) || request.GhiChuSucKhoe.Trim().Length > 2000)
