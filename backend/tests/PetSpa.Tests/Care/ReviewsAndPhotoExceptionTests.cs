@@ -214,14 +214,19 @@ public class ReviewsAndPhotoExceptionTests
             new ReasonCommand { RequestId = Guid.NewGuid(), LyDo = "Staff tự duyệt" });
         staffApprove.StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
-        // Admin approves photo exception -> 200 with MaNgoaiLeAnh
+        // Admin approves photo exception -> 201 on first call, 200 on replay with same ID (C29 / FR-012)
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(AdminUser));
-        var adminApprove = await client.PostAsJsonAsync("/api/admin/booking-pets/20/photo-exception",
-            new ReasonCommand { RequestId = Guid.NewGuid(), LyDo = "Camera quầy đang bảo trì" });
-        adminApprove.StatusCode.Should().Be(HttpStatusCode.OK);
+        var exceptionRequest = new ReasonCommand { RequestId = Guid.NewGuid(), LyDo = "Camera quầy đang bảo trì" };
+        var adminApprove = await client.PostAsJsonAsync("/api/admin/booking-pets/20/photo-exception", exceptionRequest);
+        adminApprove.StatusCode.Should().Be(HttpStatusCode.Created);
         var exceptionBody = await adminApprove.Content.ReadFromJsonAsync<ApiResponse<PhotoExceptionResultDto>>();
         var exceptionId = exceptionBody!.Data!.MaNgoaiLeAnh;
         exceptionId.Should().BeGreaterThan(0);
+
+        var replayApprove = await client.PostAsJsonAsync("/api/admin/booking-pets/20/photo-exception", exceptionRequest);
+        replayApprove.StatusCode.Should().Be(HttpStatusCode.OK);
+        var replayBody = await replayApprove.Content.ReadFromJsonAsync<ApiResponse<PhotoExceptionResultDto>>();
+        replayBody!.Data!.MaNgoaiLeAnh.Should().Be(exceptionId);
 
         // Staff transitions pet to READY without photo using MaNgoaiLeAnh -> 200
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(StaffUser));

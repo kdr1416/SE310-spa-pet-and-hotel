@@ -339,10 +339,87 @@ public class CareTasksEndpointTests
         }
     }
 
+    [Fact]
+    public async Task C30_C31_C32_E38ReturnsSessionFieldsAndScopedHealthNotes_AndPublicNeverLeaksInternalFieldsOrProofLog()
+    {
+        await using var f = await FoundationTestSupport.CreateAsync(Now);
+        await using var db = f.Database.CreateContext();
+        var staff = await db.NhanVienSet.Where(x => x.VaiTro == Role.STAFF)
+            .OrderByDescending(x => x.NhanVienQuyenNhanVienItems.Any(grant => grant.MaQuyen == "CARE_UPDATE"))
+            .ThenBy(x => x.Id)
+            .ToListAsync();
+        var room = new LoaiPhong { TenPhong = "Phòng Standard", GiaMoiDem = 300000m, SoLuongPhong = 3, IsActive = true };
+        db.LoaiPhongSet.Add(room);
+        await db.SaveChangesAsync();
+
+        var booking = await f.AddBookingAsync(db, spa: true, roomId: room.Id, deposit: false);
+        booking.TrangThai = BookingState.IN_PROGRESS;
+        booking.KetThucDuKien = Now.AddDays(2);
+        var pet = booking.ChiTietDonDonDatLichItems.Single();
+        pet.NhanVienId = staff[0].Id;
+        pet.TrangThaiChamSoc = PetCareState.IN_PROGRESS;
+        pet.ThuCung.GhiChuDiUng = "Dị ứng sữa tắm hương đào";
+        pet.GhiChuSucKhoe = "Cần lau khô kỹ tai";
+        pet.DichVuTrongDonChiTietDonItems.First().GiaChot = 200000m;
+        pet.NhatKyChamSocChiTietDonItems.Add(new NhatKyChamSoc
+        {
+            NhanVienId = staff[0].Id, LoaiNhatKy = "CARE_EARLY_PROOF", GhiChu = "Proof nội bộ",
+            ObjectPath = "proof-secret.png", GhiNhanAt = Now
+        });
+        await db.SaveChangesAsync();
+
+        // C30: Assigned KTV sees ngay, tenCa, trangThai, laPhatSinh, ghiChuDiUng, ghiChuSucKhoe, ngayTraHotel, trackingCode, giaChot
+        using var scope = f.Host.Services.CreateScope();
+        using var assignedClient = f.Host.CreateClient();
+        assignedClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            scope.ServiceProvider.GetRequiredService<ITokenService>().GenerateToken(staff[0]).Token);
+        using var assignedJson = JsonDocument.Parse(await assignedClient.GetStringAsync("/api/internal/care-tasks"));
+        var item = assignedJson.RootElement.GetProperty("data").GetProperty("items").EnumerateArray()
+            .Single(x => x.GetProperty("maChiTietDon").GetInt32() == pet.Id);
+        item.GetProperty("ghiChuDiUng").GetString().Should().Be("Dị ứng sữa tắm hương đào");
+        item.GetProperty("ghiChuSucKhoe").GetString().Should().Be("Cần lau khô kỹ tai");
+        item.GetProperty("ngayTraHotel").GetString().Should().Be("2035-01-03");
+        item.GetProperty("trackingCode").GetString().Should().Be(booking.TrackingCode);
+        var svc = item.GetProperty("dichVu").EnumerateArray().First();
+        svc.GetProperty("laPhatSinh").GetBoolean().Should().BeFalse();
+        svc.GetProperty("ngay").GetString().Should().NotBeNullOrWhiteSpace();
+        svc.GetProperty("tenCa").GetString().Should().NotBeNullOrWhiteSpace();
+        svc.GetProperty("trangThai").GetString().Should().NotBeNullOrWhiteSpace();
+        svc.GetProperty("giaChot").GetDecimal().Should().BeGreaterThan(0);
+
+        // C31: Admin outside assignment does NOT see ghiChuDiUng or ghiChuSucKhoe
+        using var admin = await f.AdminClientAsync();
+        using var adminJson = JsonDocument.Parse(await admin.GetStringAsync("/api/internal/care-tasks"));
+        var adminItem = adminJson.RootElement.GetProperty("data").GetProperty("items").EnumerateArray()
+            .Single(x => x.GetProperty("maChiTietDon").GetInt32() == pet.Id);
+        adminItem.GetProperty("ghiChuDiUng").ValueKind.Should().Be(JsonValueKind.Null);
+        adminItem.GetProperty("ghiChuSucKhoe").ValueKind.Should().Be(JsonValueKind.Null);
+
+        // C31: Former KTV (after reassigning to staff[1]) does NOT see the pet or its notes
+        pet.NhanVienId = staff[1].Id;
+        await db.SaveChangesAsync();
+        using var formerJson = JsonDocument.Parse(await assignedClient.GetStringAsync("/api/internal/care-tasks"));
+        formerJson.RootElement.GetProperty("data").GetProperty("items").EnumerateArray()
+            .Any(x => x.GetProperty("maChiTietDon").GetInt32() == pet.Id).Should().BeFalse();
+
+        // C32: Public E08 never exposes new internal fields (even null) or CARE_EARLY_PROOF logs
+        using var publicClient = f.Host.CreateClient();
+        var lookupRes = await publicClient.PostAsJsonAsync("/api/tracking/lookup", new
+        {
+            soDienThoai = booking.SoDienThoaiSnapshot,
+            trackingCode = booking.TrackingCode
+        });
+        lookupRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        var lookupBody = await lookupRes.Content.ReadAsStringAsync();
+        lookupBody.Should().NotContain("CARE_EARLY_PROOF").And.NotContain("ghiChuDiUng")
+            .And.NotContain("ghiChuSucKhoe").And.NotContain("ngayTraHotel").And.NotContain("laPhatSinh");
+    }
+
     private static readonly string[] CareTaskOnlyProps =
     [
         "canhBao", "tenLoaiPhong", "tenCa", "gioBatDauCa", "gioKetThucCa",
-        "mocCuoiCa", "loaiPet", "tenKhachHang", "soDienThoaiCuoi4", "trackingCode", "maNhanVienPhuTrach"
+        "mocCuoiCa", "loaiPet", "tenKhachHang", "soDienThoaiCuoi4", "trackingCode", "maNhanVienPhuTrach",
+        "ghiChuDiUng", "ghiChuSucKhoe", "ngayTraHotel"
     ];
 
     private static void AssertPublicBookingPetIsolation(

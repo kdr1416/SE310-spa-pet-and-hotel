@@ -47,10 +47,27 @@ public sealed class InternalBookingPet
 public sealed class InternalOrderService : OrderService
 {
     public required bool LaPhatSinh { get; init; }
+    public DateOnly? Ngay { get; init; }
+    public string? TenCa { get; init; }
 }
 
-public sealed class CareTaskBookingPet : BookingPet
+public sealed class CareTaskBookingPet
 {
+    public int MaChiTietDon { get; set; }
+    public int MaThuCung { get; set; }
+    public string TenThuCung { get; set; } = string.Empty;
+    public string TrangThai { get; set; } = string.Empty;
+    public decimal? CanNangChot { get; set; }
+    public string? SizeThucTe { get; set; }
+    public string? SizeChot { get; set; }
+    public List<string>? TinhTrangLong { get; set; }
+    public int? MaLoaiPhong { get; set; }
+    public string? TenNhanVienPhuTrach { get; set; }
+    public List<InternalOrderService> DichVu { get; set; } = new();
+    public List<CareLog> NhatKy { get; set; } = new();
+    public bool NhanSom { get; set; }
+    public DateTimeOffset? BanGiaoAt { get; set; }
+    public DateTimeOffset? TraLaiAt { get; set; }
     public CustomerRiskBadgeDto? CanhBao { get; set; }
     public string? TenLoaiPhong { get; set; }
     public string? TenCa { get; set; }
@@ -62,6 +79,9 @@ public sealed class CareTaskBookingPet : BookingPet
     public string? SoDienThoaiCuoi4 { get; set; }
     public string? TrackingCode { get; set; }
     public int? MaNhanVienPhuTrach { get; set; }
+    public string? GhiChuDiUng { get; set; }
+    public string? GhiChuSucKhoe { get; set; }
+    public DateOnly? NgayTraHotel { get; set; }
 }
 
 public class OrderService

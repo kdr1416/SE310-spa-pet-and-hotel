@@ -25,36 +25,342 @@ namespace PetSpa.Tests.Care;
 
 public class CareLogsEndpointTests
 {
-    [Theory]
-    [InlineData("\"xacNhanHoanTatSom\":true")]
-    [InlineData("\"xacNhanHoanTatSom\":null")]
-    [InlineData("\"maNgoaiLeAnh\":51")]
-    [InlineData("\"maNgoaiLeAnh\":null")]
-    public async Task E18_F0Guard_RejectsEarlyProofFieldsWith400ValidationFailedAndNoMutation(string blockedField)
+    private static MultipartFormDataContent BuildRawCareLogForm(
+        string rawPayload,
+        byte[]? photoBytes = null,
+        string fileName = "log.png",
+        string contentType = "image/png")
     {
-        using var factory = CareTestSupport.Create(db => SeedCareLogScenario(db));
-        using var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
-            "Bearer", GenerateJwtFor(new NhanVien { Id = 202, TenDangNhap = "care1", VaiTro = Role.STAFF }));
-
-        var rawPayload = $$"""{"requestId":"{{Guid.NewGuid()}}","ghiChu":"Chăm sóc",{{blockedField}}}""";
-        using var form = new MultipartFormDataContent();
+        var form = new MultipartFormDataContent();
         form.Add(new StringContent(rawPayload, Encoding.UTF8, "application/json"), "payload");
-        var fileContent = new ByteArrayContent(ValidPngBytes);
-        fileContent.Headers.ContentType = new MediaTypeHeaderValue("image/png");
-        form.Add(fileContent, "anh", "log.png");
+        if (photoBytes is not null)
+        {
+            var fileContent = new ByteArrayContent(photoBytes);
+            fileContent.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+            form.Add(fileContent, "anh", fileName);
+        }
+        return form;
+    }
 
-        var response = await client.PostAsync("/api/internal/booking-pets/10/care-logs", form);
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    private static int SeedPhotoException(PetSpaDbContext db, int petId = 10)
+    {
+        var audit = new PetSpa.Core.Entities.Identity.AuditLog
+        {
+            ActorId = 200,
+            ActorLoai = "ADMIN",
+            HanhDong = "PHOTO_EXCEPTION_APPROVE",
+            LoaiDoiTuong = "ChiTietDon",
+            DoiTuongId = petId,
+            RequestId = Guid.NewGuid(),
+            TraceId = "seed-e52",
+            LyDo = "Bé khó chụp ảnh",
+            CreatedAt = CareTestSupport.Now.AddMinutes(-5)
+        };
+        db.AuditLogSet.Add(audit);
+        db.SaveChanges();
+        return audit.Id;
+    }
+
+    [Fact]
+    public async Task C13_EarlyProofWithPhoto_MarksOnlySelectedSessionAndKeepsPetInProgress()
+    {
+        using var factory = CareTestSupport.Create(db => FinalCarePostgresTests.Hotel(db));
+        using var client = FinalCarePostgresTests.Client(factory, 202);
+        var raw = $$"""{"requestId":"{{Guid.NewGuid()}}","xacNhanHoanTatSom":true,"maDichVuDaLam":[100],"ghiChu":"Đã tắm buổi 1"}""";
+        using var form = BuildRawCareLogForm(raw, ValidPngBytes);
+
+        using var response = await client.PostAsync("/api/internal/booking-pets/10/care-logs", form);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await response.Content.ReadFromJsonAsync<ApiResponse<CareLog>>(JsonOptions);
-        body!.Success.Should().BeFalse();
-        body.ErrorCode.Should().Be("VALIDATION_FAILED");
-        body.Data.Should().BeNull();
+        body!.Data!.LoaiNhatKy.Should().Be("CARE_EARLY_PROOF");
+        body.Data.AnhUrl.Should().StartWith("https://photo.test/");
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
-        (await db.NhatKyChamSocSet.AsNoTracking().CountAsync()).Should().Be(0);
-        (await db.AuditLogSet.AsNoTracking().CountAsync()).Should().Be(0);
+        db.ChiTietDonSet.Single(x => x.Id == 10).TrangThaiChamSoc.Should().Be(PetCareState.IN_PROGRESS);
+        db.DichVuTrongDonSet.Single(x => x.Id == 100).TrangThai.Should().Be(OrderServiceState.HOAN_TAT);
+        db.DichVuTrongDonSet.Single(x => x.Id == 101).TrangThai.Should().Be(OrderServiceState.CHO_THUC_HIEN);
+        db.DichVuTrongDonSet.Single(x => x.Id == 102).TrangThai.Should().Be(OrderServiceState.CHO_THUC_HIEN);
+        var proof = await PetSpa.Api.Services.Care.EarlyReadyEvidence.LatestAsync(db, 10, CancellationToken.None);
+        proof.Should().NotBeNull();
+        proof!.MaNhatKy.Should().Be(body.Data.MaNhatKy);
+        proof.MaDichVuConCho.Should().Equal(101, 102);
+    }
+
+    [Fact]
+    public async Task C14_EarlyProofWithApprovedPhotoException_Returns201()
+    {
+        int exceptionId = 0;
+        using var factory = CareTestSupport.Create(db =>
+        {
+            FinalCarePostgresTests.Hotel(db);
+            exceptionId = SeedPhotoException(db, 10);
+        });
+        using var client = FinalCarePostgresTests.Client(factory, 202);
+        var raw = $$"""{"requestId":"{{Guid.NewGuid()}}","xacNhanHoanTatSom":true,"maNgoaiLeAnh":{{exceptionId}},"maDichVuDaLam":[100]}""";
+        using var form = BuildRawCareLogForm(raw);
+
+        using var response = await client.PostAsync("/api/internal/booking-pets/10/care-logs", form);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body = await response.Content.ReadFromJsonAsync<ApiResponse<CareLog>>(JsonOptions);
+        body!.Data!.LoaiNhatKy.Should().Be("CARE_EARLY_PROOF");
+        body.Data.GhiChu.Should().NotBeNullOrWhiteSpace();
+        body.Data.AnhUrl.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task C15_EarlyProofMissingPhotoAndException_400_AndWrongPetException_409()
+    {
+        int otherPetExceptionId = 0;
+        using var factory = CareTestSupport.Create(db =>
+        {
+            FinalCarePostgresTests.Hotel(db);
+            otherPetExceptionId = SeedPhotoException(db, 999);
+        });
+        using var client = FinalCarePostgresTests.Client(factory, 202);
+
+        var missingRaw = $$"""{"requestId":"{{Guid.NewGuid()}}","xacNhanHoanTatSom":true,"maDichVuDaLam":[100]}""";
+        using var form1 = BuildRawCareLogForm(missingRaw);
+        using var res1 = await client.PostAsync("/api/internal/booking-pets/10/care-logs", form1);
+        res1.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await res1.Content.ReadFromJsonAsync<ApiResponse<CareLog>>(JsonOptions))!.ErrorCode.Should().Be("VALIDATION_FAILED");
+
+        var wrongPetRaw = $$"""{"requestId":"{{Guid.NewGuid()}}","xacNhanHoanTatSom":true,"maNgoaiLeAnh":{{otherPetExceptionId}},"maDichVuDaLam":[100]}""";
+        using var form2 = BuildRawCareLogForm(wrongPetRaw);
+        using var res2 = await client.PostAsync("/api/internal/booking-pets/10/care-logs", form2);
+        res2.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await res2.Content.ReadFromJsonAsync<ApiResponse<CareLog>>(JsonOptions))!.ErrorCode.Should().Be("INVALID_TRANSITION");
+    }
+
+    [Theory]
+    [InlineData(true, HttpStatusCode.Conflict)]
+    [InlineData(false, HttpStatusCode.Created)]
+    public async Task C16_EarlyProof_PartialComboBlocks409_UnstartedComboAndExtraAllowed201(bool partialCombo, HttpStatusCode expected)
+    {
+        using var factory = CareTestSupport.Create(db =>
+        {
+            FinalCarePostgresTests.Hotel(db);
+            db.ComboSet.Add(new Combo { Id = 1, TenCombo = "Combo Spa", IsActive = true });
+            db.DichVuSet.Add(new DichVu { Id = 2, TenDichVu = "Cắt tỉa", LoaiDichVu = "SPA", ThoiLuongPhut = 45, IsActive = true });
+            db.DichVuTrongDonSet.Add(new DichVuTrongDon
+            {
+                Id = 110, RequestId = Guid.NewGuid(), ChiTietDonId = 10, ComboId = 1, KhungGioId = 2,
+                TenSnapshot = "Combo Spa", ThoiLuongSnapshot = 90, GiaChot = 350000, SizeChot = SizeBand.M,
+                TrangThai = OrderServiceState.CHO_THUC_HIEN
+            });
+            db.ThanhPhanDichVuTrongDonSet.AddRange(
+                new ThanhPhanDichVuTrongDon { Id = 1, DichVuTrongDonId = 110, DichVuId = 1, TrangThai = partialCombo ? OrderServiceState.HOAN_TAT : OrderServiceState.CHO_THUC_HIEN },
+                new ThanhPhanDichVuTrongDon { Id = 2, DichVuTrongDonId = 110, DichVuId = 2, TrangThai = OrderServiceState.CHO_THUC_HIEN });
+            db.DichVuTrongDonSet.Add(new DichVuTrongDon
+            {
+                Id = 111, RequestId = Guid.NewGuid(), ChiTietDonId = 10, DichVuId = 2, KhungGioId = 2,
+                TenSnapshot = "Cắt móng phát sinh", ThoiLuongSnapshot = 15, GiaChot = 50000, SizeChot = SizeBand.M,
+                LaPhatSinh = true, TrangThai = OrderServiceState.CHO_THUC_HIEN
+            });
+            db.SaveChanges();
+        });
+        using var client = FinalCarePostgresTests.Client(factory, 202);
+        var raw = $$"""{"requestId":"{{Guid.NewGuid()}}","xacNhanHoanTatSom":true,"maDichVuDaLam":[100]}""";
+        using var form = BuildRawCareLogForm(raw, ValidPngBytes);
+
+        using var response = await client.PostAsync("/api/internal/booking-pets/10/care-logs", form);
+
+        response.StatusCode.Should().Be(expected);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        db.DichVuTrongDonSet.Single(x => x.Id == 100).TrangThai
+            .Should().Be(expected == HttpStatusCode.Created ? OrderServiceState.HOAN_TAT : OrderServiceState.CHO_THUC_HIEN);
+    }
+
+    [Theory]
+    [InlineData("no_care_update")]
+    [InlineData("no_photo_upload")]
+    [InlineData("unassigned")]
+    [InlineData("off_shift")]
+    [InlineData("admin_override")]
+    public async Task C17_C18_EarlyProofAuthorizationGuards_Return403(string scenario)
+    {
+        using var factory = CareTestSupport.Create(db =>
+        {
+            FinalCarePostgresTests.Hotel(db);
+            if (scenario == "no_care_update")
+                db.NhanVienQuyenSet.RemoveRange(db.NhanVienQuyenSet.Where(x => x.NhanVienId == 202 && x.MaQuyen == "CARE_UPDATE"));
+            if (scenario == "no_photo_upload")
+                db.NhanVienQuyenSet.RemoveRange(db.NhanVienQuyenSet.Where(x => x.NhanVienId == 202 && x.MaQuyen == "PHOTO_UPLOAD"));
+            if (scenario == "off_shift")
+                db.DangKyCaSet.Single(x => x.NhanVienId == 202).TrangThai = ShiftRegistrationState.REJECTED;
+            db.SaveChanges();
+        });
+        var actorId = scenario switch { "unassigned" => 203, "admin_override" => 200, _ => 202 };
+        using var client = FinalCarePostgresTests.Client(factory, actorId);
+        var raw = $$"""{"requestId":"{{Guid.NewGuid()}}","xacNhanHoanTatSom":true,"maDichVuDaLam":[100]}""";
+        using var form = BuildRawCareLogForm(raw, ValidPngBytes);
+
+        using var response = await client.PostAsync("/api/internal/booking-pets/10/care-logs", form);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Theory]
+    [InlineData("reassigned")]
+    [InlineData("lost_grant")]
+    public async Task C19_EarlyProofReplayAfterReassignOrLostGrant_Returns403WithoutDataOrUrl(string reason)
+    {
+        var storage = new CareTestSupport.Storage();
+        using var factory = CareTestSupport.Create(db => FinalCarePostgresTests.Hotel(db), storage);
+        using var client = FinalCarePostgresTests.Client(factory, 202);
+        var requestId = Guid.NewGuid();
+        var raw = $$"""{"requestId":"{{requestId}}","xacNhanHoanTatSom":true,"maDichVuDaLam":[100]}""";
+
+        using (var form1 = BuildRawCareLogForm(raw, ValidPngBytes))
+            (await client.PostAsync("/api/internal/booking-pets/10/care-logs", form1)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            if (reason == "reassigned")
+                db.ChiTietDonSet.Single(x => x.Id == 10).NhanVienId = 203;
+            else
+                db.NhanVienQuyenSet.RemoveRange(db.NhanVienQuyenSet.Where(x => x.NhanVienId == 202 && x.MaQuyen == "CARE_UPDATE"));
+            await db.SaveChangesAsync();
+        }
+
+        using var form2 = BuildRawCareLogForm(raw, ValidPngBytes);
+        using var replay = await client.PostAsync("/api/internal/booking-pets/10/care-logs", form2);
+        replay.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var body = await replay.Content.ReadFromJsonAsync<ApiResponse<CareLog>>(JsonOptions);
+        body!.Data.Should().BeNull();
+        storage.Reads.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task C20_EarlyProofIdempotency_OrderInsensitiveReplay200_PayloadChange409()
+    {
+        int exceptionId = 0;
+        using var factory = CareTestSupport.Create(db =>
+        {
+            FinalCarePostgresTests.Hotel(db);
+            exceptionId = SeedPhotoException(db, 10);
+            db.KhungGioDatLichSet.Single(x => x.Id == 2).Ngay = CareTestSupport.Now.Date == new DateTime(2026, 11, 20) ? new DateOnly(2026, 11, 20) : new DateOnly(2026, 11, 20);
+            db.SaveChanges();
+        });
+        using var client = FinalCarePostgresTests.Client(factory, 202);
+        var requestId = Guid.NewGuid();
+
+        using (var f1 = BuildRawCareLogForm($$"""{"requestId":"{{requestId}}","xacNhanHoanTatSom":true,"maDichVuDaLam":[101,100]}""", ValidPngBytes))
+            (await client.PostAsync("/api/internal/booking-pets/10/care-logs", f1)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Same set in different order -> 200 replay
+        using (var f2 = BuildRawCareLogForm($$"""{"requestId":"{{requestId}}","xacNhanHoanTatSom":true,"maDichVuDaLam":[100,101]}""", ValidPngBytes))
+            (await client.PostAsync("/api/internal/booking-pets/10/care-logs", f2)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Changed flag -> 409
+        using (var f3 = BuildRawCareLogForm($$"""{"requestId":"{{requestId}}","xacNhanHoanTatSom":false,"ghiChu":"Khác"}""", ValidPngBytes))
+        {
+            var r = await client.PostAsync("/api/internal/booking-pets/10/care-logs", f3);
+            r.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await r.Content.ReadFromJsonAsync<ApiResponse<CareLog>>(JsonOptions))!.ErrorCode.Should().Be("IDEMPOTENCY_CONFLICT");
+        }
+
+        // Changed maNgoaiLeAnh -> 409
+        using (var f4 = BuildRawCareLogForm($$"""{"requestId":"{{requestId}}","xacNhanHoanTatSom":true,"maNgoaiLeAnh":{{exceptionId}},"maDichVuDaLam":[100,101]}"""))
+        {
+            var r = await client.PostAsync("/api/internal/booking-pets/10/care-logs", f4);
+            r.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await r.Content.ReadFromJsonAsync<ApiResponse<CareLog>>(JsonOptions))!.ErrorCode.Should().Be("IDEMPOTENCY_CONFLICT");
+        }
+
+        // Changed maDichVuDaLam -> 409
+        using (var f5 = BuildRawCareLogForm($$"""{"requestId":"{{requestId}}","xacNhanHoanTatSom":true,"maDichVuDaLam":[100]}""", ValidPngBytes))
+        {
+            var r = await client.PostAsync("/api/internal/booking-pets/10/care-logs", f5);
+            r.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await r.Content.ReadFromJsonAsync<ApiResponse<CareLog>>(JsonOptions))!.ErrorCode.Should().Be("IDEMPOTENCY_CONFLICT");
+        }
+
+        // Changed photo bytes -> 409
+        var otherPng = ValidPngBytes.Concat(new byte[] { 0x01, 0x02 }).ToArray();
+        using (var f6 = BuildRawCareLogForm($$"""{"requestId":"{{requestId}}","xacNhanHoanTatSom":true,"maDichVuDaLam":[100,101]}""", otherPng))
+        {
+            var r = await client.PostAsync("/api/internal/booking-pets/10/care-logs", f6);
+            r.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await r.Content.ReadFromJsonAsync<ApiResponse<CareLog>>(JsonOptions))!.ErrorCode.Should().Be("IDEMPOTENCY_CONFLICT");
+        }
+    }
+
+    [Fact]
+    public async Task C21_NormalCareLogWithFalseFlag_DoesNotCreateEarlyProof()
+    {
+        using var factory = CareTestSupport.Create(db => FinalCarePostgresTests.Hotel(db));
+        using var client = FinalCarePostgresTests.Client(factory, 202);
+        var raw = $$"""{"requestId":"{{Guid.NewGuid()}}","xacNhanHoanTatSom":false,"ghiChu":"Log bình thường"}""";
+        using var form = BuildRawCareLogForm(raw, ValidPngBytes);
+
+        using var response = await client.PostAsync("/api/internal/booking-pets/10/care-logs", form);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body = await response.Content.ReadFromJsonAsync<ApiResponse<CareLog>>(JsonOptions);
+        body!.Data!.LoaiNhatKy.Should().Be("CARE_LOG");
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        (await PetSpa.Api.Services.Care.EarlyReadyEvidence.LatestAsync(db, 10, CancellationToken.None)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("unknown_id", HttpStatusCode.BadRequest)]
+    [InlineData("duplicate_id", HttpStatusCode.BadRequest)]
+    [InlineData("other_pet_id", HttpStatusCode.BadRequest)]
+    [InlineData("missing_when_true", HttpStatusCode.BadRequest)]
+    [InlineData("present_when_false", HttpStatusCode.BadRequest)]
+    [InlineData("null_flag", HttpStatusCode.BadRequest)]
+    [InlineData("null_exception", HttpStatusCode.BadRequest)]
+    [InlineData("null_services", HttpStatusCode.BadRequest)]
+    [InlineData("already_completed", HttpStatusCode.Conflict)]
+    public async Task C37_EarlyProofMaDichVuDaLamValidation_400And409(string scenario, HttpStatusCode expected)
+    {
+        using var factory = CareTestSupport.Create(db =>
+        {
+            FinalCarePostgresTests.Hotel(db);
+            if (scenario == "other_pet_id")
+            {
+                db.ChiTietDonSet.Add(new ChiTietDon
+                {
+                    Id = 11, DonDatLichId = 1, ThuCungId = 1, TenPetSnapshot = "Pet 2",
+                    CanNangKhaiBao = 5m, CanNangChot = 5m, SizeThucTe = SizeBand.S, SizeChot = SizeBand.S,
+                    NhanVienId = 202, TrangThaiChamSoc = PetCareState.IN_PROGRESS
+                });
+                db.DichVuTrongDonSet.Add(new DichVuTrongDon
+                {
+                    Id = 200, RequestId = Guid.NewGuid(), ChiTietDonId = 11, DichVuId = 1, KhungGioId = 1,
+                    TenSnapshot = "Tắm pet 2", ThoiLuongSnapshot = 60, GiaChot = 200000, SizeChot = SizeBand.S,
+                    TrangThai = OrderServiceState.CHO_THUC_HIEN
+                });
+            }
+            if (scenario == "already_completed")
+                db.DichVuTrongDonSet.Single(x => x.Id == 100).TrangThai = OrderServiceState.HOAN_TAT;
+            db.SaveChanges();
+        });
+        using var client = FinalCarePostgresTests.Client(factory, 202);
+        var raw = scenario switch
+        {
+            "unknown_id" => $$"""{"requestId":"{{Guid.NewGuid()}}","xacNhanHoanTatSom":true,"maDichVuDaLam":[9999]}""",
+            "duplicate_id" => $$"""{"requestId":"{{Guid.NewGuid()}}","xacNhanHoanTatSom":true,"maDichVuDaLam":[100,100]}""",
+            "other_pet_id" => $$"""{"requestId":"{{Guid.NewGuid()}}","xacNhanHoanTatSom":true,"maDichVuDaLam":[200]}""",
+            "missing_when_true" => $$"""{"requestId":"{{Guid.NewGuid()}}","xacNhanHoanTatSom":true}""",
+            "present_when_false" => $$"""{"requestId":"{{Guid.NewGuid()}}","xacNhanHoanTatSom":false,"ghiChu":"Log","maDichVuDaLam":[100]}""",
+            "null_flag" => $$"""{"requestId":"{{Guid.NewGuid()}}","xacNhanHoanTatSom":null,"ghiChu":"Log"}""",
+            "null_exception" => $$"""{"requestId":"{{Guid.NewGuid()}}","maNgoaiLeAnh":null,"ghiChu":"Log"}""",
+            "null_services" => $$"""{"requestId":"{{Guid.NewGuid()}}","xacNhanHoanTatSom":true,"maDichVuDaLam":null}""",
+            "already_completed" => $$"""{"requestId":"{{Guid.NewGuid()}}","xacNhanHoanTatSom":true,"maDichVuDaLam":[100]}""",
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+        };
+        using var form = BuildRawCareLogForm(raw, ValidPngBytes);
+
+        using var response = await client.PostAsync("/api/internal/booking-pets/10/care-logs", form);
+
+        response.StatusCode.Should().Be(expected);
     }
     private static readonly byte[] ValidPngBytes =
     [
