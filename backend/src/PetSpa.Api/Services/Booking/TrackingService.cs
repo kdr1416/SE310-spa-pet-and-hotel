@@ -79,6 +79,7 @@ public sealed class TrackingService(
             var actions = new List<string>();
             var canCancel = booking.TrangThai is (BookingState.PENDING or BookingState.CONFIRMED) &&
                             booking.BatDauDuKien - now >= TimeSpan.FromHours(2) &&
+                            booking.PhuPhiDonDatLichItems.All(fee => fee.HuyAt is not null) &&
                             !booking.ChiTietDonDonDatLichItems.Any(pet => pet.CheckInAt.HasValue || pet.CheckInBoiId.HasValue);
             if (canCancel)
                 actions.Add("CANCEL");
@@ -149,6 +150,8 @@ public sealed class TrackingService(
 
             if (booking.BatDauDuKien - now < TimeSpan.FromHours(2))
                 return (ApiResponse<BookingResponse>.Fail("Khách hàng chỉ có thể tự hủy lịch hẹn trước giờ hẹn ít nhất 2 giờ.", "INVALID_TRANSITION"), null);
+            if (booking.PhuPhiDonDatLichItems.Any(fee => fee.HuyAt is null))
+                return (ApiResponse<BookingResponse>.Fail("Lịch hẹn còn phụ phí hiệu lực. Vui lòng liên hệ PetSpa để được hỗ trợ.", "INVALID_TRANSITION"), null);
 
             var allocations = pets.SelectMany(pet => pet.DichVuTrongDonChiTietDonItems)
                 .Where(service => service.TrangThai != OrderServiceState.HUY)

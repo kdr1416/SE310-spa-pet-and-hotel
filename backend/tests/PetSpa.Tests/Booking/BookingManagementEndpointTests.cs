@@ -142,8 +142,6 @@ public sealed class BookingManagementEndpointTests
         await db.SaveChangesAsync();
         await ErrorAsync(await fixture.Staff.PostAsJsonAsync($"{Bookings}/1/confirm", Command()),
             HttpStatusCode.Conflict, "INVALID_TRANSITION");
-        await ErrorAsync(await fixture.Staff.PostAsJsonAsync($"{Bookings}/1/cancel", Cancel("STAFF_REJECTED")),
-            HttpStatusCode.Conflict, "INVALID_TRANSITION");
         deposit.TrangThaiYeuCau = DepositRequestState.DA_DAP_UNG;
         await db.SaveChangesAsync();
         await DataAsync(await fixture.Staff.PostAsJsonAsync($"{Bookings}/1/confirm", Command()));
@@ -334,6 +332,47 @@ public sealed class BookingManagementEndpointTests
             Assert.Equal("CANCELLED", (string?)(await DataAsync(response))["trangThai"]);
         else
             await ErrorAsync(response, status, code);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(200_000)]
+    [InlineData(300_000)]
+    public async Task Cancel_StaffRejectedJustBeforeStart_RefundsEverythingReceivedExactlyOnce(int received)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await using (var seed = fixture.Database.CreateContext())
+        {
+            await seed.DonDatLichSet.Where(booking => booking.Id == 1).ExecuteUpdateAsync(bookings =>
+                bookings.SetProperty(booking => booking.BatDauDuKien, Now.AddMinutes(15)));
+            var deposit = new TienCoc
+            {
+                DonDatLichId = 1, CoSoTinhSnapshot = 1_000_000m, TyLe = .30m, SoTienYeuCau = 300_000m,
+                HetHanAt = Now.AddMinutes(10),
+                TrangThaiYeuCau = received == 300_000 ? DepositRequestState.DA_DAP_UNG : DepositRequestState.CHO_THU
+            };
+            if (received > 0)
+                deposit.GiaoDichThuTienCocItems.Add(new GiaoDichThu
+                {
+                    RequestId = Guid.NewGuid(), SoTien = received, PhuongThuc = PaymentMethod.CASH,
+                    GiaoDichAt = Now, XacNhanAt = Now, XacNhanBoiId = 1
+                });
+            seed.Add(deposit);
+            await seed.SaveChangesAsync();
+        }
+
+        var request = Cancel("STAFF_REJECTED");
+        foreach (var _ in Enumerable.Range(0, 2))
+            Assert.Equal("CANCELLED", (string?)(await DataAsync(
+                await fixture.Staff.PostAsJsonAsync($"{Bookings}/1/cancel", request)))["trangThai"]);
+
+        await using var db = fixture.Database.CreateContext();
+        var refunds = await db.HoanCocSet.ToListAsync();
+        Assert.Equal(received == 0 ? [] : [(decimal)received], refunds.Select(refund => refund.SoTien));
+        Assert.All(refunds, refund => Assert.Equal(RefundState.CHO_HOAN, refund.TrangThai));
+        Assert.Equal(received == 300_000 ? DepositRequestState.DA_DAP_UNG : DepositRequestState.HUY,
+            (await db.TienCocSet.SingleAsync()).TrangThaiYeuCau);
+        Assert.Single(await db.EmailOutboxSet.ToListAsync());
     }
 
     [Fact]

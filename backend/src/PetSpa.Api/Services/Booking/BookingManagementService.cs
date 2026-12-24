@@ -18,7 +18,7 @@ using PetSpa.Core.Interfaces.Notification;
 namespace PetSpa.Api.Services.Booking;
 
 public sealed class BookingManagementService(
-    PetSpaDbContext db, HotelCapacityCalculator hotelCalculator, IEmailOutbox emailOutbox,
+    PetSpaDbContext db, SpaCapacityCalculator spaCalculator, IEmailOutbox emailOutbox,
     IConfiguration configuration, TimeProvider clock)
 {
     private const string ConfirmOperation = "BOOKING_CONFIRM";
@@ -242,8 +242,6 @@ public sealed class BookingManagementService(
         {
             case CancellationType.STAFF_REJECTED when booking.TrangThai != BookingState.PENDING:
                 return InvalidTransition("Chỉ có thể từ chối lịch hẹn đang chờ duyệt.");
-            case CancellationType.STAFF_REJECTED when booking.TienCocDonDatLich is { TrangThaiYeuCau: DepositRequestState.CHO_THU }:
-                return InvalidTransition("Không thể từ chối lịch hẹn khi yêu cầu cọc đang chờ thanh toán.");
             case CancellationType.NO_SHOW when now < booking.MocCuoiCa.AddMinutes(30):
                 return InvalidTransition("Chỉ có thể đánh dấu vắng mặt sau khi ca kết thúc 30 phút.");
             case CancellationType.NO_SHOW when !reason.Equals(NoShowAttestation, StringComparison.OrdinalIgnoreCase) &&
@@ -254,6 +252,9 @@ public sealed class BookingManagementService(
                 when booking.BatDauDuKien - now < TimeSpan.FromHours(2) && role != Role.ADMIN:
                 return ApiResponse<BookingResponse>.Fail("Chỉ quản trị viên được hủy trong vòng 2 giờ trước ca.", "FORBIDDEN");
         }
+
+        if (booking.PhuPhiDonDatLichItems.Any(fee => fee.HuyAt is null))
+            return InvalidTransition("Phải hủy các phụ phí còn hiệu lực trước khi hủy lịch hẹn.");
 
         var allocations = pets.SelectMany(pet => pet.DichVuTrongDonChiTietDonItems)
             .Where(service => service.TrangThai != OrderServiceState.HUY)
@@ -305,8 +306,9 @@ public sealed class BookingManagementService(
                 deposit.UpdatedAt = now;
             }
 
-            var isRefundEligible = (type != CancellationType.NO_SHOW) &&
-                                   (booking.BatDauDuKien - now >= TimeSpan.FromHours(2));
+            var isRefundEligible = type == CancellationType.STAFF_REJECTED ||
+                                   (type != CancellationType.NO_SHOW &&
+                                    booking.BatDauDuKien - now >= TimeSpan.FromHours(2));
             if (isRefundEligible && received > 0)
             {
                 var alreadyRefundedOrPending = deposit.HoanCocTienCocItems.Sum(x => x.SoTien);
@@ -385,6 +387,11 @@ public sealed class BookingManagementService(
             var pets = booking.ChiTietDonDonDatLichItems;
             if (pets.Any(pet => pet.CheckInAt is not null || pet.CheckInBoiId is not null))
                 return InvalidTransition("Chỉ có thể dời lịch hẹn trước khi tiếp nhận thú cưng.");
+            if (pets.Any(pet => pet.LoaiPhongId.HasValue))
+                return InvalidTransition("Không hỗ trợ dời lịch hẹn có lưu trú.");
+            if (pets.SelectMany(pet => pet.DichVuTrongDonChiTietDonItems)
+                .Any(service => service.TrangThai != OrderServiceState.HUY && service.KhungGioId != booking.KhungGioId))
+                return InvalidTransition("Không thể dời lịch hẹn có dịch vụ ở nhiều ca.");
 
             var newSlot = await db.KhungGioDatLichSet.Include(s => s.CaLamViec)
                 .SingleOrDefaultAsync(s => s.Id == request.MaKhungGio, cancellationToken);
@@ -394,27 +401,6 @@ public sealed class BookingManagementService(
             // Holiday check for intake date
             if (await db.NgayNghiSet.AnyAsync(h => h.Ngay == newSlot.Ngay, cancellationToken))
                 return ApiResponse<BookingResponse>.Fail("Ngày hẹn mới trùng ngày nghỉ không nhận khách.", "CAPACITY_EXCEEDED");
-
-            var hasHotel = pets.Any(pet => pet.LoaiPhongId.HasValue);
-            if (hasHotel)
-            {
-                if (request.NgayTra <= newSlot.Ngay)
-                    return ApiResponse<BookingResponse>.Fail("Ngày trả phòng phải sau ngày nhận phòng.", "VALIDATION_FAILED");
-                if (await db.NgayNghiSet.AnyAsync(h => h.Ngay == request.NgayTra, cancellationToken))
-                    return ApiResponse<BookingResponse>.Fail("Ngày trả mới trùng ngày nghỉ không nhận khách.", "CAPACITY_EXCEEDED");
-
-                var roomTypeIds = pets.Where(p => p.LoaiPhongId.HasValue).Select(p => p.LoaiPhongId!.Value).Distinct().ToArray();
-                var availabilities = await hotelCalculator.CheckRoomAvailabilityAsync(
-                    newSlot.Ngay, request.NgayTra, roomTypeIds, booking.Id, now, cancellationToken);
-
-                var roomCounts = pets.Where(p => p.LoaiPhongId.HasValue).GroupBy(p => p.LoaiPhongId!.Value)
-                    .ToDictionary(g => g.Key, g => g.Count());
-                foreach (var (roomId, needed) in roomCounts)
-                {
-                    if (availabilities.Where(a => a.MaLoaiPhong == roomId).Any(a => a.SuatConLai < needed))
-                        return ApiResponse<BookingResponse>.Fail("Không đủ phòng trống cho các đêm đã chọn.", "CAPACITY_EXCEEDED");
-                }
-            }
 
             // Calculate active spa seats and minutes
             var activeServices = pets.SelectMany(p => p.DichVuTrongDonChiTietDonItems)
@@ -445,8 +431,13 @@ public sealed class BookingManagementService(
                 var oldSlot = lockedSlots[booking.KhungGioId];
                 var targetSlot = lockedSlots[newSlot.Id];
 
-                if (targetSlot.SlotDaDat + spaSeats > targetSlot.TongSlot ||
-                    targetSlot.PhutDaGiu + spaMinutes > targetSlot.TranPhut)
+                // Both slots were tracked before the locks were acquired.
+                foreach (var slot in lockedSlots.Values)
+                    await db.Entry(slot).ReloadAsync(cancellationToken);
+
+                var capacity = await spaCalculator.CheckAsync(
+                    [new SpaSlotDemand(targetSlot, spaSeats, spaMinutes)], cancellationToken);
+                if (capacity[targetSlot.Id].CapacityError is not null)
                     return ApiResponse<BookingResponse>.Fail("Không đủ công suất ca đã chọn.", "CAPACITY_EXCEEDED");
 
                 oldSlot.SlotDaDat = Math.Max(0, oldSlot.SlotDaDat - spaSeats);
@@ -469,12 +460,10 @@ public sealed class BookingManagementService(
             var startDateTime = newSlot.Ngay.ToDateTime(newSlot.CaLamViec.GioBatDau);
             booking.BatDauDuKien = new DateTimeOffset(startDateTime, tz.GetUtcOffset(startDateTime)).ToUniversalTime();
 
-            var endDay = hasHotel ? request.NgayTra : newSlot.Ngay;
-            var endDateTime = endDay.ToDateTime(newSlot.CaLamViec.GioKetThuc);
+            var endDateTime = newSlot.Ngay.ToDateTime(newSlot.CaLamViec.GioKetThuc);
             booking.KetThucDuKien = new DateTimeOffset(endDateTime, tz.GetUtcOffset(endDateTime)).ToUniversalTime();
 
-            var shiftEndDateTime = newSlot.Ngay.ToDateTime(newSlot.CaLamViec.GioKetThuc);
-            booking.MocCuoiCa = new DateTimeOffset(shiftEndDateTime, tz.GetUtcOffset(shiftEndDateTime)).ToUniversalTime();
+            booking.MocCuoiCa = booking.KetThucDuKien;
 
             foreach (var service in activeServices.Where(s => s.KhungGioId == oldIntakeId))
             {

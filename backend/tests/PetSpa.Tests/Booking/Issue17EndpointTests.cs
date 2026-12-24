@@ -187,6 +187,30 @@ public sealed class Issue17EndpointTests
         };
         db.KhungGioDatLichSet.AddRange(slotFuture1, slotFuture2, slotClosed, slotToday);
 
+        // Rescheduling needs an approved caregiver on the target shift.
+        var caregiver = new NhanVien
+        {
+            Id = 4,
+            TenDangNhap = "caregiver",
+            TenNhanVien = "Kỹ thuật viên trực ca",
+            VaiTro = Role.STAFF,
+            IsActive = true
+        };
+        db.NhanVienSet.Add(caregiver);
+        db.NhanVienQuyenSet.Add(new NhanVienQuyen { NhanVienId = 4, MaQuyen = "CARE_UPDATE" });
+        db.DangKyCaSet.Add(new DangKyCa
+        {
+            NhanVien = caregiver,
+            Ngay = slotFuture2.Ngay,
+            CaLamViecId = 1,
+            TrangThai = ShiftRegistrationState.APPROVED,
+            Dot = new DotDangKyCa
+            {
+                TuNgay = slotFuture2.Ngay, DenNgay = slotFuture2.Ngay,
+                MoAt = DateTimeOffset.UtcNow.AddDays(-3), DongAt = DateTimeOffset.UtcNow.AddDays(-1), TaoBoiId = 1
+            }
+        });
+
         // Services & Prices
         var service = new DichVu
         {
