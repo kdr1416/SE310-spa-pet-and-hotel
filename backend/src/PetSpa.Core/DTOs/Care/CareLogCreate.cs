@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace PetSpa.Core.DTOs.Care;
 
-public class CareLogCreate : IJsonOnDeserialized
+public class CareLogCreate
 {
     [Required]
     public Guid RequestId { get; set; }
@@ -26,10 +26,10 @@ public class CareLogCreate : IJsonOnDeserialized
         init => field = value ?? throw new JsonException("MaNgoaiLeAnh không được null.");
     }
 
-    // F0: reject unsupported intent until C1 persists it and includes it in replay.
-    void IJsonOnDeserialized.OnDeserialized()
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int[]? MaDichVuDaLam
     {
-        if (XacNhanHoanTatSom || MaNgoaiLeAnh is not null)
-            throw new JsonException("Phiên bản hiện tại chưa hỗ trợ xác nhận hoàn tất sớm.");
+        get;
+        init => field = value ?? throw new JsonException("MaDichVuDaLam không được null.");
     }
 }

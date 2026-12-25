@@ -263,6 +263,40 @@ public class BookingPetsController(
         return Ok(ApiResponse<BookingPet>.Ok(result.Data!, result.Message));
     }
 
+    [HttpPost("{id:int}/early-ready")]
+    public async Task<ActionResult<ApiResponse<BookingPet>>> EarlyReady(
+        [FromRoute] int id,
+        [FromBody] EarlyReadyRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!int.TryParse(User.FindFirst("id")?.Value, out var actorId) || actorId <= 0)
+        {
+            return Unauthorized(ApiResponse<BookingPet>.Fail(
+                "Phiên đăng nhập không hợp lệ.",
+                "UNAUTHENTICATED",
+                null,
+                HttpContext.TraceIdentifier));
+        }
+
+        var result = await careService.ConfirmEarlyReadyAsync(
+            id,
+            actorId,
+            request,
+            HttpContext.TraceIdentifier,
+            cancellationToken);
+
+        if (!result.IsSuccess)
+        {
+            return StatusCode(result.StatusCode, ApiResponse<BookingPet>.Fail(
+                result.Message,
+                result.ErrorCode ?? "VALIDATION_FAILED",
+                result.Errors,
+                HttpContext.TraceIdentifier));
+        }
+
+        return Ok(ApiResponse<BookingPet>.Ok(result.Data!, result.Message));
+    }
+
     [HttpPost("{id:int}/care-logs")]
     [Consumes("multipart/form-data")]
     public async Task<ActionResult<ApiResponse<CareLog>>> CareLogs(
@@ -466,7 +500,7 @@ public class BookingPetsController(
                 HttpContext.TraceIdentifier));
         }
 
-        return Ok(ApiResponse<PhotoExceptionResultDto>.Ok(result.Data!, result.Message));
+        return StatusCode(result.StatusCode, ApiResponse<PhotoExceptionResultDto>.Ok(result.Data!, result.Message));
     }
 
     [HttpPost("{id:int}/return-cancelled")]
