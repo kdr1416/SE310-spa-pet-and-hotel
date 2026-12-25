@@ -1,14 +1,69 @@
 # TV2 · Cọc, invoice, bàn giao và UI tài chính · Phiên 09
 
-**P0 · feat/final-settlement** → origin/feat/sprint3-enterprise-readiness. Review kỹ thuật / nghiệp vụ TV1 BE + TV4 UI / TV1. Baseline 0682c92d30d529a9c24b17797777d3f7ed2142b3. Mốc này là lịch sử, base hiện tại là integration `64d2024` hoặc SHA mới hơn TV1 đã kiểm. Chỉ dùng SHA server TV1 xác nhận lại, không lấy develop hoặc local 393509c. Ngày 1 chỉ làm phần F0 được giao, kiểm tĩnh và chuẩn bị fixture sau khi TL cho phép. Đợi G4 và SHA F0 xanh trước implementation module.
+**P0 · feat/final-settlement** → origin/feat/sprint3-enterprise-readiness. Review kỹ thuật / nghiệp vụ TV1 BE + TV4 UI / TV1. Baseline 0682c92d30d529a9c24b17797777d3f7ed2142b3. Mốc này là lịch sử, base hiện tại là integration `43860a4` (đã có F0, D, C, A) hoặc SHA mới hơn TV1 đã kiểm. Chỉ dùng SHA server TV1 xác nhận lại, không lấy develop hoặc local 393509c.
 
-**HOLD implementation.** Đọc master phần Capacity và Review Focus, dùng giờ và SHA đã được TL xác nhận. Tổng D1–5 của TV2 là 32h gồm 5h review/phối hợp. Không mặc định có đủ thời gian. Proof PostgreSQL nằm trong G1 module trên DB cô lập. Gate chưa đạt thì báo TL, không tự đổi phạm vi hoặc dùng ngày freeze.
+**Mở từ 25/12 cho B1, B2, B3** khi TV1 giao file này. Đọc master phần Capacity và Review Focus, dùng giờ và SHA đã được TL xác nhận. Tổng D1–5 của TV2 là 32h gồm 5h review/phối hợp. Không mặc định có đủ thời gian. Proof PostgreSQL nằm trong G1 module trên DB cô lập. Gate chưa đạt thì báo TL, không tự đổi phạm vi hoặc dùng ngày freeze.
 
-**Cập nhật 24/12.** B1 giữ nguyên, giao được ngay. B2, B3 có ghi chú mới. Nhận thêm G2a và G2b. Căn cứ: [spec 24/12](../../specs/2026-12-24-hotel-spa-booking-amendment-design.md) và mục "Bổ sung 24/12" trong [F0](F0-contract-freeze.md), ưu tiên khi khác bản cũ.
+**Cập nhật 24/12.** B2, B3 có ghi chú mới. Nhận thêm G2a và G2b. Căn cứ: [spec 24/12](../../specs/2026-12-24-hotel-spa-booking-amendment-design.md) và mục "Bổ sung 24/12" trong [F0](F0-contract-freeze.md), ưu tiên khi khác bản cũ.
 
 Đọc [design](../../specs/2026-12-20-final-business-completion-design.md) §3 đúng AC bên dưới (finding ID kế thừa từng dòng), §8 và §4 B/F, §6, M2 và audit 02 §4–8. Đọc [F0](F0-contract-freeze.md) theo E tương ứng cho DTO, grant, lỗi và JSON, [matrix](../../../qa/final-regression-test-matrix.md) theo QA, [master](../2026-12-20-final-business-completion-plan.md) phần đường găng. So canonical api-contract §1–5 và scope-and-decisions theo D liên quan trên SHA được giao.
 
 Whitelist dưới đây dùng S = backend/src/PetSpa.Api/Services, K = backend/src/PetSpa.Core, T = backend/tests/PetSpa.Tests, V = frontend/src, U = frontend/tests/components. Nhóm tên trong {} mở rộng thành từng file. Chỉ ghi file liệt kê trong thời gian được giao. Canonical, factory, shared DTO và interface thuộc F0, không sửa ngoài lượt. Test ở dòng T/U là nơi bổ sung assertion hoặc chạy hồi quy theo owner.
+
+## Trạng thái 25/12 · đọc trước khi làm
+
+Mục này ưu tiên khi khác phần dưới. F0, C1, D2, A1–A3 đã ghép. **B1, B2, B3 không còn phải đợi ai.** G2a, G2b vẫn khóa.
+
+**Bắt đầu**
+
+```powershell
+git fetch origin
+git switch -c feat/final-settlement --no-track origin/feat/sprint3-enterprise-readiness
+```
+
+**Thứ tự đề xuất:** B1 → B2 → B3, chạy test sau từng checkbox. Một nhánh, một PR cho cả B.
+
+**Đã có sẵn, không làm lại**
+
+- Phần F0 2h của B2 (DTO, controller, binding E49) đã xong. Controller nay thuộc TV3.
+- `CareOperation.ExecuteAsync` đã khóa booking, kiểm quyền trước và sau khóa, xử lý gửi lại và ghi audit. E47, E48, E49, bàn giao thường đã chạy qua hàm này. Race nào đã xanh ngay thì ghi là test hồi quy, không tạo RED giả.
+- E47 đã chặn hủy bé cuối còn ở tiệm sau khi có bé nhận sớm.
+- Hóa đơn đã bỏ qua dòng `HUY` (`InvoiceService.cs:103`).
+- `SpaFlowTests` vẫn xanh sau C1, không cần sửa vì READY.
+- Mẫu test PostgreSQL: `Care/FinalCarePostgresTests.cs` và `Booking/FinalBookingPostgresTests.cs`. `Billing/FinalLedgerPostgresTests.cs` chưa có, TV2 tạo mới.
+
+**Còn thiếu trong code**
+
+|Task|Chỗ cần sửa|Hiện tại|Cần đạt|
+|---|---|---|---|
+|B1|E42, `DepositService.cs:204`|Yêu cầu `DA_DAP_UNG` luôn bị 409|Dùng `DepositAccounting.CanRecordLateReceipt`, kiểm sau khóa|
+|B1|E42, `DepositService.cs:173`|Tiền muộn cộng vào lệnh `CHO_HOAN` cũ, chưa trừ phần giữ lại G|Đọc G dưới khóa, tạo lệnh mới, không tăng lệnh cũ|
+|B1|E43|Trả `DepositDto`, chưa có cờ từng dòng|`DepositListItemDto` có `choPhepGhiNhanTienMuon`, giữ nguyên các field trang|
+|B2|E49, `HandoverService.cs:154`|`traTruocQuyetToan=true` luôn bị 409|Gỡ chặn khi đủ kiểm quyền, lý do và audit nợ|
+|B2|E47|`SoDemDaO` chỉ kiểm không vượt `SoDemChot`|Khớp số nửa đêm VN đã qua từ `CheckInAt`, sai thì 409|
+|B2|E47 bé cuối, chưa nhận|Phí còn hiệu lực chưa chặn|409 tới khi E22c hủy phí có lý do|
+|B3|E26, `InvoiceDto.cs:47`|Gửi `nganHang` bị 400|Gỡ chặn cùng lúc với kiểm dữ liệu, fingerprint và lưu|
+
+**Cách dùng hook của C cho E49 `true`**
+
+- `CareCommand` với `RequireAdmin: true`. Quyền `PET_HANDOVER` được kiểm lại trước khi trả kết quả gửi lại.
+- `CareResult.AuditAfter` ghi số nợ, booking, bé và dấu đã trả. `OverrideReason` ghi lý do.
+- `LegacyFingerprint` chỉ truyền cho `false` không có lý do.
+- Không sửa `CareOperation`. Thiếu gì thì báo TV1 và TV3.
+
+**Mở khóa nhờ A và C:** race E12↔E42 (B1, A1 đã chừa lại cho TV2), E49 thật (B2), E20 với bằng chứng đón sớm (B3).
+
+**Fixture cho phần đón sớm của B3** (dựng qua HTTP, xem `FinalCarePostgresTests`):
+
+1. KTV đang được gán và đang trong ca gửi E18 `POST /api/internal/booking-pets/{id}/care-logs` với `xacNhanHoanTatSom=true`, `maDichVuDaLam` và ảnh.
+2. Quầy có `CHECKIN_PERFORM` và `BOOKING_APPROVE` gửi `POST /api/internal/booking-pets/{id}/early-ready` với `{requestId, lyDo, maNhatKy, maDichVuBo}`.
+3. Kiểm dòng bỏ thành `HUY`, `TongTamTinh` giảm theo `GiaChot`, hóa đơn khớp số đó.
+
+**Báo lại cho nhóm**
+
+- Khi E42 chạy được: báo TV4 bật form tiền muộn ở màn chi tiết đơn.
+- Khi E26 nhận `nganHang`: TV2 bật ô ngân hàng ở `LiveSpaInvoice.vue` trong cùng PR. Adapter đã chuyển sẵn.
+- Khi B ghép: báo TV1 để mở G0. TV2 và TV3 duyệt G0, sau đó TV2 làm G2a.
 
 ### B1 · 9h ngày 1–3 · AC12/13/16 · QA13–15/18, B08–10/13–14/17–20 · cao
 
@@ -40,15 +95,15 @@ S/Billing/{InvoiceService,InvoiceProjection,ExtraChargeService}.cs, V/components
 - [ ] Hóa đơn bỏ dòng `HUY`, tổng khớp TongTamTinh sau early-ready. Kiểm V5: bỏ hai buổi, còn 2.250.000, trả thêm 1.485.000.
 - [ ] Tổng giảm xuống dưới số cọc: phần dư vào diện chờ hoàn, không ghi hoàn tự động, theo công thức K = min(T, R − H − G) đã chốt.
 - [ ] B không sửa CareService. TV3 giao fixture đơn đã bỏ buổi, TV2 chạy hóa đơn, thu, hoàn trên fixture đó.
-- [ ] TV2 giữ SpaFlowTests. Khi C1 đổi READY làm test này đỏ, TV3 báo đoạn bị ảnh hưởng, TV2 duyệt phần sửa trong PR C.
+- [x] SpaFlowTests vẫn xanh sau khi C1 đổi READY, không phải sửa. TV2 tiếp tục giữ file này.
 
-### G2a · phép tính tiền kỳ ở · sau G0, trước G1 · N4 phần tính · cao
+### G2a · KHÓA tới khi G0 ghép · phép tính tiền kỳ ở · trước G1 · N4 phần tính · cao
 
 - [ ] Một hàm thuần trong PetSpa.Core, đầu vào là giá, số đêm, ca trả có phụ thu hay không, phí chăm sóc và tỷ lệ đã chốt. Trả tiền phòng, phụ thu ca trả, chăm sóc riêng. Không đọc cấu hình hiện hành.
 - [ ] 0 đêm: 50% một lần, không cộng phụ thu ca trả. Chăm sóc riêng 50.000 × max(1, số đêm). Cọc 30% trên tổng.
 - [ ] Unit test V1–V4 đúng từng đồng: 2.550.000/765.000, 125.000/37.500, 175.000/52.500, 625.000/187.500. V4 theo O1. Đơn cũ không có trường mới cho kết quả như trước.
 
-### G2b · hóa đơn, hủy, hoàn · sau G1 · N4/N10/N14, chạy lại N7 · cao
+### G2b · KHÓA tới khi G1 ghép · hóa đơn, hủy, hoàn · N4/N10/N14, chạy lại N7 · cao
 
 **Files:** InvoiceService, BillingSettlementHelper, HandoverService, ExtraChargeService, EmailTemplateRenderer.
 
@@ -83,4 +138,4 @@ git diff --check
 
 ## Prompt triển khai
 
-> Chỉ bắt đầu khi có cho phép của Tech Lead. Tôi là TV2, triển khai đúng final-handoffs/TV2-billing-checkout.md trong docs/superpowers/plans, đọc AGENTS.md, master, F0 (gồm mục Bổ sung 24/12), spec 24/12 và các mục đã dẫn. Giữ giải pháp tối giản, dùng ponytail nếu có. Dùng codebase-memory, executing-plans, test-driven-development (TDD), systematic-debugging khi có lỗi, verification-before-completion, requesting-code-review và impeccable/design-taste-frontend khi có UI. Kiểm Git, bản tài liệu phiên 09, lịch đã duyệt và SHA được giao. Không tự bật command chưa ký hoặc coi fixture là Live. Theo checkbox, dừng phần chưa qua gate và báo TL. Không tự đổi contract, đè việc hoặc file người khác, mở rộng scope, migration Neon, chạm demo, né business rule, tự commit/push/merge. Trả evidence SHA theo mẫu PR và yêu cầu review độc lập.
+> Chỉ bắt đầu khi có cho phép của Tech Lead. Tôi là TV2, triển khai đúng final-handoffs/TV2-billing-checkout.md trong docs/superpowers/plans, đọc AGENTS.md, master, F0 (gồm mục Bổ sung 24/12), spec 24/12 và các mục đã dẫn. Giữ giải pháp tối giản, dùng ponytail nếu có. Dùng codebase-memory, executing-plans, test-driven-development (TDD), systematic-debugging khi có lỗi, verification-before-completion, requesting-code-review và impeccable/design-taste-frontend khi có UI. Đọc mục Trạng thái 25/12 trước, làm B1 → B2 → B3, không làm G2a, G2b khi TV1 chưa mở. Kiểm Git, base từ `43860a4` trở lên và SHA được giao. Không tự bật command chưa ký hoặc coi fixture là Live. Theo checkbox, dừng phần chưa qua gate và báo TL. Không tự đổi contract, đè việc hoặc file người khác, mở rộng scope, migration Neon, chạm demo, né business rule, tự commit/push/merge. Trả evidence SHA theo mẫu PR và yêu cầu review độc lập.

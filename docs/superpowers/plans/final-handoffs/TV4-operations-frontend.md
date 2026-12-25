@@ -1,14 +1,70 @@
 # TV4 · Quầy, Hotel tab, Care UI và routing · Phiên 09
 
-**P0 · feat/final-operations** → origin/feat/sprint3-enterprise-readiness. Review kỹ thuật / nghiệp vụ TV3 / TV1. Baseline 0682c92d30d529a9c24b17797777d3f7ed2142b3. Mốc này là lịch sử, base hiện tại là integration `64d2024` hoặc SHA mới hơn TV1 đã kiểm. Chỉ dùng SHA server TV1 xác nhận lại, không lấy develop hoặc local 393509c. Ngày 1 chỉ làm phần F0 được giao, kiểm tĩnh và chuẩn bị fixture sau khi TL cho phép. Đợi G4 và SHA F0 xanh trước implementation module.
+**P0 · feat/final-operations** → origin/feat/sprint3-enterprise-readiness. Review kỹ thuật / nghiệp vụ TV3 / TV1. Baseline 0682c92d30d529a9c24b17797777d3f7ed2142b3. Mốc này là lịch sử, base hiện tại là integration `43860a4` (đã có F0, D, C, A) hoặc SHA mới hơn TV1 đã kiểm. Chỉ dùng SHA server TV1 xác nhận lại, không lấy develop hoặc local 393509c.
 
-**HOLD implementation.** Đọc master phần Capacity và Review Focus, dùng giờ và SHA đã được TL xác nhận. Tổng D1–5 của TV4 là 31h gồm 5h review/phối hợp. Không mặc định có đủ thời gian. Chỉ chạy Live trên môi trường được phép. Gate chưa đạt thì báo TL, không tự đổi phạm vi hoặc dùng ngày freeze.
+**Mở từ 25/12 cho E1, E2** khi TV1 giao file này và chốt lại giờ E1, E2. Đọc master phần Capacity và Review Focus, dùng giờ và SHA đã được TL xác nhận. Tổng D1–5 của TV4 là 31h gồm 5h review/phối hợp. Không mặc định có đủ thời gian. Chỉ chạy Live trên môi trường được phép. Gate chưa đạt thì báo TL, không tự đổi phạm vi hoặc dùng ngày freeze.
 
-**Cập nhật 24/12.** Phần E không đụng đặt lịch hay đón sớm làm được ngay. E1, E2 thêm danh sách buổi. Nhận thêm G3. Giờ E1, E2 cần xác nhận lại. Căn cứ: [spec 24/12](../../specs/2026-12-24-hotel-spa-booking-amendment-design.md) và mục "Bổ sung 24/12" trong [F0](F0-contract-freeze.md), ưu tiên khi khác bản cũ.
+**Cập nhật 24/12.** E1, E2 thêm danh sách buổi. Nhận thêm G3. Giờ E1, E2 cần xác nhận lại. Căn cứ: [spec 24/12](../../specs/2026-12-24-hotel-spa-booking-amendment-design.md) và mục "Bổ sung 24/12" trong [F0](F0-contract-freeze.md), ưu tiên khi khác bản cũ.
 
 Đọc [design](../../specs/2026-12-20-final-business-completion-design.md) §3 đúng AC bên dưới (finding ID kế thừa từng dòng), §8 và §4 C/E và §6, D22, audit 03 §1/3/5/6. Đọc [F0](F0-contract-freeze.md) theo E tương ứng cho DTO, grant, lỗi và JSON, [matrix](../../../qa/final-regression-test-matrix.md) theo QA, [master](../2026-12-20-final-business-completion-plan.md) phần đường găng. So canonical api-contract §1–5 và scope-and-decisions theo D liên quan trên SHA được giao.
 
 Whitelist dưới đây dùng S = backend/src/PetSpa.Api/Services, K = backend/src/PetSpa.Core, T = backend/tests/PetSpa.Tests, V = frontend/src, U = frontend/tests/components. Nhóm tên trong {} mở rộng thành từng file. Chỉ ghi file liệt kê trong thời gian được giao. Canonical, factory, shared DTO và interface thuộc F0, không sửa ngoài lượt. Test ở dòng T/U là nơi bổ sung assertion hoặc chạy hồi quy theo owner.
+
+## Trạng thái 25/12 · đọc trước khi làm
+
+Mục này ưu tiên khi khác phần dưới. F0, C1, D2, A1–A3 đã ghép. **E1 và E2 làm được với API thật**, trừ phần đợi B ghi bên dưới. G3 vẫn khóa.
+
+**Bắt đầu**
+
+```powershell
+git fetch origin
+git switch -c feat/final-operations --no-track origin/feat/sprint3-enterprise-readiness
+```
+
+Baseline trình duyệt vẫn phải có trước khi đổi layout. Phần F0 (chuyển `nganHang` E26 trong adapter) đã xong.
+
+**Thứ tự đề xuất**
+
+1. **Nhận bé, thêm `lyDoXacMinh` (E1).** Giấy tiêm thiếu hạn cần cả `xacNhanGiayHopLe` và `lyDoXacMinh`. Form hiện chỉ gửi ô tick nên sẽ nhận 400. Sửa ở `LiveSpaBookingDetail.vue` và `sprint1Adapter.js`.
+2. **Đánh dấu từng buổi (E2).** Chưa có nút này thì đơn Hotel nhiều buổi Spa không bấm READY được.
+3. **KTV xác nhận đón sớm (E2), rồi quầy chốt đón sớm (E1).**
+4. **Tab Lưu trú (E1).**
+5. Phần còn lại của E1, E2 theo checkbox. Phần đợi B làm cuối.
+
+**API đã sẵn sàng**
+
+|Việc|API|Quyền|Cần nhớ|
+|---|---|---|---|
+|Nhận bé|E15 check-in|`CHECKIN_PERFORM`|`lyDoXacMinh` dài 1–1000. Không dùng thì bỏ field, không gửi null. Giấy sai bé, ở tương lai hoặc hết hạn luôn bị chặn. KTV phải có ca đã duyệt, kể cả khi Admin thao tác|
+|Danh sách lưu trú|`GET /api/internal/hotel-stays?nhom=&trang=&kichThuocTrang=`|`BOOKING_APPROVE`|`nhom` là `DANG_O`, `NHAN_HOM_NAY`, `TRA_HOM_NAY`, `QUA_HAN`. Tối đa 100 dòng. Admin thiếu quyền vẫn 403|
+|Đánh dấu buổi lẻ|E21 `hanhDong: COMPLETE`|`CARE_UPDATE`|Chỉ khi ca của buổi đã bắt đầu. Combo đi qua E61|
+|Bỏ dòng phát sinh|E21 `hanhDong: CANCEL`|`PET_CANCEL_LINE`|Không bỏ được dòng gốc|
+|KTV xác nhận đón sớm|E18 `POST /api/internal/booking-pets/{id}/care-logs`, multipart `payload` + `anh`|`PHOTO_UPLOAD` và `CARE_UPDATE`|`xacNhanHoanTatSom=true` cần `maDichVuDaLam` (có thể rỗng) và ảnh mới hoặc `maNgoaiLeAnh`. Chỉ KTV đang được gán và đang trong ca. Cờ `false` thì không gửi hai field kia|
+|Miễn ảnh|E52 `POST /api/admin/booking-pets/{id}/photo-exception`|Admin có `PHOTO_EXCEPTION_APPROVE`|Lần đầu 201, gửi lại 200|
+|Quầy chốt đón sớm|`POST /api/internal/booking-pets/{id}/early-ready`|`CHECKIN_PERFORM` và `BOOKING_APPROVE`|Gửi `{requestId, lyDo, maNhatKy, maDichVuBo}`. `maDichVuBo` phải đúng toàn bộ buổi còn chờ, không có thì gửi `[]`|
+
+Mẫu một dòng lưu trú:
+
+```json
+{"maDon":1,"maChiTietDon":1,"tenThuCung":"Milo","tenLoaiPhong":"Phòng Tiêu Chuẩn","ngayNhan":"2026-11-20","ngayTra":"2026-11-22","checkInAt":"2026-11-20T01:30:00+00:00","trangThai":"IN_PROGRESS","tenNhanVienPhuTrach":"Kỹ thuật viên Spa","choTraLai":false,"quaHan":false}
+```
+
+- `choTraLai`: bé đã hủy nhưng còn ở tiệm. `quaHan`: còn ở sau ngày trả.
+- E10b có `maBangChungSanSang`, dùng làm `maNhatKy`. Giá trị null nghĩa là chưa có bằng chứng hoặc bằng chứng đã mất hiệu lực do đổi KTV, đánh dấu thêm buổi hoặc thêm dịch vụ. Khi đó nhờ KTV xác nhận lại.
+- E38 có `laPhatSinh`, `ngay`, `tenCa` từng buổi và `ngayTraHotel`. Dị ứng, sức khỏe chỉ có với KTV đang được gán. `trackingCode` vẫn còn trong response, không hiện ra màn hình.
+- READY trả 409 khi Hotel chưa đến ngày trả, còn buổi ở ca khác, hoặc combo hay phát sinh chưa xong. Hiện đúng thông báo từ server.
+- KTV vừa bị đổi khỏi bé mà gửi lại lệnh cũ sẽ nhận 403. Xóa chi tiết cũ, không tự gửi lại.
+- Đơn còn phí hiệu lực: E08 không trả action `CANCEL`, E09 và E12 trả 409. Đơn Hotel hoặc Spa nhiều ca không đổi lịch được.
+
+**Đợi TV2 ghép B**
+
+- E42 tiền muộn và cờ `choPhepGhiNhanTienMuon`.
+- E49 `traTruocQuyetToan=true`, hiện luôn trả 409.
+- Kiểm cuối E47, E48, E19 sau quyết toán và E42 trên cả hai màn.
+
+`docs/design/api-contract.md` dòng 394 còn ghi từ chối `lyDoXacMinh`, `xacNhanHoanTatSom`, `maNgoaiLeAnh`. Phần đó đã cũ, code đã nhận cả ba. Theo code và F0, TV4 không tự sửa api-contract.
+
+**Ghép:** PR E vào sau B và G. Nhánh integration không lên demo trước khi có E.
 
 ### E1 · 15h ngày 1–5 · AC01–06/08/09/12/13/16/17/19/20 · QA01/02/05/08–13/17/18 · cao
 
@@ -28,7 +84,7 @@ V/components/care/{LiveSpaCareTasks,CareBoard,CarePetCard,AssigneeSelect}.vue, a
 - [ ] RED E38 pet nhận hôm qua và null dị ứng, actor vừa Care vừa finance. GREEN chế độ đang giữ bỏ ngày, phân trang, không dùng E10b/E37/finance để bù. Tên pet, cân/lông, phòng, việc, cảnh báo khách, sức khỏe lúc nhận và dị ứng hồ sơ riêng, null “Chưa ghi nhận”. Chỉ bốn số cuối nếu cần, không tracking, full phone, tiền kể cả mixed. Kiểm DOM và payload riêng, báo TL nếu cần thu hẹp response. FR-003 mount AppLayout thật với CARE_UPDATE + BOOKING_APPROVE và đơn PENDING. Mở chuông từ quầy rồi vào Care, kiểm không còn mã ở DOM/href, popup hay polling BookingNotifications sau refresh session. Guard mount theo route, không chỉ ẩn CSS. Bỏ ngày cũ bằng undefined khi chuyển mode. Q3 giữ field mạng hiện hữu, kiểm không render trackingCode/giaChot kể cả popup, link, copy.
 - [ ] 390px chọn thẻ focus đúng chi tiết, START/RESUME theo state, PAUSE cần lý do, không mặc định. Hiện từng buổi theo ngày và ca, nút đánh dấu xong cho dòng lẻ gốc và phát sinh qua E21, combo qua E61. Tách log thường, xác nhận đón sớm E18 cho KTV chọn buổi đã làm kèm ảnh/E52, READY theo ngày và báo tên buổi chưa đánh dấu. Upload lỗi giữ form, không toast thành công, retry không trùng. Đổi KTV xóa chi tiết cũ khi mất quyền. Browser kiểm tracking public và Supabase ở G6. fix: protect assigned care context. Rollback layout giữ guard, nút hoàn tất và cảnh báo. Chuyển xacNhanHoanTatSom/maNgoaiLeAnh/maDichVuDaLam và file qua sprint1Adapter, nhận E52 200/201. Không gọi POST để dò version.
 
-### G3 · form 3 bước, xếp buổi, lịch phòng · sau G1 và G2b · N11, màn của N13 · cao
+### G3 · KHÓA tới khi G1 và G2b ghép · form 3 bước, xếp buổi, lịch phòng · N11, màn của N13 · cao
 
 **Files:** LiveSpaBookingForm.vue, HotelCheckoutPicker.vue, utils/pricing.js, utils/dates.js, bookingService và adapter, màn lịch phòng mới, router, permissions. Form dùng chung cho CustomerBookingView (qua BookingForm.vue) và LiveBookingWorkspace. MockBookingForm.vue là nhánh mock riêng, không phải nơi làm tính năng này.
 
@@ -65,4 +121,4 @@ git diff --check
 
 ## Prompt triển khai
 
-> Chỉ bắt đầu khi có cho phép của Tech Lead. Tôi là TV4, triển khai đúng final-handoffs/TV4-operations-frontend.md trong docs/superpowers/plans, đọc AGENTS.md, master, F0 (gồm mục Bổ sung 24/12), spec 24/12 và các mục đã dẫn. Giữ giải pháp tối giản, dùng ponytail nếu có. Dùng codebase-memory, executing-plans, test-driven-development (TDD), systematic-debugging khi có lỗi, verification-before-completion, requesting-code-review và impeccable/design-taste-frontend khi có UI. Kiểm Git, bản tài liệu phiên 09, lịch đã duyệt và SHA được giao. Không tự bật command chưa ký hoặc coi fixture là Live. Theo checkbox, dừng phần chưa qua gate và báo TL. Không tự đổi contract, đè việc hoặc file người khác, mở rộng scope, migration Neon, chạm demo, né business rule, tự commit/push/merge. Trả evidence SHA theo mẫu PR và yêu cầu review độc lập.
+> Chỉ bắt đầu khi có cho phép của Tech Lead. Tôi là TV4, triển khai đúng final-handoffs/TV4-operations-frontend.md trong docs/superpowers/plans, đọc AGENTS.md, master, F0 (gồm mục Bổ sung 24/12), spec 24/12 và các mục đã dẫn. Giữ giải pháp tối giản, dùng ponytail nếu có. Dùng codebase-memory, executing-plans, test-driven-development (TDD), systematic-debugging khi có lỗi, verification-before-completion, requesting-code-review và impeccable/design-taste-frontend khi có UI. Đọc mục Trạng thái 25/12 trước, làm theo thứ tự ở đó, không làm G3 khi TV1 chưa mở. Kiểm Git, base từ `43860a4` trở lên và SHA được giao. Không tự bật command chưa ký hoặc coi fixture là Live. Theo checkbox, dừng phần chưa qua gate và báo TL. Không tự đổi contract, đè việc hoặc file người khác, mở rộng scope, migration Neon, chạm demo, né business rule, tự commit/push/merge. Trả evidence SHA theo mẫu PR và yêu cầu review độc lập.
