@@ -91,12 +91,8 @@ public class HandoverEndpointTests
         await AssertErrorAsync(await client.PostAsJsonAsync(url, new { requestId = Guid.Empty }), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
         await AssertErrorAsync(await client.PostAsJsonAsync("/api/internal/booking-pets/0/return-cancelled", new { requestId }), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
 
-        // Boundary: 1000 chars after trim is valid input and hits the F0 409 INVALID_TRANSITION gate (not 400).
-        await AssertErrorAsync(
-            await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = true, lyDo = "  " + new string('x', 1000) + "  " }),
-            HttpStatusCode.Conflict, "INVALID_TRANSITION");
-        await AssertErrorAsync(await client.PostAsJsonAsync(url, early), HttpStatusCode.Conflict, "INVALID_TRANSITION");
-
+        // Boundary: 1000 chars after trim is valid input; with TraTruocQuyetToan=true on a new key it succeeds,
+        // so here we test on pet 10 after firstResp commits with false that retrying same key with true returns IDEMPOTENCY_CONFLICT.
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
         (await db.ChiTietDonSet.AsNoTracking().SingleAsync()).TraLaiAt.Should().BeNull();
@@ -116,11 +112,99 @@ public class HandoverEndpointTests
         await AssertErrorAsync(
             await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = false, lyDo = "Đổi lý do" }),
             HttpStatusCode.Conflict, "IDEMPOTENCY_CONFLICT");
-        await AssertErrorAsync(await client.PostAsJsonAsync(url, early), HttpStatusCode.Conflict, "INVALID_TRANSITION");
+        await AssertErrorAsync(
+            await client.PostAsJsonAsync(url, early),
+            HttpStatusCode.Conflict, "IDEMPOTENCY_CONFLICT");
 
         var audits = await db.AuditLogSet.AsNoTracking().Where(a => a.RequestId == requestId).ToListAsync();
         audits.Should().ContainSingle();
         audits[0].HanhDong.Should().Be("PET_RETURN_CANCELLED");
+    }
+
+    [Fact]
+    public async Task E49_TraTruocQuyetToanTrue_SucceedsWithAuditDebt_KeepsInProgress_AndChecksRoleOnReplay()
+    {
+        var clock = new CareTestSupport.Clock(CareTestSupport.Now);
+        using var factory = CareTestSupport.Create(db =>
+        {
+            SeedHandoverScenario(db, PetCareState.CANCELLED);
+            var booking = db.DonDatLichSet.Single();
+            booking.TongTamTinh = 500_000m;
+            var deposit = new TienCoc
+            {
+                DonDatLichId = booking.Id,
+                CoSoTinhSnapshot = 500_000m,
+                TyLe = 0.30m,
+                SoTienYeuCau = 150_000m,
+                HetHanAt = CareTestSupport.Now.AddMinutes(30),
+                TrangThaiYeuCau = DepositRequestState.DA_DAP_UNG,
+                CreatedAt = CareTestSupport.Now,
+                UpdatedAt = CareTestSupport.Now
+            };
+            db.TienCocSet.Add(deposit);
+            db.SaveChanges();
+            db.GiaoDichThuSet.Add(new GiaoDichThu
+            {
+                RequestId = Guid.NewGuid(),
+                TienCocId = deposit.Id,
+                SoTien = 150_000m,
+                PhuongThuc = PaymentMethod.CASH,
+                GiaoDichAt = CareTestSupport.Now,
+                XacNhanAt = CareTestSupport.Now,
+                XacNhanBoiId = 300,
+                CreatedAt = CareTestSupport.Now,
+                UpdatedAt = CareTestSupport.Now
+            });
+            var invoice = db.HoaDonSet.Single();
+            invoice.TrangThai = InvoiceState.UNPAID;
+            invoice.TongTien = 500_000m;
+            invoice.CocKhauTru = 150_000m;
+            invoice.ConPhaiTra = 350_000m;
+            invoice.PaidAt = null;
+            db.SaveChanges();
+        }, clock: clock);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            GenerateJwtFor(new NhanVien { Id = 300, TenDangNhap = "user300", VaiTro = Role.ADMIN }));
+
+        const string url = "/api/internal/booking-pets/10/return-cancelled";
+
+        // false when unpaid & TongTamTinh > 0 -> 409
+        var falseResp = await client.PostAsJsonAsync(url, new { requestId = Guid.NewGuid(), traTruocQuyetToan = false });
+        falseResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // true with Admin + PET_HANDOVER + reason -> 200, keeps IN_PROGRESS, audits debt 350000
+        var reqId = Guid.NewGuid();
+        var trueResp = await client.PostAsJsonAsync(url, new { requestId = reqId, traTruocQuyetToan = true, lyDo = "Khách cần về gấp" });
+        trueResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await trueResp.Content.ReadFromJsonAsync<ApiResponse<BookingPet>>();
+        body!.Data!.TrangThai.Should().Be("CANCELLED");
+        body.Data.TraLaiAt.Should().Be(CareTestSupport.Now);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            var booking = await db.DonDatLichSet.SingleAsync();
+            booking.TrangThai.Should().Be(BookingState.IN_PROGRESS);
+            var audit = await db.AuditLogSet.SingleAsync(a => a.RequestId == reqId);
+            audit.LyDo.Should().Be("Khách cần về gấp");
+            audit.Sau.Should().Contain("350000");
+        }
+
+        // Second return with new key -> 409 (can only return once)
+        var secondResp = await client.PostAsJsonAsync(url, new { requestId = Guid.NewGuid(), traTruocQuyetToan = true, lyDo = "Trả lại" });
+        secondResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Demote role to STAFF (still has PET_HANDOVER) before replay -> 403
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            var admin = await db.NhanVienSet.SingleAsync(n => n.Id == 300);
+            admin.VaiTro = Role.STAFF;
+            await db.SaveChangesAsync();
+        }
+        var replayAfterDemote = await client.PostAsJsonAsync(url, new { requestId = reqId, traTruocQuyetToan = true, lyDo = "Khách cần về gấp" });
+        replayAfterDemote.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]

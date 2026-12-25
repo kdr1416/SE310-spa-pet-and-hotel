@@ -78,14 +78,17 @@ public sealed class DepositService(
         if (!bookingId.HasValue)
             return FailCmd<DepositDto>("Không tìm thấy yêu cầu thu cọc.", "NOT_FOUND");
 
+        var bankNorm = request.NganHang?.Trim().ToUpperInvariant();
+        var txCodeNorm = request.MaGiaoDich?.Trim().ToUpperInvariant();
+
         var fingerprint = ComputeFingerprint(new
         {
             depositId,
             soTien = (long)request.SoTien,
             request.PhuongThuc,
             giaoDichAt = request.GiaoDichAt.ToUniversalTime(),
-            maGiaoDich = request.MaGiaoDich?.Trim(),
-            nganHang = request.NganHang?.Trim(),
+            maGiaoDich = txCodeNorm,
+            nganHang = bankNorm,
             ghiChu = request.GhiChu?.Trim()
         });
 
@@ -112,12 +115,11 @@ public sealed class DepositService(
             return FailCmd<DepositDto>("Không tìm thấy yêu cầu thu cọc.", "NOT_FOUND");
 
         // Chống trùng (nganHang, maGiaoDich) theo M2-L05
-        if (request.PhuongThuc == "BANK_TRANSFER" && !string.IsNullOrWhiteSpace(request.MaGiaoDich))
+        if (request.PhuongThuc == "BANK_TRANSFER" && !string.IsNullOrEmpty(txCodeNorm) && !string.IsNullOrEmpty(bankNorm))
         {
-            var bankNorm = request.NganHang!.Trim();
-            var txCodeNorm = request.MaGiaoDich.Trim();
             var duplicateTx = await context.GiaoDichThuSet.AsNoTracking()
-                .AnyAsync(x => x.NganHang == bankNorm && x.MaGiaoDich == txCodeNorm, ct);
+                .AnyAsync(x => x.NganHang != null && x.MaGiaoDich != null
+                    && x.NganHang.ToUpper() == bankNorm && x.MaGiaoDich.ToUpper() == txCodeNorm, ct);
             if (duplicateTx)
                 return FailCmd<DepositDto>("Mã giao dịch ngân hàng đã tồn tại trong hệ thống.", "INVALID_TRANSITION");
         }
@@ -159,8 +161,8 @@ public sealed class DepositService(
             RequestId = request.RequestId,
             SoTien = request.SoTien,
             PhuongThuc = paymentMethod,
-            NganHang = request.NganHang?.Trim(),
-            MaGiaoDich = request.MaGiaoDich?.Trim(),
+            NganHang = bankNorm,
+            MaGiaoDich = txCodeNorm,
             GiaoDichAt = request.GiaoDichAt,
             XacNhanAt = now,
             GhiChu = request.GhiChu?.Trim(),

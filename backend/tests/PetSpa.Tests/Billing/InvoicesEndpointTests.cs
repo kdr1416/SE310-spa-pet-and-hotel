@@ -25,7 +25,8 @@ namespace PetSpa.Tests.Billing;
 public class InvoicesEndpointTests
 {
     [Theory]
-    [InlineData("\"Test Bank\"")]
+    [InlineData("\"\"")]
+    [InlineData("\"   \"")]
     [InlineData("null")]
     public async Task E26_F0Guard_RejectsNganHangWith400ValidationFailedAndNoMutation(string nganHangJson)
     {
@@ -831,6 +832,76 @@ public class InvoicesEndpointTests
 
         refs.Cashier = cashier;
         refs.BookingId = booking.Id;
+    }
+
+    [Fact]
+    public async Task CheckoutInvoice_WithNganHang_NormalizesAndReplays_AndRejectsMissingOnTransfer()
+    {
+        var refs = new SeedRefs();
+        using var factory = AuthApplicationFactory.Create(db => SeedBillingScenario(db, refs, PetCareState.READY));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(refs.Cashier!));
+
+        var createResp = await client.PostAsJsonAsync($"/api/internal/bookings/{refs.BookingId}/invoices", new { requestId = Guid.NewGuid() });
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var invoiceId = (await createResp.Content.ReadFromJsonAsync<ApiResponse<InvoiceResponseDto>>(JsonOptions))!.Data!.MaHoaDon;
+
+        // BANK_TRANSFER missing nganHang -> 400
+        var missingBank = await client.PostAsJsonAsync($"/api/internal/invoices/{invoiceId}/checkout", new
+        {
+            requestId = Guid.NewGuid(),
+            phuongThuc = "BANK_TRANSFER",
+            soTienThucNhan = 200_000m,
+            soTienDaTraLai = 0m,
+            thamChieu = "FT-001"
+        });
+        missingBank.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // BANK_TRANSFER missing thamChieu -> 400
+        var missingRef = await client.PostAsJsonAsync($"/api/internal/invoices/{invoiceId}/checkout", new
+        {
+            requestId = Guid.NewGuid(),
+            phuongThuc = "BANK_TRANSFER",
+            soTienThucNhan = 200_000m,
+            soTienDaTraLai = 0m,
+            nganHang = "VCB"
+        });
+        missingRef.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Valid BANK_TRANSFER with lowercase/whitespace and leading zeros -> 200, normalized VCB / 00123ABC
+        var reqId = Guid.NewGuid();
+        var ok = await client.PostAsJsonAsync($"/api/internal/invoices/{invoiceId}/checkout", new
+        {
+            requestId = reqId,
+            phuongThuc = "BANK_TRANSFER",
+            soTienThucNhan = 200_000m,
+            soTienDaTraLai = 0m,
+            nganHang = " vcb ",
+            thamChieu = " 00123abc "
+        });
+        ok.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ok.Content.ReadFromJsonAsync<ApiResponse<InvoiceResponseDto>>(JsonOptions))!.Data!.TrangThai.Should().Be("PAID");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            var tx = await db.GiaoDichThuSet.SingleAsync(g => g.HoaDonId == invoiceId);
+            tx.NganHang.Should().Be("VCB");
+            tx.MaGiaoDich.Should().Be("00123ABC");
+        }
+
+        // Replay same key & different nganHang -> 409 IDEMPOTENCY_CONFLICT
+        var conflict = await client.PostAsJsonAsync($"/api/internal/invoices/{invoiceId}/checkout", new
+        {
+            requestId = reqId,
+            phuongThuc = "BANK_TRANSFER",
+            soTienThucNhan = 200_000m,
+            soTienDaTraLai = 0m,
+            nganHang = "ACB",
+            thamChieu = "00123ABC"
+        });
+        conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await conflict.Content.ReadFromJsonAsync<ApiResponse<InvoiceResponseDto>>(JsonOptions))!.ErrorCode.Should().Be("IDEMPOTENCY_CONFLICT");
     }
 
     private sealed class SeedRefs

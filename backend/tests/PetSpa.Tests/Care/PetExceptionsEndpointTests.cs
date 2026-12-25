@@ -734,4 +734,87 @@ public class PetExceptionsEndpointTests
         alreadyReturnedRes.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await alreadyReturnedRes.Content.ReadFromJsonAsync<ApiResponse<BookingPet>>())!.ErrorCode.Should().Be("INVALID_TRANSITION");
     }
+
+    [Fact]
+    public async Task E47_NightsStayedMustMatchVietnamMidnightsSinceCheckIn_CappedAtSoDemChot()
+    {
+        // CheckInAt = 2026-12-20 14:00+07:00 (07:00Z); Now = 2026-12-22 10:00+07:00 (03:00Z) -> 2 midnights
+        var checkInAt = new DateTimeOffset(2026, 12, 20, 7, 0, 0, TimeSpan.Zero);
+        var now = new DateTimeOffset(2026, 12, 22, 3, 0, 0, TimeSpan.Zero);
+        var clock = new CareTestSupport.Clock(now);
+        using var factory = CareTestSupport.Create(db =>
+        {
+            SeedTwoPetScenario(db, withHotel: true, pet2State: PetCareState.IN_PROGRESS);
+            var pet2 = db.ChiTietDonSet.Single(p => p.Id == 11);
+            pet2.CheckInAt = checkInAt;
+            pet2.SoDemChot = 3;
+        }, clock: clock);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(AdminUser));
+
+        var wrong1 = await client.PostAsJsonAsync("/api/admin/booking-pets/11/cancel", new PetCancelRequest
+        {
+            RequestId = Guid.NewGuid(), LyDo = "Sai số đêm", SoDemDaO = 1, MaThanhPhanDaLam = []
+        });
+        wrong1.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        var wrong3 = await client.PostAsJsonAsync("/api/admin/booking-pets/11/cancel", new PetCancelRequest
+        {
+            RequestId = Guid.NewGuid(), LyDo = "Sai số đêm", SoDemDaO = 3, MaThanhPhanDaLam = []
+        });
+        wrong3.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        var exact = await client.PostAsJsonAsync("/api/admin/booking-pets/11/cancel", new PetCancelRequest
+        {
+            RequestId = Guid.NewGuid(), LyDo = "Đúng 2 đêm VN", SoDemDaO = 2, MaThanhPhanDaLam = []
+        });
+        exact.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task E47_LastNotArrivedPetWithActiveFee_Returns409AndPreservesSlot_UntilFeeCancelled()
+    {
+        using var factory = CareTestSupport.Create(db =>
+        {
+            SeedTwoPetScenario(db,
+                pet1State: PetCareState.NOT_ARRIVED,
+                pet2State: PetCareState.CANCELLED,
+                bookingState: BookingState.CONFIRMED,
+                pet1CheckIn: false,
+                pet2CheckIn: false,
+                pet2TraLaiAt: CareTestSupport.Now.AddMinutes(-10),
+                tongTamTinh: 20_000m);
+            db.PhuPhiSet.Add(new PhuPhi
+            {
+                Id = 50, DonDatLichId = 1,
+                TenPhuPhi = "Phí chải rối", SoTien = 20_000m, LyDo = "Chải rối", TaoBoiId = 1,
+                CreatedAt = CareTestSupport.Now, UpdatedAt = CareTestSupport.Now
+            });
+            db.SaveChanges();
+        });
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(AdminUser));
+
+        var blocked = await client.PostAsJsonAsync("/api/admin/booking-pets/10/cancel", new PetCancelRequest
+        {
+            RequestId = Guid.NewGuid(), LyDo = "Hủy bé cuối", SoDemDaO = 0, MaThanhPhanDaLam = []
+        });
+        blocked.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            var slot = await db.KhungGioDatLichSet.SingleAsync();
+            slot.SlotDaDat.Should().BeGreaterThan(0);
+            var fee = await db.PhuPhiSet.SingleAsync(f => f.Id == 50);
+            fee.HuyAt = CareTestSupport.Now;
+            await db.SaveChangesAsync();
+        }
+
+        var ok = await client.PostAsJsonAsync("/api/admin/booking-pets/10/cancel", new PetCancelRequest
+        {
+            RequestId = Guid.NewGuid(), LyDo = "Hủy bé cuối sau khi hủy phí", SoDemDaO = 0, MaThanhPhanDaLam = []
+        });
+        ok.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
 }
