@@ -20,6 +20,8 @@ const catalogApi = vi.hoisted(() => ({
 
 vi.mock("../../src/services/api/scheduleService", () => ({ scheduleService: scheduleApi }));
 vi.mock("../../src/services/api/catalogService", () => ({ catalogService: catalogApi }));
+const slotsApi = vi.hoisted(() => ({ getSlots: vi.fn() }));
+vi.mock("../../src/services/api/adminConfigService", () => ({ adminConfigService: slotsApi }));
 
 import AdminRosterMatrix from "../../src/components/schedule/AdminRosterMatrix.vue";
 import LiveScheduleWorkspace from "../../src/components/schedule/LiveScheduleWorkspace.vue";
@@ -162,6 +164,88 @@ describe("S3-U2 UpcomingShiftsCard & Staff Calendar (AC4.1, AC4.3)", () => {
 });
 
 describe("S3-U2 Admin Roster & Quick Approval (AC4.4, AC4.5)", () => {
+  describe("D24–D26 roster capacity", () => {
+    const today = "2035-01-01";
+    const tomorrow = "2035-01-02";
+    const open = { ngay: tomorrow, maCa: 2, moNhanKhach: true, slotDaDat: 1, phutDaGiu: 30 };
+    const closed = { ngay: tomorrow, maCa: 1, moNhanKhach: false };
+
+    async function roster(withGrant = true) {
+      const pinia = createPinia();
+      setActivePinia(pinia);
+      useAuthStore().user = { maNhanVien: 1, vaiTro: "ADMIN", isActive: true,
+        quyen: withGrant ? ["SCHEDULE_APPROVE", "SYSTEM_CONFIG"] : ["SCHEDULE_APPROVE"] };
+      catalogApi.getBookingOptions.mockResolvedValue({ success: true, data: { ngay: today, ca: [
+        { maCa: 1, tenCa: "Ca Sáng", moNhanKhach: true },
+        { maCa: 2, tenCa: "Ca Chiều", moNhanKhach: true },
+      ] } });
+      scheduleApi.listShiftWindows.mockResolvedValue({ success: true, data: [
+        { maDot: 1, tuNgay: today, denNgay: "2035-01-07", moAt: "2020-01-01T00:00:00Z", dongAt: "2040-01-01T00:00:00Z" },
+      ] });
+      scheduleApi.getWorkSchedule.mockResolvedValue({ success: true, data: [
+        { maDangKy: 8, maNhanVien: 2, tenNhanVien: "KTV trực Hotel", ngay: tomorrow, maCa: 1, trangThai: "APPROVED" },
+        { maDangKy: 9, maNhanVien: 2, ngay: today, maCa: 2, trangThai: "APPROVED" },
+      ] });
+      const wrapper = mount(LiveScheduleWorkspace, { props: { admin: true }, global: globalMountOptions(pinia) });
+      await flushPromises();
+      return wrapper;
+    }
+
+    beforeEach(() => { slotsApi.getSlots.mockReset(); });
+    afterEach(() => { vi.clearAllMocks(); });
+
+    it("D24 joins one range by date and shift, including tomorrow", async () => {
+      slotsApi.getSlots.mockResolvedValue({ success: true, data: [closed, open] });
+      const wrapper = await roster();
+      expect(slotsApi.getSlots).toHaveBeenCalledTimes(1);
+      expect(slotsApi.getSlots).toHaveBeenCalledWith({ tuNgay: today, denNgay: "2035-01-07" });
+      const banner = wrapper.get('[data-testid="understaffed-banner"]').text();
+      expect(banner).toContain("02/01 · Ca Chiều");
+      expect(banner).not.toContain("Ca Sáng");
+      await wrapper.get('[data-testid="roster-span-14"]').trigger("click");
+      await flushPromises();
+      expect(slotsApi.getSlots).toHaveBeenCalledTimes(2);
+      expect(slotsApi.getSlots).toHaveBeenLastCalledWith({ tuNgay: today, denNgay: "2035-01-14" });
+      wrapper.unmount();
+    });
+
+    it.each(["no grant", "empty", "error", "incomplete"])("D25 shows unknown capacity on %s", async (mode) => {
+      if (mode === "error") slotsApi.getSlots.mockRejectedValue(new Error("Unavailable"));
+      else if (mode === "incomplete") slotsApi.getSlots.mockResolvedValue({ success: true, data: [
+        { ngay: today, maCa: 1, moNhanKhach: true },
+      ] });
+      else slotsApi.getSlots.mockResolvedValue({ success: true, data: [] });
+      const wrapper = await roster(mode !== "no grant");
+      expect(slotsApi.getSlots).toHaveBeenCalledTimes(mode === "no grant" ? 0 : 1);
+      expect(wrapper.get('[data-testid="roster-day-unknown-2035-01-01"]').text()).toContain("Chưa đủ dữ liệu");
+      expect(wrapper.find('[data-testid="understaffed-banner"]').exists()).toBe(false);
+      wrapper.unmount();
+    });
+
+    it("D26 keeps Hotel duty visible when the holiday is closed for intake", async () => {
+      slotsApi.getSlots.mockResolvedValue({ success: true, data: [closed, { ...open, moNhanKhach: false }] });
+      const wrapper = await roster();
+      expect(wrapper.find('[data-testid="roster-day-closed-2035-01-02"]').exists()).toBe(true);
+      expect(wrapper.get('[data-testid="roster-cell-reg-8"]').text()).toContain("Ca Sáng");
+      expect(wrapper.find('[data-testid="understaffed-banner"]').exists()).toBe(false);
+      wrapper.unmount();
+    });
+
+    it("D24 ignores an older range response and does not warn for zero demand", async () => {
+      let finish;
+      slotsApi.getSlots.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
+        .mockResolvedValueOnce({ success: true, data: [{ ...open, slotDaDat: 0, phutDaGiu: 0 }, closed] });
+      const wrapper = await roster();
+      await wrapper.get('[data-testid="roster-span-14"]').trigger("click");
+      await flushPromises();
+      finish({ success: true, data: [open] });
+      await flushPromises();
+      expect(wrapper.find('[data-testid="understaffed-banner"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="roster-day-unknown-2035-01-02"]').exists()).toBe(false);
+      wrapper.unmount();
+    });
+  });
+
   it("loads 14-day roster in a single E27 request, highlights understaffed shifts, and approves inline without reload", async () => {
     const pinia = createPinia();
     setActivePinia(pinia);
@@ -170,11 +254,14 @@ describe("S3-U2 Admin Roster & Quick Approval (AC4.4, AC4.5)", () => {
       tenNhanVien: "Admin Tuấn",
       vaiTro: "ADMIN",
       isActive: true,
-      quyen: ["SCHEDULE_APPROVE"],
+      quyen: ["SCHEDULE_APPROVE", "SYSTEM_CONFIG"],
     };
 
     const today = localDate();
     const wk = weekDays();
+    slotsApi.getSlots.mockResolvedValue({ success: true, data: [
+      { ngay: wk[0], maCa: 1, moNhanKhach: true, slotDaDat: 1, phutDaGiu: 30 },
+    ] });
     catalogApi.getBookingOptions.mockResolvedValue({
       success: true,
       data: {

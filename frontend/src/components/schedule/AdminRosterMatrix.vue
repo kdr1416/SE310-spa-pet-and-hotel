@@ -10,7 +10,7 @@
           Bảng phân bổ nhân sự (Roster)
         </h3>
         <p class="muted text-xs">
-          Theo dõi độ phủ nhân sự theo từng ngày. Ca mở nhận khách nhưng chưa có nhân viên duyệt sẽ báo cảnh báo thiếu người.
+          Cảnh báo khi ca mở đã có khách đặt nhưng chưa có nhân viên được duyệt. Số ca đã duyệt không xác nhận đủ công suất.
         </p>
       </div>
 
@@ -105,11 +105,11 @@
                 Đóng nhận khách
               </div>
               <div
-                v-else-if="daySlotState(day) === 'unknown'"
+                v-if="daySlotState(day) === 'unknown'"
                 :data-testid="`roster-day-unknown-${day}`"
                 class="mt-1 inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600"
               >
-                Chưa có dữ liệu mở ca
+                Chưa đủ dữ liệu
               </div>
             </th>
           </tr>
@@ -237,11 +237,12 @@ const employees = computed(() => {
 
 function slotStatus(day, maCa) {
   const slotInfo = props.openSlots.find((s) => s.ngay === day && s.maCa === maCa);
-  if (!slotInfo) return "unknown";
+  if (typeof slotInfo?.moNhanKhach !== "boolean") return "unknown";
+  if (slotInfo.moNhanKhach && slotInfo.slotDaDat === 0 && slotInfo.phutDaGiu === 0) return "empty";
   return slotInfo.moNhanKhach === false ? "closed" : "open";
 }
 
-// Kiểm tra ca thiếu người: chỉ đánh cảnh báo cho slot đã biết mở nhận khách ('open') và 0 nhân viên APPROVED (R4.2, Q3)
+// E27 does not identify which approved employees have CARE_UPDATE.
 const understaffedSlots = computed(() => {
   const gaps = [];
   for (const day of props.days) {

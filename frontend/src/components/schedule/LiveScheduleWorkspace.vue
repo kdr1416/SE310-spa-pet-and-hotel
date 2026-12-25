@@ -138,7 +138,7 @@
               </h3>
               <p class="muted text-xs">
                 {{ isSelectedWindowClosed
-                  ? "Đợt đã đóng — chỉ hiển thị các ca đã chốt."
+                  ? (admin ? "Đợt đã đóng — chỉ hiển thị các ca đã chốt." : "Đợt đã đóng. Bạn vẫn có thể rút ca đang chờ duyệt.")
                   : "Bấm vào một ô Ngày × Ca để thao tác ở khung chi tiết bên phải." }}
               </p>
             </div>
@@ -218,13 +218,15 @@
                     :class="
                       reg.trangThai === 'APPROVED'
                         ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
-                        : 'border-amber-200 bg-amber-50 text-amber-950'
+                        : reg.trangThai === 'REJECTED'
+                          ? 'border-rose-200 bg-rose-50 text-rose-950'
+                          : 'border-amber-200 bg-amber-50 text-amber-950'
                     "
                     @click="selectCell(cell.date, reg.maCa)"
                   >
                     <div class="font-bold truncate">{{ shiftLabel(reg.maCa) }}</div>
                     <div class="text-[10px] text-stone-600">
-                      {{ formatEnumLabel("ShiftRegistrationState", reg.trangThai) }} · {{ reg.soPetDuocGan ?? 0 }} pet
+                      {{ formatEnumLabel("ShiftRegistrationState", reg.trangThai) }}<template v-if="reg.trangThai !== 'REJECTED'"> · {{ reg.soPetDuocGan ?? 0 }} pet</template>
                     </div>
                   </button>
                 </div>
@@ -272,14 +274,16 @@
                       class="mb-1 space-y-0.5 rounded border px-1.5 py-1 text-[11px]"
                       :class="item.trangThai === 'APPROVED'
                         ? 'border-emerald-200 bg-emerald-50/60 text-emerald-950'
-                        : 'border-amber-200 bg-amber-50/70 text-amber-950'"
+                        : item.trangThai === 'REJECTED'
+                          ? 'border-rose-200 bg-rose-50/70 text-rose-950'
+                          : 'border-amber-200 bg-amber-50/70 text-amber-950'"
                     >
                       <div class="flex items-center justify-between gap-1 font-semibold">
                         <span class="truncate">
                           {{ admin ? employeeLabel(item) : formatEnumLabel("ShiftRegistrationState", item.trangThai) }}
                         </span>
                       </div>
-                      <div class="text-[10px] text-stone-600 tabular-nums">
+                      <div v-if="item.trangThai !== 'REJECTED'" class="text-[10px] text-stone-600 tabular-nums">
                         Gán: <strong>{{ item.soPetDuocGan ?? 0 }}</strong> pet
                       </div>
                     </div>
@@ -362,7 +366,17 @@
         <template v-else-if="!admin && auth.can('SCHEDULE_REGISTER')">
           <div data-testid="shift-register-section" class="space-y-3">
             <article
-              v-if="selectedCellItems.length"
+              v-if="selectedCellItems[0]?.trangThai === 'REJECTED'"
+              class="rounded-lg border border-rose-200 bg-rose-50/60 p-3 space-y-2 text-xs"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <strong class="text-slate-900">Yêu cầu đã bị từ chối</strong>
+                <StatusBadge domain="ShiftRegistrationState" value="REJECTED" />
+              </div>
+              <p class="text-stone-600">Admin đã từ chối yêu cầu này nên bạn không thể đăng ký lại ca này. Hãy chọn ca khác hoặc liên hệ Admin.</p>
+            </article>
+            <article
+              v-else-if="selectedCellItems.length"
               class="rounded-lg border p-3 space-y-2 text-xs"
               :class="selectedCellItems[0].trangThai === 'APPROVED' ? 'border-emerald-200 bg-emerald-50/60' : 'border-amber-200 bg-amber-50/60'"
             >
@@ -376,14 +390,14 @@
               <p v-if="selectedCellItems[0].lyDoDieuChuyen" class="text-stone-500">Điều chuyển: {{ selectedCellItems[0].lyDoDieuChuyen }}</p>
               <p v-if="selectedCellItems[0].trangThai === 'APPROVED'" class="text-stone-500">Ca đã chốt không thể tự hủy.</p>
               <button
-                v-else-if="!isSelectedWindowClosed"
+                v-else-if="selectedCellItems[0].trangThai === 'PENDING' && selectedCellItems[0].maNhanVien === auth.user.maNhanVien"
                 type="button"
                 class="btn-danger !py-1 !px-2.5 text-xs"
                 :data-testid="`cancel-shift-${selectedCellItems[0].maDangKy}`"
                 :disabled="busy"
-                @click="cancelRegistration(selectedCellItems[0])"
+                @click="openWithdrawal(selectedCellItems[0])"
               >
-                Hủy yêu cầu ca
+                Rút yêu cầu ca
               </button>
             </article>
             <div v-else-if="!isSelectedWindowClosed" class="space-y-2">
@@ -404,6 +418,20 @@
       </aside>
     </div>
 
+    <ConfirmReasonDialog
+      v-if="withdrawTarget"
+      :visible="true"
+      title="Rút yêu cầu ca"
+      :description="`Rút yêu cầu ${shiftLabel(withdrawTarget.maCa)} ngày ${fmtShort(withdrawTarget.ngay)}?`"
+      reason-label="Lý do rút ca"
+      :reason-required="false"
+      :confirm-label="cancelUncertain ? 'Thử lại' : 'Xác nhận rút ca'"
+      :busy="busy"
+      :uncertain="cancelUncertain"
+      :error="error"
+      @cancel="withdrawTarget = null"
+      @confirm="cancelRegistration(withdrawTarget, $event)"
+    />
     <!-- Dialog xác nhận từ chối ca bắt buộc nhập lý do (R4.2, R6.4) -->
     <ConfirmReasonDialog
       v-model:visible="rejectDialogOpen"
@@ -422,6 +450,7 @@ import { computed, onMounted, ref } from "vue";
 import { useAuthStore } from "@/stores/auth";
 import { scheduleService } from "@/services/api/scheduleService";
 import { catalogService } from "@/services/api/catalogService";
+import { adminConfigService } from "@/services/api/adminConfigService";
 import { useSpaCommand } from "@/composables/useSpaCommand";
 import { addDays, localDate, weekDays } from "@/utils/dates";
 import { formatDateTime, formatEnumLabel } from "@/utils/formatters";
@@ -444,7 +473,7 @@ const { busy: windowBusy, uncertain: windowUncertain } = windowCmd;
 const { busy: registerBusy, uncertain: registerUncertain } = registerCmd;
 const { busy: decideBusy } = decideCmd;
 const { busy: transferBusy, uncertain: transferUncertain } = transferCmd;
-const { busy: cancelBusy } = cancelCmd;
+const { busy: cancelBusy, uncertain: cancelUncertain } = cancelCmd;
 const busy = computed(() => windowBusy.value || registerBusy.value || decideBusy.value || transferBusy.value || cancelBusy.value);
 
 const today = localDate();
@@ -462,6 +491,8 @@ const windows = ref([]);
 const selectedWindowId = ref(null);
 const items = ref([]);
 const openSlots = ref([]);
+let closedToday = [];
+let scheduleLoad = 0;
 const filterEmployeeId = ref("");
 const shiftRows = ref([
   { maCa: 1, tenCa: "Ca Sáng", gioBatDau: "08:00:00", gioKetThuc: "12:00:00" },
@@ -482,6 +513,7 @@ const transferForm = ref({ ngay: "", maCa: 1, lyDo: "" });
 
 const rejectDialogOpen = ref(false);
 const rejectTarget = ref(null);
+const withdrawTarget = ref(null);
 
 const sortedWindows = computed(() =>
   [...windows.value].sort((a, b) => a.tuNgay.localeCompare(b.tuNgay) || a.maDot - b.maDot),
@@ -548,13 +580,13 @@ function cellItems(day, maCa) {
     (i) =>
       i.ngay === day &&
       i.maCa === maCa &&
-      (isSelectedWindowClosed.value ? i.trangThai === "APPROVED" : i.trangThai !== "REJECTED"),
+      (!props.admin || (isSelectedWindowClosed.value ? i.trangThai === "APPROVED" : i.trangThai !== "REJECTED")),
   );
 }
 
 function dayRegistrations(day) {
   return items.value
-    .filter((i) => i.ngay === day && i.trangThai !== "REJECTED")
+    .filter((i) => i.ngay === day)
     .sort((a, b) => a.maCa - b.maCa);
 }
 
@@ -653,10 +685,10 @@ async function loadShiftMetadata() {
     const res = await catalogService.getBookingOptions({ ngay: today });
     if (res?.success && Array.isArray(res.data?.ca) && res.data.ca.length) {
       shiftRows.value = res.data.ca;
-      openSlots.value = res.data.ca.map((c) => ({
+      closedToday = res.data.ca.filter((c) => c.moNhanKhach === false).map((c) => ({
         ngay: res.data.ngay ?? today,
         maCa: c.maCa,
-        moNhanKhach: Boolean(c.moNhanKhach),
+        moNhanKhach: false,
       }));
     }
   } catch {
@@ -681,7 +713,26 @@ async function loadWindows() {
   }
 }
 
+async function loadRosterSlots(query) {
+  if (!props.admin || !auth.isAdmin || !auth.can("SCHEDULE_APPROVE")) return [];
+  // A filtered roster cannot establish that nobody is assigned.
+  if (query.maNhanVien || !auth.user.quyen?.includes("SYSTEM_CONFIG")) return closedToday;
+  try {
+    const res = await adminConfigService.getSlots({
+      tuNgay: query.tuNgay,
+      denNgay: addDays(query.tuNgay, rosterSpanDays.value - 1),
+    });
+    if (!res.success || !Array.isArray(res.data)) return [];
+    return res.data.filter((slot) => slot.moNhanKhach === false ||
+      (Number.isInteger(slot.slotDaDat) && Number.isInteger(slot.phutDaGiu)));
+  } catch {
+    return [];
+  }
+}
+
 async function loadSchedule() {
+  const load = ++scheduleLoad;
+  openSlots.value = [];
   loading.value = true;
   error.value = "";
   try {
@@ -696,8 +747,10 @@ async function loadSchedule() {
     if (props.admin && auth.isAdmin && Number.isInteger(filterEmployeeId.value) && filterEmployeeId.value > 0) {
       query.maNhanVien = filterEmployeeId.value;
     }
-    const res = await scheduleService.getWorkSchedule(query);
+    const [res, slots] = await Promise.all([scheduleService.getWorkSchedule(query), loadRosterSlots(query)]);
+    if (load !== scheduleLoad) return;
     if (!res.success) throw res;
+    openSlots.value = slots;
     items.value = res.data ?? [];
     if (!boardDays.value.includes(selectedCell.value.ngay)) {
       selectedCell.value = {
@@ -706,9 +759,9 @@ async function loadSchedule() {
       };
     }
   } catch (e) {
-    error.value = e.message || "Không tải được lịch làm việc.";
+    if (load === scheduleLoad) error.value = e.message || "Không tải được lịch làm việc.";
   } finally {
-    loading.value = false;
+    if (load === scheduleLoad) loading.value = false;
   }
 }
 
@@ -794,16 +847,27 @@ async function decide(item, quyetDinh, explicitReason) {
   }
 }
 
-async function cancelRegistration(item) {
+function openWithdrawal(item) {
+  error.value = "";
+  message.value = "";
+  withdrawTarget.value = item;
+}
+
+async function cancelRegistration(item, reason) {
   if (busy.value) return;
-  const lyDo = props.admin ? (window.prompt("Lý do hủy ca (tùy chọn):") ?? undefined) : undefined;
+  const lyDo = props.admin ? (window.prompt("Lý do hủy ca (tùy chọn):") ?? undefined) : reason || undefined;
   error.value = "";
   message.value = "";
   try {
     await cancelCmd.run({ maDangKy: item.maDangKy, lyDo }, scheduleService.cancelShiftRegistration);
+    withdrawTarget.value = null;
     message.value = props.admin ? "Đã hủy ca làm việc. Nhân viên có thể yêu cầu lại." : "Đã hủy yêu cầu ca đang chờ.";
     await loadSchedule();
   } catch (e) {
+    if (!props.admin && !cancelUncertain.value) {
+      withdrawTarget.value = null;
+      await loadSchedule();
+    }
     error.value = e.message || "Không thể hủy đăng ký ca.";
   }
 }

@@ -14,11 +14,116 @@ using Npgsql;
 using PetSpa.Core.Entities.Scheduling;
 using PetSpa.Core.Enums;
 using PetSpa.Tests.Care;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using PetSpa.Api.Data;
+using PetSpa.Core.Entities.Identity;
 
 namespace PetSpa.Tests.Scheduling;
 
 public class WorkScheduleConcurrencyTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task D16_D17_ApprovalAndWithdrawalOnlyFirstCommits(bool approveFirst)
+    {
+        await using var f = await SchedulingTestSupport.CreateAsync();
+        var row = await SchedulingTestSupport.RegistrationAsync(f, "staff1", ShiftRegistrationState.PENDING);
+        using var staff = await SchedulingTestSupport.ClientAsync(f, "staff1");
+        using var admin = await f.AdminClientAsync();
+        Task<HttpResponseMessage> Approve() => admin.PostAsJsonAsync($"/api/admin/shift-registrations/{row.Id}/decision",
+            new { requestId = Guid.NewGuid(), quyetDinh = "APPROVE" });
+        Task<HttpResponseMessage> Cancel() => staff.PostAsJsonAsync($"/api/internal/shift-registrations/{row.Id}/cancel",
+            new { requestId = Guid.NewGuid() });
+        await using var blocker = new NpgsqlConnection(f.Database.ConnectionString);
+        await blocker.OpenAsync();
+        await using var transaction = await blocker.BeginTransactionAsync();
+        await HoldEmployeeAsync(blocker, row.NhanVienId);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var first = approveFirst ? Approve() : Cancel();
+        Task<HttpResponseMessage> second;
+        try
+        {
+            await AssertBlockedAsync(f.Database.ConnectionString, [first], 1, timeout.Token);
+            second = approveFirst ? Cancel() : Approve();
+            await AssertBlockedAsync(f.Database.ConnectionString, [second], 2, timeout.Token);
+        }
+        finally { await transaction.RollbackAsync(); }
+        (await first).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await second).StatusCode.Should().Be(approveFirst ? HttpStatusCode.Conflict : HttpStatusCode.NotFound);
+        await using var db = f.Database.CreateContext();
+        var saved = await db.DangKyCaSet.SingleOrDefaultAsync(x => x.Id == row.Id);
+        if (approveFirst) saved!.TrangThai.Should().Be(ShiftRegistrationState.APPROVED);
+        else saved.Should().BeNull();
+        (await db.AuditLogSet.SingleAsync()).HanhDong.Should().Be(approveFirst ? "SHIFT_DECISION" : "SHIFT_CANCEL");
+    }
+
+    [Fact]
+    public async Task D18_DuplicateWithdrawalReplaysExactlyOnce()
+    {
+        await using var f = await SchedulingTestSupport.CreateAsync();
+        var row = await SchedulingTestSupport.RegistrationAsync(f, "staff1", ShiftRegistrationState.PENDING);
+        using var client = await SchedulingTestSupport.ClientAsync(f, "staff1");
+        var command = new { requestId = Guid.NewGuid() };
+        Task<HttpResponseMessage> Cancel() => client.PostAsJsonAsync($"/api/internal/shift-registrations/{row.Id}/cancel", command);
+        await using var blocker = new NpgsqlConnection(f.Database.ConnectionString);
+        await blocker.OpenAsync();
+        await using var transaction = await blocker.BeginTransactionAsync();
+        await HoldEmployeeAsync(blocker, row.NhanVienId);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var requests = new[] { Cancel(), Cancel() };
+        try { await AssertBlockedAsync(f.Database.ConnectionString, requests, 2, timeout.Token); }
+        finally { await transaction.RollbackAsync(); }
+        var responses = await Task.WhenAll(requests);
+        responses.Should().OnlyContain(x => x.StatusCode == HttpStatusCode.OK);
+        var snapshots = await Task.WhenAll(responses.Select(SchedulingTestSupport.DataAsync));
+        snapshots[0].GetRawText().Should().Be(snapshots[1].GetRawText());
+        await using var db = f.Database.CreateContext();
+        (await db.AuditLogSet.CountAsync(x => x.RequestId == command.requestId)).Should().Be(1);
+    }
+
+    private sealed class FailCancelAudit : SaveChangesInterceptor
+    {
+        public bool Triggered { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            var db = (PetSpaDbContext)eventData.Context!;
+            var audit = db.ChangeTracker.Entries<AuditLog>().SingleOrDefault(x =>
+                x.State == EntityState.Added && x.Entity.HanhDong == "SHIFT_CANCEL");
+            if (!Triggered && audit is not null)
+            {
+                (await db.DangKyCaSet.AnyAsync(x => x.Id == audit.Entity.DoiTuongId, cancellationToken)).Should().BeFalse();
+                Triggered = true;
+                throw new NpgsqlException("Test audit outage", new TimeoutException());
+            }
+            return result;
+        }
+    }
+
+    [Fact]
+    public async Task D19_AuditFailureRollsBackDeletedRegistration()
+    {
+        await using var f = await SchedulingTestSupport.CreateAsync();
+        var row = await SchedulingTestSupport.RegistrationAsync(f, "staff1", ShiftRegistrationState.PENDING);
+        var failure = new FailCancelAudit();
+        await using var host = f.Host.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddDbContext<PetSpaDbContext>(options => options.AddInterceptors(failure))));
+        using var staff = await SchedulingTestSupport.ClientAsync(f, "staff1");
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = staff.DefaultRequestHeaders.Authorization;
+        var command = new { requestId = Guid.NewGuid() };
+        Task<HttpResponseMessage> Cancel() => client.PostAsJsonAsync($"/api/internal/shift-registrations/{row.Id}/cancel", command);
+        (await Cancel()).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        failure.Triggered.Should().BeTrue();
+        await using var db = f.Database.CreateContext();
+        (await db.DangKyCaSet.SingleAsync(x => x.Id == row.Id)).TrangThai.Should().Be(ShiftRegistrationState.PENDING);
+        (await db.AuditLogSet.AnyAsync()).Should().BeFalse();
+        (await Cancel()).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await db.AuditLogSet.CountAsync()).Should().Be(1);
+    }
+
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, true)]
