@@ -12,11 +12,26 @@
 
 ## Global Constraints
 
-**Phiên 09 · Corrective Planning v2.** TL duyệt Q1–Q4 theo [review v2](../reviews/2026-12-20-final-business-completion/07-implementation-readiness-review-v2.md) và triage. Giữ HOLD implementation đến khi đủ các cổng dưới đây. Bảy tài liệu là một bộ. Checkbox dành cho phiên triển khai được phép. Không tự mở branch, commit, push, migration, sửa auth/CI, chạm demo hay đổi design/canonical trong phiên planning.
+**Phiên 09 · Corrective Planning v2.** TL duyệt Q1–Q4 theo [review v2](../reviews/2026-12-20-final-business-completion/07-implementation-readiness-review-v2.md) và triage. HOLD implementation của phiên này đã được thay bằng trạng thái 25/12 bên dưới. Bảy tài liệu là một bộ. Checkbox dành cho phiên triển khai được phép. Không tự mở branch, commit, push, migration, sửa auth/CI, chạm demo hay đổi design/canonical trong phiên planning.
 
-**Cập nhật 24/12.** F0 đã merge tại `49e5bc0`. Base để tách nhánh là integration `64d2024` hoặc SHA mới hơn đã kiểm lại. Các gạch dưới về root develop và "trước khi mở F0" là lịch sử, nhưng vẫn kiểm git status, worktree, PR mở và SHA trước mỗi lần tách nhánh. Bộ tài liệu gồm thêm spec 24/12 và [checklist TV3](../../qa/tv3-pre-push-checklist.md). Module mới G nhận phần đặt lịch theo spec 24/12.
+**Cập nhật 25/12.** Base để tách nhánh là integration `43860a4` hoặc SHA mới hơn đã kiểm lại.
 
-**Được giao ngay:** A1, B1, D2 và phần E không đụng đặt lịch hay đón sớm. C1 dùng handoff đã sửa ngày 24/12. Khi C đã ghép mà E chưa ghép, đơn Hotel có Spa ở nhiều ca không bấm READY được vì chưa có nút đánh dấu buổi: không đưa C lên demo một mình. O1–O4 và X1–X8 đã chốt ngày 24/12, G0–G3 chỉ còn đợi A, B, C ghép xong và TL xếp ngày riêng.
+|Module|Người làm|Trạng thái|
+|---|---|---|
+|F0|TV1|Đã ghép, `49e5bc0`|
+|C1|TV3|Đã ghép, [PR 99](https://github.com/kdr1416/SE310-spa-pet-and-hotel/pull/99)|
+|D2|TV3|Đã ghép, [PR 98](https://github.com/kdr1416/SE310-spa-pet-and-hotel/pull/98)|
+|A1–A3|TV1|Đã ghép, [PR 97](https://github.com/kdr1416/SE310-spa-pet-and-hotel/pull/97)|
+|B1–B3|TV2|**Làm ngay**, không còn phải đợi ai|
+|E1, E2|TV4|**Làm được với API của A, C, D** sau khi TL chốt giờ. Phần tiền đợi B. Ghép cuối|
+|G0|TV1|Khóa tới khi B ghép, cần TV2 và TV3 duyệt|
+|G2a → G1 → G2b → G3|TV2, TV1, TV2, TV4|Khóa, mở lần lượt sau G0|
+
+Thứ tự ghép còn lại: B → G0 → G2a → G1 → G2b → G3 → E. Chi tiết việc còn thiếu nằm ở mục "Trạng thái 25/12" trong handoff [TV2](final-handoffs/TV2-billing-checkout.md) và [TV4](final-handoffs/TV4-operations-frontend.md). C đã ghép mà E chưa ghép, nên đơn Hotel có Spa ở nhiều ca chưa bấm READY được từ giao diện: không đưa integration lên demo trước khi có E.
+
+**Cập nhật 24/12.** Các gạch dưới về root develop và "trước khi mở F0" là lịch sử, nhưng vẫn kiểm git status, worktree, PR mở và SHA trước mỗi lần tách nhánh. Bộ tài liệu gồm thêm spec 24/12 và [checklist TV3](../../qa/tv3-pre-push-checklist.md). Module mới G nhận phần đặt lịch theo spec 24/12.
+
+O1–O4 và X1–X8 đã chốt ngày 24/12. G0–G3 chỉ còn đợi B ghép xong và TL xếp ngày riêng.
 
 - Root develop 035de7d (+2/−17 với origin/develop), 34 worktree kể cả root, nhánh integration local đang dùng trong .claude/worktrees/sprint3-enterprise ở 393509c. Không dùng cả hai làm base. Git status có tài liệu untracked, kể cả sáu đầu vào. Bàn giao bản đọc cùng phiên bản ngoài checkout nếu chưa được phép đưa vào Git.
 - **FR-V2-003 · Preflight 20/12/2026, khoảng 23h32 VN.** Sau lỗi HTTPS 443 và REST timeout, curl đọc GitHub REST kdr1416/SE310-spa-pet-and-hotel thành công. Branch detail và branches?per_page=100 cùng trả feat/sprint3-enterprise-readiness = 0682c92d30d529a9c24b17797777d3f7ed2142b3 (#93). git ls-remote --heads xác nhận lại cùng SHA và 74 heads. pulls?state=open&per_page=100 trả 0 PR, không trùng sáu tên dưới đây trên remote hay refs local/cache. HEAD server trùng origin/feat/sprint3-enterprise-readiness và baseline, diff rỗng. Nhánh local chậm 175 commit. Kết quả chỉ đúng tại thời điểm đọc. Phát cùng phiên bản master, F0, TV1–4, matrix, design, review và audit tham chiếu vì có file untracked.
@@ -41,7 +56,7 @@
 - [ ] Cuối ngày 1, 3 và trước bàn giao ngày 5 so giờ còn lại theo từng người, SHA thực có và lịch review. Nếu thiếu, TL giữ HOLD phần phụ thuộc. Tái dùng E16, index, fixture, bỏ tách form và mọi P1 trước. Nếu vẫn thiếu, trình PO lịch khác hoặc cắt nguyên luồng có khóa thao tác và tính lại toàn bộ. Không tự giảm scope hay dùng ngày freeze. Không coi proof thất bại là giờ tiết kiệm.
 - [ ] D6–12 mỗi TV 35h ở mức 5h/ngày. Dự toán 93/140h gồm 14h ghép, 28h G5, 18h G6, 24h corrective/RC và 9h smoke bổ sung. TV1 22h, TV2 25h, TV3 20h, TV4 26h. TV2 thêm 2h D6 + 1h D7, TV4 thêm 3h mỗi ngày D6–7. G2 module vẫn bắt buộc trước merge. Không chuyển test chặn đặt/nhận sang sau khi ghi demo. 47h dư theo tổng không bù được thời gian hai đêm.
 
-**Giờ sau bổ sung 24/12.** Bảng trên chưa tính việc thêm ở C1, E1, E2 và module G. TL cùng TV3, TV4 xác nhận lại giờ C1, E1, E2 trước khi hai người bắt đầu các phần đó. Nếu vượt 32,5h thì dời việc, không cắt test. G không nằm trong 126h và cần ngày riêng (O3). Không lấy 47h đệm của ngày 6–12 cho G.
+**Giờ sau bổ sung 24/12.** Bảng trên chưa tính việc thêm ở C1, E1, E2 và module G. C1 đã xong. TL cùng TV4 xác nhận lại giờ E1, E2 trước khi bắt đầu. Nếu vượt 32,5h thì dời việc, không cắt test. G không nằm trong 126h và cần ngày riêng (O3). Không lấy 47h đệm của ngày 6–12 cho G.
 
 P0 theo §3 và §8 gồm cả giữ lịch sử REJECTED, privacy và fallback ngân hàng. P1 ngoài lịch cam kết. P2 AC07/21/22/27/28 và reset file để ngoài sprint. Deferred gồm đăng ký lại AC26, global search, đổi URL, dashboard mới, bulk, phòng vật lý, bank automation, Playwright mới, prepare-qa, TEMPLATE và fixture framework. O-021 giữ lịch sử invoice P0, xem trước giấy tiêm W2-E2 Deferred, reset file W2-E3 P2.
 
