@@ -29,6 +29,7 @@ namespace PetSpa.Tests.Booking;
 public sealed class BookingManagementEndpointTests
 {
     private const string Bookings = "/api/internal/bookings";
+    private const string HotelStays = "/api/internal/hotel-stays";
     private const string Tracking = "/api/tracking/lookup";
     private const string Phone = "0901234567";
     private const string TrackingCode = "TRK-1111";
@@ -538,6 +539,171 @@ public sealed class BookingManagementEndpointTests
         Assert.Null(reset.KhoaDen);
     }
 
+    [Fact]
+    public async Task HotelStays_RequireExplicitApprovalGrantEvenForAdmin()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        const string route = $"{HotelStays}?nhom=DANG_O";
+        await ErrorAsync(await fixture.Public.GetAsync(route), HttpStatusCode.Unauthorized, "UNAUTHENTICATED");
+        await DataAsync(await fixture.Staff.GetAsync(route));
+        await DataAsync(await fixture.Admin.GetAsync(route));
+
+        await using (var db = fixture.Database.CreateContext())
+        {
+            db.Add(new Quyen { MaQuyen = "BOOKING_READ", TenQuyen = "Xem đơn" });
+            db.AddRange(new NhanVienQuyen { NhanVienId = 3, MaQuyen = "BOOKING_READ", CapBoiId = 2 },
+                new NhanVienQuyen { NhanVienId = 2, MaQuyen = "BOOKING_READ", CapBoiId = 2 });
+            await db.SaveChangesAsync();
+            await db.NhanVienQuyenSet.Where(grant => grant.NhanVienId == 2 && grant.MaQuyen == "BOOKING_APPROVE")
+                .ExecuteDeleteAsync();
+        }
+        await ErrorAsync(await fixture.Unprivileged.GetAsync(route), HttpStatusCode.Forbidden, "FORBIDDEN");
+        await ErrorAsync(await fixture.Admin.GetAsync(route), HttpStatusCode.Forbidden, "FORBIDDEN");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("nhom=")]
+    [InlineData("nhom=dang_o")]
+    [InlineData("nhom=TAT_CA")]
+    [InlineData("nhom=DANG_O&trang=0")]
+    [InlineData("nhom=DANG_O&kichThuocTrang=0")]
+    [InlineData("nhom=DANG_O&kichThuocTrang=101")]
+    public async Task HotelStays_RejectInvalidGroupOrPage(string query)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await ErrorAsync(await fixture.Staff.GetAsync($"{HotelStays}?{query}"), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
+    }
+
+    [Fact]
+    public async Task HotelStays_GroupPetsByPhysicalPresenceAndClinicDate()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await SeedHotelStaysAsync(fixture.Database);
+
+        // Same return date sorts by ID, not by the return instant (13 leaves later in the day than 14).
+        var staying = await StaysAsync(fixture.Staff, "DANG_O");
+        Assert.Equal([12, 13, 14, 26, 10, 11, 22], StayIds(staying));
+        // 23 arrives today but leaves on 05/01, after 25 (02/01).
+        await AssertStaysAsync(fixture.Staff, "NHAN_HOM_NAY", [18, 25, 23]);
+        await AssertStaysAsync(fixture.Staff, "TRA_HOM_NAY", [13, 14, 26]);
+        await AssertStaysAsync(fixture.Staff, "QUA_HAN", [12]);
+
+        var items = staying["items"]!.AsArray().ToDictionary(item => (int)item!["maChiTietDon"]!, item => item!);
+        var receivedYesterday = items[10];
+        Assert.Equal(10, (int?)receivedYesterday["maDon"]);
+        Assert.Equal("Bé 10", (string?)receivedYesterday["tenThuCung"]);
+        Assert.Equal("Phòng A", (string?)receivedYesterday["tenLoaiPhong"]);
+        Assert.Equal("2034-12-31", (string?)receivedYesterday["ngayNhan"]);
+        Assert.Equal("2035-01-02", (string?)receivedYesterday["ngayTra"]);
+        Assert.Equal(Now.AddHours(-15), (DateTimeOffset?)receivedYesterday["checkInAt"]);
+        Assert.Equal("WAITING", (string?)receivedYesterday["trangThai"]);
+        Assert.Equal("Nhân viên 1", (string?)receivedYesterday["tenNhanVienPhuTrach"]);
+        Assert.False((bool?)receivedYesterday["choTraLai"]);
+        Assert.False((bool?)receivedYesterday["quaHan"]);
+        Assert.Equal("CANCELLED", (string?)items[11]["trangThai"]);
+        Assert.Null(items[11]["tenNhanVienPhuTrach"]);
+        Assert.Equal([11], items.Where(item => (bool)item.Value["choTraLai"]!).Select(item => item.Key));
+        Assert.Equal([12], items.Where(item => (bool)item.Value["quaHan"]!).Select(item => item.Key));
+        // 17:30 UTC on 31/12 is already 01/01 at the clinic.
+        Assert.Equal("2035-01-01", (string?)items[26]["ngayTra"]);
+
+        fixture.Clock.Now = new DateTimeOffset(2035, 1, 1, 16, 59, 59, TimeSpan.Zero);
+        await AssertStaysAsync(fixture.Staff, "QUA_HAN", [12]);
+        fixture.Clock.Now = new DateTimeOffset(2035, 1, 1, 17, 0, 0, TimeSpan.Zero);
+        await AssertStaysAsync(fixture.Staff, "QUA_HAN", [12, 13, 14, 26]);
+        await AssertStaysAsync(fixture.Staff, "TRA_HOM_NAY", [10]);
+        await AssertStaysAsync(fixture.Staff, "NHAN_HOM_NAY", [20]);
+    }
+
+    [Fact]
+    public async Task HotelStays_PageInDatabaseWithoutQueriesPerPet()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await SeedHotelStaysAsync(fixture.Database);
+
+        var defaults = await StaysAsync(fixture.Staff, "DANG_O");
+        Assert.Equal((1, 20, 7), ((int)defaults["trang"]!, (int)defaults["kichThuocTrang"]!, (int)defaults["tongSo"]!));
+        var second = await StaysAsync(fixture.Staff, "DANG_O&trang=2&kichThuocTrang=3");
+        Assert.Equal([26, 10, 11], StayIds(second));
+        Assert.Equal((2, 3, 7), ((int)second["trang"]!, (int)second["kichThuocTrang"]!, (int)second["tongSo"]!));
+        var pastEnd = await StaysAsync(fixture.Staff, "DANG_O&trang=2147483647&kichThuocTrang=100");
+        Assert.Empty(StayIds(pastEnd));
+        Assert.Equal(7, (int?)pastEnd["tongSo"]);
+
+        fixture.Commands.Texts.Clear();
+        await StaysAsync(fixture.Staff, "DANG_O&kichThuocTrang=1");
+        var single = fixture.Commands.Texts.Count;
+        Assert.Contains(fixture.Commands.Texts, sql => sql.Contains("LIMIT", StringComparison.Ordinal)
+            && sql.Contains("loai_phong", StringComparison.Ordinal));
+        fixture.Commands.Texts.Clear();
+        await StaysAsync(fixture.Staff, "DANG_O");
+        Assert.Equal(single, fixture.Commands.Texts.Count);
+    }
+
+    [Fact]
+    public async Task Detail_AddsInternalStayFieldsWithoutLeakingThemToSharedResponses()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await using (var db = fixture.Database.CreateContext())
+        {
+            await db.ChiTietDonSet.Where(pet => pet.Id == 1).ExecuteUpdateAsync(pets => pets
+                .SetProperty(pet => pet.SoDemChot, 2).SetProperty(pet => pet.CheckInAt, Now));
+            await db.DichVuTrongDonSet.Where(line => line.ChiTietDonId == 1 && line.KhungGioId == 3)
+                .ExecuteUpdateAsync(lines => lines.SetProperty(line => line.LaPhatSinh, true));
+            // A bare proof log has no matching audit, so it must never be offered as usable.
+            db.Add(Log(1, "CARE_EARLY_PROOF", "care/unaudited.jpg", "proof"));
+            await db.SaveChangesAsync();
+        }
+
+        var detail = await DataAsync(await fixture.Staff.GetAsync($"{Bookings}/1"));
+        Assert.False((bool?)detail["choPhepGhiNhanTienMuon"]);
+        Assert.Equal(Now.AddHours(4), (DateTimeOffset?)detail["mocCuoiCa"]);
+        var stayed = detail["thuCung"]![0]!;
+        Assert.Equal(2, (int?)stayed["soDemChot"]);
+        Assert.Equal(Now, (DateTimeOffset?)stayed["checkInAt"]);
+        Assert.Null(stayed["maBangChungSanSang"]);
+        var lines = stayed["dichVu"]!.AsArray();
+        Assert.Equal([false, false, true], lines.Select(line => (bool)line!["laPhatSinh"]!));
+        Assert.Equal(["2035-01-01", "2035-01-01", "2034-12-31"], lines.Select(line => (string?)line!["ngay"]));
+        Assert.Equal(["Ca 2", "Ca 2", "Ca 3"], lines.Select(line => (string?)line!["tenCa"]));
+        var notArrived = detail["thuCung"]![1]!;
+        Assert.Null(notArrived["soDemChot"]);
+        Assert.Null(notArrived["checkInAt"]);
+
+        var list = await DataAsync(await fixture.Staff.GetAsync(Bookings));
+        var confirmed = await DataAsync(await fixture.Staff.PostAsJsonAsync($"{Bookings}/1/confirm", Command()));
+        foreach (var field in new[] { "choPhepGhiNhanTienMuon", "maBangChungSanSang", "laPhatSinh", "soDemChot", "checkInAt" })
+        {
+            Assert.DoesNotContain(field, list.ToJsonString(), StringComparison.Ordinal);
+            Assert.DoesNotContain(field, confirmed.ToJsonString(), StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    public async Task Detail_ReportsWhetherALateDepositReceiptCanBeRecorded(bool hasDeposit, bool received, bool expected)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await using (var db = fixture.Database.CreateContext())
+        {
+            await db.DonDatLichSet.Where(booking => booking.Id == 1).ExecuteUpdateAsync(bookings => bookings
+                .SetProperty(booking => booking.TrangThai, BookingState.CANCELLED)
+                .SetProperty(booking => booking.LoaiHuy, CancellationType.CUSTOMER_CANCELLED));
+            if (hasDeposit)
+                db.Add(new TienCoc { DonDatLichId = 1, CoSoTinhSnapshot = 100_000m, TyLe = 0.30m, SoTienYeuCau = 30_000m,
+                    HetHanAt = Now, TrangThaiYeuCau = DepositRequestState.HUY, KetThucAt = Now });
+            if (received)
+                await db.ChiTietDonSet.Where(pet => pet.Id == 1).ExecuteUpdateAsync(pets => pets
+                    .SetProperty(pet => pet.CheckInAt, Now));
+            await db.SaveChangesAsync();
+        }
+        var detail = await DataAsync(await fixture.Staff.GetAsync($"{Bookings}/1"));
+        Assert.Equal(expected, (bool?)detail["choPhepGhiNhanTienMuon"]);
+    }
+
     private static object Command() => new { requestId = Guid.NewGuid() };
     private static object Cancel(string type) => new
     {
@@ -546,6 +712,70 @@ public sealed class BookingManagementEndpointTests
     private static Task<HttpResponseMessage> LookupAsync(HttpClient client, string phone, string code) =>
         client.PostAsJsonAsync(Tracking, new { soDienThoai = phone, trackingCode = code });
     private static int[] BookingIds(JsonNode data) => data["items"]!.AsArray().Select(row => (int)row!["maDon"]!).ToArray();
+
+    private static async Task<JsonNode> StaysAsync(HttpClient client, string group) =>
+        await DataAsync(await client.GetAsync($"{HotelStays}?nhom={group}"));
+    private static async Task AssertStaysAsync(HttpClient client, string group, int[] expected) =>
+        Assert.Equal(expected, StayIds(await StaysAsync(client, group)));
+    private static int[] StayIds(JsonNode data) =>
+        data["items"]!.AsArray().Select(row => (int)row!["maChiTietDon"]!).ToArray();
+
+    // Today is 2035-01-01 at the clinic. Each pet ID matches its booking ID, except 23, which shares booking 22.
+    private static async Task SeedHotelStaysAsync(PostgresTestDatabase database)
+    {
+        await using var db = database.CreateContext();
+        db.Add(new LoaiPhong { Id = 1, TenPhong = "Phòng A", GiaMoiDem = 200_000m, SoLuongPhong = 50, IsActive = true });
+        db.Add(new KhungGioDatLich { Id = 4, Ngay = new DateOnly(2035, 1, 2), CaLamViecId = 1, MoNhanKhach = true,
+            TongSlot = 10, TranPhut = 180 });
+        const int today = 1, yesterday = 3, tomorrow = 4;
+        var arrived = Now.AddHours(-15);
+
+        Stay(10, yesterday, 2, BookingState.IN_PROGRESS, PetCareState.WAITING, arrived);
+        Stay(11, yesterday, 3, BookingState.IN_PROGRESS, PetCareState.CANCELLED, arrived).NhanVienId = null;
+        Stay(12, yesterday, 0, BookingState.IN_PROGRESS, PetCareState.READY, arrived, endHour: 20);
+        Stay(13, yesterday, 1, BookingState.IN_PROGRESS, PetCareState.IN_PROGRESS, arrived, endHour: 19);
+        Stay(14, yesterday, 1, BookingState.IN_PROGRESS, PetCareState.PAUSED, arrived);
+        Stay(15, yesterday, 1, BookingState.COMPLETED, PetCareState.DONE, arrived).BanGiaoAt = Now;
+        Stay(16, yesterday, 1, BookingState.CANCELLED, PetCareState.CANCELLED, arrived).TraLaiAt = Now;
+        Stay(17, yesterday, 1, BookingState.IN_PROGRESS, PetCareState.WAITING, arrived).LoaiPhongId = null;
+        Stay(18, today, 2, BookingState.CONFIRMED, PetCareState.NOT_ARRIVED);
+        Stay(19, today, 2, BookingState.PENDING, PetCareState.NOT_ARRIVED);
+        Stay(20, tomorrow, 3, BookingState.CONFIRMED, PetCareState.NOT_ARRIVED);
+        Stay(21, today, 2, BookingState.IN_PROGRESS, PetCareState.NOT_ARRIVED);
+        var shared = Stay(22, today, 5, BookingState.IN_PROGRESS, PetCareState.WAITING, Now).DonDatLich;
+        shared.ChiTietDonDonDatLichItems.Add(Pet(23, PetCareState.NOT_ARRIVED, null));
+        Invoice(Stay(24, today, 2, BookingState.CONFIRMED, PetCareState.NOT_ARRIVED), InvoiceState.UNPAID);
+        Invoice(Stay(25, today, 2, BookingState.CONFIRMED, PetCareState.NOT_ARRIVED), InvoiceState.REVOKED);
+        Stay(26, yesterday, 1, BookingState.IN_PROGRESS, PetCareState.WAITING, arrived)
+            .DonDatLich.KetThucDuKien = new DateTimeOffset(2034, 12, 31, 17, 30, 0, TimeSpan.Zero);
+        Stay(27, today, 2, BookingState.CONFIRMED, PetCareState.CANCELLED);
+        await db.SaveChangesAsync();
+
+        ChiTietDon Stay(int id, int slot, int returnDay, BookingState state, PetCareState care,
+            DateTimeOffset? checkIn = null, int endHour = 11)
+        {
+            var end = new DateTimeOffset(2034, 12, 31, endHour - 7, 0, 0, TimeSpan.Zero).AddDays(returnDay);
+            var pet = Pet(id, care, checkIn);
+            pet.DonDatLich = new DonDatLich
+            {
+                Id = id, RequestId = Guid.NewGuid(), TrackingCode = $"STAY-{id}", KhachHangId = 1, TenNguoiDat = "Khách",
+                EmailSnapshot = "stay@example.com", SoDienThoaiSnapshot = Phone, KhungGioId = slot, TrangThai = state,
+                BatDauDuKien = arrived.AddHours(-12), KetThucDuKien = end, CreatedAt = Now
+            };
+            db.Add(pet);
+            return pet;
+        }
+
+        static ChiTietDon Pet(int id, PetCareState care, DateTimeOffset? checkIn) => new()
+        {
+            Id = id, TenPetSnapshot = $"Bé {id}", CanNangKhaiBao = 5, NhanVienId = 1, LoaiPhongId = 1,
+            TrangThaiChamSoc = care, CheckInAt = checkIn,
+            ThuCung = new ThuCung { Id = id, KhachHangId = 1, LoaiPet = PetType.CHO, TenThuCung = $"Bé {id}", CanNang = 5 }
+        };
+
+        static void Invoice(ChiTietDon pet, InvoiceState state) => pet.DonDatLich.HoaDonDonDatLichItems.Add(
+            new HoaDon { MaHoaDon = $"HD-{pet.Id}", TrangThai = state, TaoBoiId = 1 });
+    }
 
     private static async Task<JsonNode> DataAsync(HttpResponseMessage response)
     {
@@ -582,6 +812,7 @@ public sealed class BookingManagementEndpointTests
         public TestEmail Email { get; }
         public SlotLockGate SlotLock { get; } = new();
         public TrackingReadGate TrackingRead { get; } = new();
+        public CommandLog Commands { get; } = new();
         public HttpClient Staff { get; }
         public HttpClient Admin { get; }
         public HttpClient Unprivileged { get; }
@@ -601,7 +832,7 @@ public sealed class BookingManagementEndpointTests
                     services.AddSingleton<IFileStorageService>(Storage);
                     services.AddSingleton<IEmailSender>(Email);
                     services.AddSingleton<IOutboxEmailSender>(Email);
-                    services.AddDbContext<PetSpaDbContext>((_, options) => options.AddInterceptors(SlotLock, TrackingRead));
+                    services.AddDbContext<PetSpaDbContext>((_, options) => options.AddInterceptors(SlotLock, TrackingRead, Commands));
                 });
             });
             Staff = CreateClient(Employee(1));
@@ -771,6 +1002,19 @@ public sealed class BookingManagementEndpointTests
                 await Resume.Task.WaitAsync(cancellationToken);
             }
             return result;
+        }
+    }
+
+    private sealed class CommandLog : DbCommandInterceptor
+    {
+        public ConcurrentQueue<string> Texts { get; } = new();
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Texts.Enqueue(command.CommandText);
+            return ValueTask.FromResult(result);
         }
     }
 

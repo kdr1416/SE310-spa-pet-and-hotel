@@ -674,7 +674,11 @@ public sealed class Issue17EndpointTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
         var rawPayload = await response.Content.ReadAsStringAsync();
-        AssertLegacyShape(rawPayload);
+        // A3 exposes the stay fields on E10b only; health notes and the Hotel return date stay out of it.
+        foreach (var field in new[] { "maBangChungSanSang", "laPhatSinh", "choPhepGhiNhanTienMuon", "soDemChot", "checkInAt" })
+            rawPayload.Should().Contain($"\"{field}\":");
+        foreach (var field in new[] { "ghiChuSucKhoe", "ghiChuDiUng", "ngayTraHotel" })
+            rawPayload.Should().NotContain(field);
         var json = JsonSerializer.Deserialize<ApiResponse<BookingResponse>>(rawPayload, JsonOptions);
         json.Should().NotBeNull();
         json!.Success.Should().BeTrue();

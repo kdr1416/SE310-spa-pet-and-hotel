@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -131,10 +132,22 @@ public sealed class Sprint2HotelComboFlowTests
             new { requestId = Guid.NewGuid(), xacNhanHoanTatSom = true, maDichVuDaLam = Array.Empty<int>() }, "anh", HttpStatusCode.Created);
         Assert.Equal("CARE_EARLY_PROOF", miloProof.LoaiNhatKy);
         Assert.StartsWith("https://photo.test/sign/", miloProof.AnhUrl);
+        var internalDetail = await f.InternalDetailAsync(booking.MaDon);
+        Assert.False((bool?)internalDetail["choPhepGhiNhanTienMuon"]);
+        var internalMilo = PetNode(internalDetail, milo.MaChiTietDon);
+        Assert.Equal(miloProof.MaNhatKy, (int?)internalMilo["maBangChungSanSang"]);
+        Assert.Equal(2, (int?)internalMilo["soDemChot"]);
+        Assert.Equal(f.Clock.UtcNow, (DateTimeOffset?)internalMilo["checkInAt"]);
+        var internalNau = PetNode(internalDetail, nau.MaChiTietDon);
+        Assert.Null(internalNau["maBangChungSanSang"]);
+        Assert.Equal([extra.MaDichVuTrongDon], internalNau["dichVu"]!.AsArray()
+            .Where(line => (bool)line!["laPhatSinh"]!).Select(line => (int)line!["maDichVuTrongDon"]!));
+        Assert.All(internalNau["dichVu"]!.AsArray(), line => Assert.Equal("2026-11-20", (string?)line!["ngay"]));
         var miloReady = await ReadAsync<BookingPet>(await f.Reception.PostAsJsonAsync(
             $"/api/internal/booking-pets/{milo.MaChiTietDon}/early-ready",
             new { requestId = Guid.NewGuid(), lyDo = "Khách xác nhận đón sớm", maNhatKy = miloProof.MaNhatKy, maDichVuBo = Array.Empty<int>() }));
         Assert.Equal("READY", miloReady.TrangThai);
+        Assert.Null(PetNode(await f.InternalDetailAsync(booking.MaDon), milo.MaChiTietDon)["maBangChungSanSang"]);
 
         var nauReady = await f.CareAsync(nau.MaChiTietDon, "READY");
         Assert.Equal("READY", nauReady.TrangThai);
@@ -200,10 +213,12 @@ public sealed class Sprint2HotelComboFlowTests
         await f.AssertStateAsync(booking.MaDon, BookingState.IN_PROGRESS); // Payment does not hand over Milo.
         await ErrorAsync(await f.Admin.PostAsJsonAsync($"/api/internal/invoices/{paid.MaHoaDon}/withdraw",
             Reason("Không được thu hồi hóa đơn đã thu tiền")), HttpStatusCode.Conflict, "INVALID_TRANSITION");
+        Assert.Equal([milo.MaChiTietDon], await f.StayingPetsAsync()); // Nâu is Spa-only and never a Hotel stay.
         var done = await ReadAsync<BookingPet>(await f.Reception.PostAsJsonAsync(
             $"/api/internal/booking-pets/{milo.MaChiTietDon}/handover",
             new { requestId = Guid.NewGuid(), xacNhanDaNhan = true })); // E19
         Assert.Equal("DONE", done.TrangThai);
+        Assert.Empty(await f.StayingPetsAsync());
         await f.AssertStateAsync(booking.MaDon, BookingState.COMPLETED);
         await using var final = f.Database.CreateContext();
         var invoices = await final.HoaDonSet.Include(i => i.CtHoaDonHoaDonItems).Where(i => i.DonDatLichId == booking.MaDon).ToListAsync();
@@ -246,6 +261,7 @@ public sealed class Sprint2HotelComboFlowTests
         var cancelled = await f.CancelAsync(milo.MaChiTietDon, 1, [bath.MaThanhPhan]);
         Assert.Equal("CANCELLED", cancelled.TrangThai);
         Assert.Null(cancelled.TraLaiAt); // Still physically in the clinic.
+        Assert.Equal([milo.MaChiTietDon], await f.StayingPetsAsync(awaitingReturn: true));
         var detail = await f.DetailAsync(booking.MaDon);
         Assert.Equal(400_000m, detail.TongTamTinh); // 1 * 250k room + retail bath 150k, not the full 350k combo.
         Assert.Equal(510_000m, detail.TienCoc!.ThucNhan);
@@ -297,6 +313,7 @@ public sealed class Sprint2HotelComboFlowTests
             $"/api/internal/booking-pets/{milo.MaChiTietDon}/return-cancelled", Command())); // E49
         Assert.Equal("CANCELLED", returned.TrangThai);
         Assert.Equal(f.Clock.UtcNow, returned.TraLaiAt);
+        Assert.Empty(await f.StayingPetsAsync());
         await f.AssertStateAsync(booking.MaDon, BookingState.CANCELLED); // M2-05
         await using var final = f.Database.CreateContext();
         var savedPets = await final.ChiTietDonSet.Where(p => p.DonDatLichId == booking.MaDon).ToListAsync();
@@ -341,8 +358,20 @@ public sealed class Sprint2HotelComboFlowTests
         var pet = Assert.Single(booking.ThuCung);
         await f.CheckinAsync(pet.MaChiTietDon, f.TechnicianId);
         await f.CareAsync(pet.MaChiTietDon, "START");
+        var staleProof = await PostFormAsync<CareLog>(f.Technician, $"/api/internal/booking-pets/{pet.MaChiTietDon}/care-logs",
+            new { requestId = Guid.NewGuid(), xacNhanHoanTatSom = true, maDichVuDaLam = Array.Empty<int>() }, "anh", HttpStatusCode.Created);
+        Assert.Equal(staleProof.MaNhatKy,
+            (int?)PetNode(await f.InternalDetailAsync(booking.MaDon), pet.MaChiTietDon)["maBangChungSanSang"]);
+        foreach (var assignee in new[] { f.AdminId, f.TechnicianId })
+        {
+            await ReadAsync<BookingPet>(await f.Reception.PutAsJsonAsync($"/api/internal/booking-pets/{pet.MaChiTietDon}/assignment",
+                new { requestId = Guid.NewGuid(), maNhanVien = assignee, lyDo = "Đổi người phụ trách" }));
+            Assert.Null(PetNode(await f.InternalDetailAsync(booking.MaDon), pet.MaChiTietDon)["maBangChungSanSang"]);
+        }
         var hotelProof = await PostFormAsync<CareLog>(f.Technician, $"/api/internal/booking-pets/{pet.MaChiTietDon}/care-logs",
             new { requestId = Guid.NewGuid(), xacNhanHoanTatSom = true, maDichVuDaLam = Array.Empty<int>() }, "anh", HttpStatusCode.Created);
+        Assert.Equal(hotelProof.MaNhatKy,
+            (int?)PetNode(await f.InternalDetailAsync(booking.MaDon), pet.MaChiTietDon)["maBangChungSanSang"]);
         var hotelReady = await ReadAsync<BookingPet>(await f.Reception.PostAsJsonAsync(
             $"/api/internal/booking-pets/{pet.MaChiTietDon}/early-ready",
             new { requestId = Guid.NewGuid(), lyDo = "Khách xác nhận đón sớm", maNhatKy = hotelProof.MaNhatKy, maDichVuBo = Array.Empty<int>() }));
@@ -477,6 +506,9 @@ public sealed class Sprint2HotelComboFlowTests
         using var form = Form(payload, photoField);
         return await ReadAsync<T>(await client.PostAsync(path, form), status);
     }
+
+    private static JsonNode PetNode(JsonNode booking, int petId) =>
+        Assert.Single(booking["thuCung"]!.AsArray(), pet => (int?)pet!["maChiTietDon"] == petId)!;
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response, HttpStatusCode status = HttpStatusCode.OK) where T : class
     {
@@ -635,6 +667,16 @@ public sealed class Sprint2HotelComboFlowTests
             await Reception.PostAsJsonAsync($"/api/internal/bookings/{id}/confirm", Command()))).TrangThai);
 
         public Task<BookingResponse> DetailAsync(int id) => ReadAsync<BookingResponse>(Reception.GetAsync($"/api/internal/bookings/{id}"));
+
+        public Task<JsonObject> InternalDetailAsync(int id) => ReadAsync<JsonObject>(Reception.GetAsync($"/api/internal/bookings/{id}"));
+
+        public async Task<int[]> StayingPetsAsync(bool awaitingReturn = false)
+        {
+            var page = await ReadAsync<JsonObject>(Reception.GetAsync("/api/internal/hotel-stays?nhom=DANG_O"));
+            var items = page["items"]!.AsArray();
+            Assert.All(items, item => Assert.Equal(awaitingReturn, (bool?)item!["choTraLai"]));
+            return items.Select(item => (int)item!["maChiTietDon"]!).ToArray();
+        }
 
         public Task<BookingPet> CheckinAsync(int petId, int assignee, string fur = "BINH_THUONG") =>
             PostFormAsync<BookingPet>(Reception, $"/api/internal/booking-pets/{petId}/check-in", new

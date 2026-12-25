@@ -41,6 +41,60 @@ public static class BookingProjection
             riskBadge,
             booking.MocCuoiCa);
 
+    // E10b only. Shared BookingPet/OrderService stay free of these fields so public responses cannot leak them.
+    internal static InternalBookingDetailResponse ProjectInternalDetail(
+        DonDatLich booking, IConfiguration configuration, IReadOnlyDictionary<int, int> usableProofs,
+        CustomerRiskBadgeDto? riskBadge)
+    {
+        var current = ProjectCurrent(booking, configuration, includeInternalDetails: true);
+        var entities = booking.ChiTietDonDonDatLichItems.ToDictionary(pet => pet.Id);
+        var pets = current.ThuCung.Select(pet =>
+        {
+            var entity = entities[pet.MaChiTietDon];
+            var lines = entity.DichVuTrongDonChiTietDonItems.ToDictionary(line => line.Id);
+            return new InternalBookingPet
+            {
+                MaChiTietDon = pet.MaChiTietDon,
+                MaThuCung = pet.MaThuCung,
+                TenThuCung = pet.TenThuCung,
+                TrangThai = pet.TrangThai,
+                CanNangChot = pet.CanNangChot,
+                SizeThucTe = pet.SizeThucTe,
+                SizeChot = pet.SizeChot,
+                TinhTrangLong = pet.TinhTrangLong,
+                MaLoaiPhong = pet.MaLoaiPhong,
+                TenNhanVienPhuTrach = pet.TenNhanVienPhuTrach,
+                NhatKy = pet.NhatKy,
+                NhanSom = pet.NhanSom,
+                BanGiaoAt = pet.BanGiaoAt,
+                TraLaiAt = pet.TraLaiAt,
+                SoDemChot = entity.SoDemChot,
+                CheckInAt = entity.CheckInAt,
+                MaBangChungSanSang = usableProofs.TryGetValue(entity.Id, out var proofId) ? proofId : null,
+                DichVu = pet.DichVu.Select(service => new InternalOrderService
+                {
+                    MaDichVuTrongDon = service.MaDichVuTrongDon,
+                    MaDichVu = service.MaDichVu,
+                    MaCombo = service.MaCombo,
+                    MaKhungGio = service.MaKhungGio,
+                    TenDichVu = service.TenDichVu,
+                    TrangThai = service.TrangThai,
+                    SizeChot = service.SizeChot,
+                    GiaChot = service.GiaChot,
+                    ThanhPhan = service.ThanhPhan,
+                    LaPhatSinh = lines[service.MaDichVuTrongDon].LaPhatSinh,
+                    Ngay = lines[service.MaDichVuTrongDon].KhungGio.Ngay,
+                    TenCa = lines[service.MaDichVuTrongDon].KhungGio.CaLamViec.TenCa
+                }).ToList()
+            };
+        }).ToArray();
+
+        return new InternalBookingDetailResponse(
+            current.MaDon, current.TrackingCode, current.TrangThai, current.BatDauDuKien, current.KetThucDuKien,
+            current.LienHe, current.TongTamTinh, pets, current.TienCoc, current.HoaDon, current.EmailDelivery,
+            DepositAccounting.CanRecordLateReceipt(booking), current.PhuPhi, riskBadge, booking.MocCuoiCa);
+    }
+
     public static BookingResponse Project(DonDatLich booking, InvoiceResponseDto? invoice = null, bool includeInternalDetails = false)
     {
         var amounts = DepositAccounting.Calculate(booking);

@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PetSpa.Api.Data;
+using PetSpa.Api.Services.Care;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Notification;
@@ -76,33 +77,103 @@ public sealed class BookingManagementService(
         }
     }
 
-    public async Task<ApiResponse<InternalBookingResponse>> GetByIdAsync(
+    public async Task<ApiResponse<PageHotelStay>> ListHotelStaysAsync(
+        HotelStayQuery query, int actorId, CancellationToken cancellationToken)
+    {
+        if (query.Nhom is not ("DANG_O" or "NHAN_HOM_NAY" or "TRA_HOM_NAY" or "QUA_HAN"))
+            return ApiResponse<PageHotelStay>.Fail("Nhóm lưu trú không hợp lệ.", "VALIDATION_FAILED");
+
+        try
+        {
+            // Unlike the booking routes, this list needs the explicit grant: ADMIN does not bypass it.
+            if (!await db.NhanVienSet.AsNoTracking().AnyAsync(employee => employee.Id == actorId && employee.IsActive &&
+                    employee.NhanVienQuyenNhanVienItems.Any(grant => grant.MaQuyen == Permission), cancellationToken))
+                return Forbidden<PageHotelStay>();
+
+            var today = CareOperation.HcmDate(clock.GetUtcNow());
+            var stays = db.ChiTietDonSet.AsNoTracking().Where(pet => pet.LoaiPhongId != null).Select(pet => new
+            {
+                Pet = pet,
+                ConO = pet.CheckInAt != null && pet.BanGiaoAt == null && pet.TraLaiAt == null,
+                NgayTra = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(
+                    pet.DonDatLich.KetThucDuKien.UtcDateTime, "Asia/Ho_Chi_Minh"))
+            });
+            stays = query.Nhom switch
+            {
+                "DANG_O" => stays.Where(stay => stay.ConO),
+                "TRA_HOM_NAY" => stays.Where(stay => stay.ConO && stay.NgayTra == today),
+                "QUA_HAN" => stays.Where(stay => stay.ConO && stay.NgayTra < today),
+                // NHAN_HOM_NAY lists only pets that check-in would still accept today.
+                _ => stays.Where(stay => stay.Pet.TrangThaiChamSoc == PetCareState.NOT_ARRIVED &&
+                    stay.Pet.DonDatLich.KhungGio.Ngay == today &&
+                    (stay.Pet.DonDatLich.TrangThai == BookingState.CONFIRMED ||
+                     stay.Pet.DonDatLich.TrangThai == BookingState.IN_PROGRESS &&
+                     stay.Pet.DonDatLich.ChiTietDonDonDatLichItems.Any(other => other.CheckInAt != null)) &&
+                    stay.Pet.DonDatLich.HoaDonDonDatLichItems.All(invoice => invoice.TrangThai == InvoiceState.REVOKED))
+            };
+
+            var total = await stays.CountAsync(cancellationToken);
+            var offset = (query.Trang - 1L) * query.KichThuocTrang;
+            if (offset >= total)
+                return ApiResponse<PageHotelStay>.Ok(new PageHotelStay([], query.Trang, query.KichThuocTrang, total));
+
+            // Ascending return date already puts every overdue stay first.
+            var items = await stays.OrderBy(stay => stay.NgayTra).ThenBy(stay => stay.Pet.Id)
+                .Skip((int)offset).Take(query.KichThuocTrang)
+                .Select(stay => new HotelStay(
+                    stay.Pet.DonDatLichId, stay.Pet.Id, stay.Pet.TenPetSnapshot, stay.Pet.LoaiPhong!.TenPhong,
+                    stay.Pet.DonDatLich.KhungGio.Ngay, stay.NgayTra, stay.Pet.CheckInAt,
+                    stay.Pet.TrangThaiChamSoc.ToString(), stay.Pet.NhanVien!.TenNhanVien,
+                    stay.ConO && stay.Pet.TrangThaiChamSoc == PetCareState.CANCELLED,
+                    stay.ConO && stay.NgayTra < today))
+                .ToListAsync(cancellationToken);
+            return ApiResponse<PageHotelStay>.Ok(new PageHotelStay(items, query.Trang, query.KichThuocTrang, total));
+        }
+        catch (NpgsqlException exception) when (exception.IsTransient)
+        {
+            return TemporaryFailure<PageHotelStay>();
+        }
+    }
+
+    public async Task<ApiResponse<InternalBookingDetailResponse>> GetByIdAsync(
         int id, int actorId, CancellationToken cancellationToken)
     {
         if (id <= 0)
-            return ApiResponse<InternalBookingResponse>.Fail("Mã lịch hẹn không hợp lệ.", "VALIDATION_FAILED");
+            return ApiResponse<InternalBookingDetailResponse>.Fail("Mã lịch hẹn không hợp lệ.", "VALIDATION_FAILED");
 
         try
         {
             if (await GetRoleAsync(actorId, cancellationToken) is null)
-                return Forbidden<InternalBookingResponse>();
+                return Forbidden<InternalBookingDetailResponse>();
 
             var booking = await BookingProjection.IncludeDetails(db.DonDatLichSet.AsNoTracking())
+                .Include(b => b.ChiTietDonDonDatLichItems).ThenInclude(pet => pet.DichVuTrongDonChiTietDonItems)
+                    .ThenInclude(line => line.KhungGio).ThenInclude(slot => slot.CaLamViec)
                 .SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
             if (booking is null)
-                return ApiResponse<InternalBookingResponse>.Fail("Không tìm thấy lịch hẹn.", "NOT_FOUND");
+                return ApiResponse<InternalBookingDetailResponse>.Fail("Không tìm thấy lịch hẹn.", "NOT_FOUND");
 
             var badgesByPhone = await CustomerRiskService.ResolveBadgesByPhonesAsync(
                 db, [booking.SoDienThoaiSnapshot, booking.KhachHang?.SoDienThoai], cancellationToken);
-            var result = BookingProjection.ProjectInternalCurrent(
+            // LatestAsync checks the proof itself; these are the booking and pet states early-ready also requires.
+            var proofs = new Dictionary<int, int>();
+            if (booking.TrangThai == BookingState.IN_PROGRESS &&
+                booking.HoaDonDonDatLichItems.All(invoice => invoice.TrangThai == InvoiceState.REVOKED))
+                foreach (var pet in booking.ChiTietDonDonDatLichItems.Where(pet =>
+                             pet.LoaiPhongId != null && pet.TrangThaiChamSoc == PetCareState.IN_PROGRESS))
+                    if (await EarlyReadyEvidence.LatestAsync(db, pet.Id, cancellationToken) is { } proof)
+                        proofs[pet.Id] = proof.MaNhatKy;
+
+            var result = BookingProjection.ProjectInternalDetail(
                 booking,
                 configuration,
+                proofs,
                 CustomerRiskService.PickBadge(booking.SoDienThoaiSnapshot, booking.KhachHang?.SoDienThoai, booking.KhachHang, badgesByPhone));
-            return ApiResponse<InternalBookingResponse>.Ok(result);
+            return ApiResponse<InternalBookingDetailResponse>.Ok(result);
         }
         catch (NpgsqlException exception) when (exception.IsTransient)
         {
-            return TemporaryFailure<InternalBookingResponse>();
+            return TemporaryFailure<InternalBookingDetailResponse>();
         }
     }
 
