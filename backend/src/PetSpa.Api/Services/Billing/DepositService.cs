@@ -141,6 +141,18 @@ public sealed class DepositService(
                 booking.EmailDelivery = "QUEUED";
         }
 
+        var isLateOnPaid = deposit.TrangThaiYeuCau == DepositRequestState.DA_DAP_UNG
+            && DepositAccounting.CanRecordLateReceipt(booking);
+        var isLateOnExpiredOrCancelled = deposit.TrangThaiYeuCau is DepositRequestState.HET_HAN or DepositRequestState.HUY;
+
+        if (!isLateOnExpiredOrCancelled && !isLateOnPaid && deposit.TrangThaiYeuCau != DepositRequestState.CHO_THU)
+        {
+            return FailCmd<DepositDto>("Yêu cầu cọc này đã được đáp ứng đủ.", "INVALID_TRANSITION");
+        }
+
+        // Đọc phần giữ lại G, khấu trừ H, đã dành hoàn F dưới khóa trước khi ghi receipt mới
+        var beforeAmounts = DepositAccounting.Calculate(booking);
+
         var paymentMethod = Enum.Parse<PaymentMethod>(request.PhuongThuc);
         deposit.GiaoDichThuTienCocItems.Add(new GiaoDichThu
         {
@@ -158,38 +170,27 @@ public sealed class DepositService(
             UpdatedAt = now
         });
 
-        if (deposit.TrangThaiYeuCau is DepositRequestState.HET_HAN or DepositRequestState.HUY)
+        if (isLateOnExpiredOrCancelled || isLateOnPaid)
         {
-            // Tiền đến muộn sau hạn/hủy: gom toàn bộ phần thực nhận chưa dành hoàn vào lệnh CHO_HOAN
-            var totalReceived = deposit.GiaoDichThuTienCocItems.Sum(x => x.SoTien);
-            var totalReserved = deposit.HoanCocTienCocItems.Sum(x => x.SoTien);
-            var unreserved = totalReceived - totalReserved;
+            // Tiền đến muộn sau hạn/hủy: trừ phần giữ lại G, khấu trừ H, và phần đã dành hoàn F; tạo lệnh CHO_HOAN mới
+            var totalReceived = beforeAmounts.ThucNhan + request.SoTien;
+            var unreserved = totalReceived - beforeAmounts.KhauTru - beforeAmounts.GiuLai - beforeAmounts.DanhHoan;
             if (unreserved > 0)
             {
-                var pendingRefund = deposit.HoanCocTienCocItems
-                    .FirstOrDefault(r => r.TrangThai == RefundState.CHO_HOAN);
-                if (pendingRefund is not null)
+                deposit.HoanCocTienCocItems.Add(new HoanCoc
                 {
-                    pendingRefund.SoTien += unreserved;
-                    pendingRefund.UpdatedAt = now;
-                }
-                else
-                {
-                    deposit.HoanCocTienCocItems.Add(new HoanCoc
-                    {
-                        RequestId = Guid.NewGuid(),
-                        SoTien = unreserved,
-                        TrangThai = RefundState.CHO_HOAN,
-                        LyDo = "Hoàn tiền cọc nhận trên đơn đã hết hạn/hủy",
-                        TaoBoiId = actorId,
-                        CreatedAt = now,
-                        UpdatedAt = now
-                    });
-                }
+                    RequestId = Guid.NewGuid(),
+                    SoTien = unreserved,
+                    TrangThai = RefundState.CHO_HOAN,
+                    LyDo = "Hoàn tiền cọc nhận trên đơn đã hết hạn/hủy",
+                    TaoBoiId = actorId,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                });
             }
             deposit.UpdatedAt = now;
         }
-        else if (deposit.TrangThaiYeuCau == DepositRequestState.CHO_THU)
+        else
         {
             var totalReceived = deposit.GiaoDichThuTienCocItems.Sum(x => x.SoTien);
             if (totalReceived >= deposit.SoTienYeuCau)
@@ -198,10 +199,6 @@ public sealed class DepositService(
                 deposit.KetThucAt = now;
             }
             deposit.UpdatedAt = now;
-        }
-        else
-        {
-            return FailCmd<DepositDto>("Yêu cầu cọc này đã được đáp ứng đủ.", "INVALID_TRANSITION");
         }
 
         try
@@ -276,7 +273,7 @@ public sealed class DepositService(
             .AsSplitQuery()
             .ToListAsync(ct);
 
-        var dtos = items.Select(d => MapDepositDto(d.DonDatLich, d)).ToList();
+        var dtos = items.Select(d => MapDepositListItemDto(d.DonDatLich, d)).ToList();
         return ApiResponse<PageDeposit>.Ok(new PageDeposit(dtos, page, pageSize, total), "Lấy danh sách thu cọc thành công.");
     }
 
@@ -694,6 +691,27 @@ public sealed class DepositService(
             amounts.DanhHoan,
             amounts.DaHoan,
             refunds);
+    }
+
+    private static DepositListItemDto MapDepositListItemDto(DonDatLich booking, TienCoc deposit)
+    {
+        booking.TienCocDonDatLich ??= deposit;
+        var dto = MapDepositDto(booking, deposit);
+        return new DepositListItemDto(
+            dto.MaTienCoc,
+            dto.MaDon,
+            dto.TrangThaiYeuCau,
+            dto.CoSoTinh,
+            dto.TyLe,
+            dto.SoTienYeuCau,
+            dto.HetHanAt,
+            dto.ThucNhan,
+            dto.KhauTru,
+            dto.GiuLai,
+            dto.DanhHoan,
+            dto.DaHoan,
+            dto.HoanCoc,
+            DepositAccounting.CanRecordLateReceipt(booking));
     }
 
     private static RefundDto MapRefundDto(HoanCoc refund, bool includeInternalDetails) =>

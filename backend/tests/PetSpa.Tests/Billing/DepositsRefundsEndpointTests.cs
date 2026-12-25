@@ -613,6 +613,243 @@ public sealed class DepositsRefundsEndpointTests
         refs.DepositId = deposit.Id;
     }
 
+    [Fact]
+    public async Task ConfirmReceipt_LateReceiptOnNoShowDaDapUng_RetainsGAndCreatesNewRefund_AndE45ConfirmsOnce()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var clock = new MutableClock(new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.Zero));
+        var seed = new SeedRefs();
+        await using (var db = database.CreateContext())
+        {
+            SeedDepositScenario(db, seed, clock.GetUtcNow(), 300_000m);
+            var booking = await db.DonDatLichSet.FindAsync(seed.BookingId);
+            booking!.TrangThai = BookingState.CANCELLED;
+            booking.LoaiHuy = CancellationType.NO_SHOW;
+            booking.LyDoHuy = "Khách không liên hệ";
+            booking.HuyAt = clock.GetUtcNow().AddMinutes(10);
+            var deposit = await db.TienCocSet.FindAsync(seed.DepositId);
+            deposit!.TrangThaiYeuCau = DepositRequestState.DA_DAP_UNG;
+            deposit.KetThucAt = clock.GetUtcNow().AddMinutes(5);
+            db.GiaoDichThuSet.Add(new GiaoDichThu
+            {
+                RequestId = Guid.NewGuid(),
+                SoTien = 300_000m,
+                PhuongThuc = PaymentMethod.BANK_TRANSFER,
+                NganHang = "VCB",
+                MaGiaoDich = "ORIG-300K",
+                GiaoDichAt = clock.GetUtcNow().AddMinutes(5),
+                XacNhanAt = clock.GetUtcNow().AddMinutes(5),
+                TienCocId = deposit.Id,
+                XacNhanBoiId = seed.Staff!.Id,
+                CreatedAt = clock.GetUtcNow(),
+                UpdatedAt = clock.GetUtcNow()
+            });
+            await db.SaveChangesAsync();
+        }
+
+        using var factory = new PostgresWebApplicationFactory(database.ConnectionString).WithWebHostBuilder(b =>
+            b.ConfigureServices(s => s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock))));
+        using var staffClient = factory.CreateClient();
+        staffClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(seed.Staff!));
+
+        var lateResp = await staffClient.PostAsJsonAsync($"/api/internal/deposits/{seed.DepositId}/receipts", new
+        {
+            requestId = Guid.NewGuid(),
+            soTien = 200_000m,
+            phuongThuc = "BANK_TRANSFER",
+            giaoDichAt = clock.GetUtcNow().AddMinutes(15),
+            nganHang = "VCB",
+            maGiaoDich = "LATE-200K"
+        });
+        lateResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var dto = (await lateResp.Content.ReadFromJsonAsync<ApiResponse<DepositDto>>(JsonOptions))!.Data!;
+        dto.ThucNhan.Should().Be(500_000m);
+        dto.GiuLai.Should().Be(300_000m);
+        dto.DanhHoan.Should().Be(200_000m);
+        dto.DaHoan.Should().Be(0m);
+        dto.HoanCoc.Should().ContainSingle(r => r.SoTien == 200_000m && r.TrangThai == "CHO_HOAN");
+
+        using var adminClient = factory.CreateClient();
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(seed.Admin!));
+        var refundId = dto.HoanCoc.Single().MaHoanCoc;
+        var confirmResp = await adminClient.PostAsJsonAsync($"/api/admin/refunds/{refundId}/confirm", new
+        {
+            requestId = Guid.NewGuid(),
+            phuongThuc = "BANK_TRANSFER",
+            hoanAt = clock.GetUtcNow().AddMinutes(20),
+            thamChieu = "REF-LATE-200K"
+        });
+        confirmResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var confirmed = (await confirmResp.Content.ReadFromJsonAsync<ApiResponse<RefundDto>>(JsonOptions))!.Data!;
+        confirmed.TrangThai.Should().Be("DA_HOAN");
+        confirmed.SoTien.Should().Be(200_000m);
+    }
+
+    [Fact]
+    public async Task ConfirmReceipt_ActiveConfirmedOrCheckedInOrCompleted_ReturnsConflict()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var clock = new MutableClock(new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.Zero));
+        var seed = new SeedRefs();
+        await using (var db = database.CreateContext())
+        {
+            SeedDepositScenario(db, seed, clock.GetUtcNow(), 300_000m);
+            var booking = await db.DonDatLichSet.FindAsync(seed.BookingId);
+            booking!.TrangThai = BookingState.CONFIRMED;
+            var deposit = await db.TienCocSet.FindAsync(seed.DepositId);
+            deposit!.TrangThaiYeuCau = DepositRequestState.DA_DAP_UNG;
+            await db.SaveChangesAsync();
+        }
+
+        using var factory = new PostgresWebApplicationFactory(database.ConnectionString).WithWebHostBuilder(b =>
+            b.ConfigureServices(s => s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock))));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(seed.Staff!));
+
+        var confirmedResp = await client.PostAsJsonAsync($"/api/internal/deposits/{seed.DepositId}/receipts", new
+        {
+            requestId = Guid.NewGuid(),
+            soTien = 100_000m,
+            phuongThuc = "CASH",
+            giaoDichAt = clock.GetUtcNow()
+        });
+        confirmedResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await confirmedResp.Content.ReadFromJsonAsync<ApiResponse<DepositDto>>(JsonOptions))!.ErrorCode.Should().Be("INVALID_TRANSITION");
+
+        await using (var db = database.CreateContext())
+        {
+            var booking = await db.DonDatLichSet.FindAsync(seed.BookingId);
+            booking!.TrangThai = BookingState.CANCELLED;
+            booking.LoaiHuy = CancellationType.STAFF_CANCELLED;
+            var pet = await db.ChiTietDonSet.FirstAsync(p => p.DonDatLichId == seed.BookingId);
+            pet.CheckInAt = clock.GetUtcNow();
+            await db.SaveChangesAsync();
+        }
+
+        var checkedInResp = await client.PostAsJsonAsync($"/api/internal/deposits/{seed.DepositId}/receipts", new
+        {
+            requestId = Guid.NewGuid(),
+            soTien = 100_000m,
+            phuongThuc = "CASH",
+            giaoDichAt = clock.GetUtcNow()
+        });
+        checkedInResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task ConfirmReceipt_MultipleLateReceipts_CreateSeparateRefundOrdersInsteadOfMutatingExistingPending()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var clock = new MutableClock(new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.Zero));
+        var seed = new SeedRefs();
+        await using (var db = database.CreateContext())
+        {
+            SeedDepositScenario(db, seed, clock.GetUtcNow(), 300_000m);
+            var booking = await db.DonDatLichSet.FindAsync(seed.BookingId);
+            booking!.TrangThai = BookingState.CANCELLED;
+            booking.LoaiHuy = CancellationType.STAFF_REJECTED;
+            booking.HuyAt = clock.GetUtcNow().AddMinutes(5);
+            var deposit = await db.TienCocSet.FindAsync(seed.DepositId);
+            deposit!.TrangThaiYeuCau = DepositRequestState.HUY;
+            db.HoanCocSet.Add(new HoanCoc
+            {
+                RequestId = Guid.NewGuid(),
+                TienCocId = deposit.Id,
+                SoTien = 100_000m,
+                TrangThai = RefundState.CHO_HOAN,
+                LyDo = "Hoàn cũ",
+                TaoBoiId = seed.Admin!.Id,
+                CreatedAt = clock.GetUtcNow(),
+                UpdatedAt = clock.GetUtcNow()
+            });
+            db.GiaoDichThuSet.Add(new GiaoDichThu
+            {
+                RequestId = Guid.NewGuid(),
+                SoTien = 100_000m,
+                PhuongThuc = PaymentMethod.CASH,
+                GiaoDichAt = clock.GetUtcNow(),
+                XacNhanAt = clock.GetUtcNow(),
+                TienCocId = deposit.Id,
+                XacNhanBoiId = seed.Staff!.Id,
+                CreatedAt = clock.GetUtcNow(),
+                UpdatedAt = clock.GetUtcNow()
+            });
+            await db.SaveChangesAsync();
+        }
+
+        using var factory = new PostgresWebApplicationFactory(database.ConnectionString).WithWebHostBuilder(b =>
+            b.ConfigureServices(s => s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock))));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(seed.Staff!));
+
+        var resp = await client.PostAsJsonAsync($"/api/internal/deposits/{seed.DepositId}/receipts", new
+        {
+            requestId = Guid.NewGuid(),
+            soTien = 50_000m,
+            phuongThuc = "CASH",
+            giaoDichAt = clock.GetUtcNow().AddMinutes(10)
+        });
+        resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var dto = (await resp.Content.ReadFromJsonAsync<ApiResponse<DepositDto>>(JsonOptions))!.Data!;
+        dto.HoanCoc.Should().HaveCount(2);
+        dto.HoanCoc.Select(r => r.SoTien).Should().BeEquivalentTo(new[] { 100_000m, 50_000m });
+    }
+
+    [Fact]
+    public async Task GetDeposits_MapsChoPhepGhiNhanTienMuonPerItem()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var clock = new MutableClock(new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.Zero));
+        var seed = new SeedRefs();
+        int activeDepositId;
+        await using (var db = database.CreateContext())
+        {
+            SeedDepositScenario(db, seed, clock.GetUtcNow(), 300_000m);
+            var booking = await db.DonDatLichSet.FindAsync(seed.BookingId);
+            booking!.TrangThai = BookingState.CANCELLED;
+            booking.LoaiHuy = CancellationType.NO_SHOW;
+            var deposit = await db.TienCocSet.FindAsync(seed.DepositId);
+            deposit!.TrangThaiYeuCau = DepositRequestState.DA_DAP_UNG;
+
+            var firstSlot = await db.KhungGioDatLichSet.FindAsync(seed.SlotId);
+            var secondBooking = new DonDatLich
+            {
+                TrackingCode = "TRK-ACT", RequestId = Guid.NewGuid(), KhungGioId = firstSlot!.Id,
+                KhachHangId = booking.KhachHangId, TenNguoiDat = booking.TenNguoiDat,
+                SoDienThoaiSnapshot = booking.SoDienThoaiSnapshot, EmailSnapshot = booking.EmailSnapshot,
+                BatDauDuKien = booking.BatDauDuKien, KetThucDuKien = booking.KetThucDuKien,
+                TrangThai = BookingState.CONFIRMED, TongTamTinh = 1_000_000m
+            };
+            db.DonDatLichSet.Add(secondBooking);
+            await db.SaveChangesAsync();
+            var pet = await db.ThuCungSet.FirstAsync();
+            db.ChiTietDonSet.Add(new ChiTietDon
+            {
+                DonDatLichId = secondBooking.Id, ThuCungId = pet.Id, TenPetSnapshot = "Milu", CanNangKhaiBao = 8m,
+                TrangThaiChamSoc = PetCareState.NOT_ARRIVED, CreatedAt = clock.GetUtcNow(), UpdatedAt = clock.GetUtcNow()
+            });
+            var activeDeposit = new TienCoc
+            {
+                DonDatLichId = secondBooking.Id, CoSoTinhSnapshot = 1_000_000m, TyLe = 0.30m,
+                SoTienYeuCau = 300_000m, HetHanAt = clock.GetUtcNow().AddMinutes(30),
+                TrangThaiYeuCau = DepositRequestState.DA_DAP_UNG, CreatedAt = clock.GetUtcNow(), UpdatedAt = clock.GetUtcNow()
+            };
+            db.TienCocSet.Add(activeDeposit);
+            await db.SaveChangesAsync();
+            activeDepositId = activeDeposit.Id;
+        }
+
+        using var factory = new PostgresWebApplicationFactory(database.ConnectionString);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(seed.Staff!));
+
+        var resp = await client.GetAsync("/api/internal/deposits");
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var page = (await resp.Content.ReadFromJsonAsync<ApiResponse<PageDeposit>>(JsonOptions))!.Data!;
+        page.Items.Single(i => i.MaTienCoc == seed.DepositId).ChoPhepGhiNhanTienMuon.Should().BeTrue();
+        page.Items.Single(i => i.MaTienCoc == activeDepositId).ChoPhepGhiNhanTienMuon.Should().BeFalse();
+    }
+
     private sealed class SeedRefs
     {
         public NhanVien? Staff { get; set; }
