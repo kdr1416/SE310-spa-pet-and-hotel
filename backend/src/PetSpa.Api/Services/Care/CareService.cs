@@ -5,6 +5,7 @@ using PetSpa.Core.DTOs.Billing;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Care;
 using PetSpa.Core.DTOs.Notification;
+using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Care;
 using PetSpa.Core.Entities.Identity;
@@ -52,6 +53,37 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
         return new CareActionResult(result.StatusCode, result.Data, result.Message, result.ErrorCode, result.Errors);
     }
 
+    public async Task<CareActionResult> ConfirmEarlyReadyAsync(
+        int chiTietDonId,
+        int actorId,
+        EarlyReadyRequest request,
+        string traceId,
+        CancellationToken cancellationToken = default)
+    {
+        var errors = ValidateEarlyReadyRequest(chiTietDonId, request);
+        if (errors.Count > 0)
+            return new CareActionResult(400, Message: "Dữ liệu xác nhận đón sớm không hợp lệ.",
+                ErrorCode: "VALIDATION_FAILED", Errors: errors);
+
+        var trimmedReason = request.LyDo.Trim();
+        var sortedDropIds = request.MaDichVuBo!.OrderBy(x => x).ToArray();
+        var fingerprint = CareOperation.Fingerprint(new
+        {
+            chiTietDonId,
+            request.RequestId,
+            request.MaNhatKy,
+            LyDo = trimmedReason,
+            MaDichVuBo = sortedDropIds
+        });
+        var command = new CareCommand(chiTietDonId, actorId, request.RequestId, "CHECKIN_PERFORM", "CARE_EARLY_READY",
+            traceId, fingerprint, ExtraPermissions: ["BOOKING_APPROVE"]);
+        var result = await operation.ExecuteAsync<BookingPet>(command, "Xác nhận sẵn sàng đón sớm thành công.", null,
+            (actor, now, _, _, ct) => ApplyEarlyReadyAsync(chiTietDonId, actor, request.MaNhatKy, trimmedReason, sortedDropIds, now, ct),
+            cancellationToken);
+
+        return new CareActionResult(result.StatusCode, result.Data, result.Message, result.ErrorCode, result.Errors);
+    }
+
     public async Task<CareLogCreateResult> CreateCareLogAsync(
         int chiTietDonId,
         int actorId,
@@ -68,19 +100,36 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
         var result = CareOperation.ValidatePhoto<CareLog>(photo?.Content, "anh");
         if (result is null)
         {
-            var fingerprint = CareOperation.Fingerprint(new
-            {
-                chiTietDonId,
-                request.RequestId,
-                GhiChu = request.GhiChu?.Trim(),
-                request.CanNangTheoDoi,
-                PhotoFileName = photo?.FileName,
-                PhotoLength = photo?.Length,
-                PhotoHash = CareOperation.PhotoFingerprint(photo?.Content)
-            });
-            var command = new CareCommand(chiTietDonId, actorId, request.RequestId, "PHOTO_UPLOAD", "CARE_LOG_CREATE", traceId, fingerprint);
+            var fingerprint = request.XacNhanHoanTatSom
+                ? CareOperation.Fingerprint(new
+                {
+                    chiTietDonId,
+                    request.RequestId,
+                    request.XacNhanHoanTatSom,
+                    GhiChu = request.GhiChu?.Trim(),
+                    request.CanNangTheoDoi,
+                    request.MaNgoaiLeAnh,
+                    MaDichVuDaLam = request.MaDichVuDaLam!.OrderBy(x => x).ToArray(),
+                    PhotoFileName = photo?.FileName,
+                    PhotoLength = photo?.Length,
+                    PhotoHash = CareOperation.PhotoFingerprint(photo?.Content)
+                })
+                : CareOperation.Fingerprint(new
+                {
+                    chiTietDonId,
+                    request.RequestId,
+                    GhiChu = request.GhiChu?.Trim(),
+                    request.CanNangTheoDoi,
+                    PhotoFileName = photo?.FileName,
+                    PhotoLength = photo?.Length,
+                    PhotoHash = CareOperation.PhotoFingerprint(photo?.Content)
+                });
+            var command = request.XacNhanHoanTatSom
+                ? new CareCommand(chiTietDonId, actorId, request.RequestId, "PHOTO_UPLOAD", "CARE_LOG_CREATE", traceId, fingerprint,
+                    ExtraPermissions: ["CARE_UPDATE"], RequireAssignedStaffOnShift: true)
+                : new CareCommand(chiTietDonId, actorId, request.RequestId, "PHOTO_UPLOAD", "CARE_LOG_CREATE", traceId, fingerprint);
             result = await operation.ExecuteAsync<CareLog>(command, "Ghi nhật ký chăm sóc thành công.", photo?.Content,
-                (actor, now, path, preflight, ct) => WriteCareLogAsync(chiTietDonId, actor, request, now, path, preflight, ct),
+                (actor, now, path, preflight, ct) => WriteCareLogAsync(chiTietDonId, actor, request, photo is not null, now, path, preflight, ct),
                 cancellationToken);
         }
 
@@ -201,7 +250,7 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
             request.RequestId,
             LyDo = request.LyDo.Trim()
         });
-        var command = new CareCommand(chiTietDonId, actorId, request.RequestId, "PHOTO_EXCEPTION_APPROVE", "PHOTO_EXCEPTION_APPROVE", traceId, fingerprint);
+        var command = new CareCommand(chiTietDonId, actorId, request.RequestId, "PHOTO_EXCEPTION_APPROVE", "PHOTO_EXCEPTION_APPROVE", traceId, fingerprint, RequireAdmin: true);
         var result = await operation.ExecuteAsync<PhotoExceptionResultDto>(command, "Đã duyệt ngoại lệ ảnh thành phẩm.", null,
             async (validActor, now, _, _, ct) =>
             {
@@ -230,7 +279,7 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
                     now);
 
                 return new CareResult<PhotoExceptionResultDto>(
-                    200,
+                    201,
                     dto,
                     OverrideReason: request.LyDo.Trim(),
                     Action: "PHOTO_EXCEPTION_APPROVE");
@@ -259,6 +308,7 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
     {
         var pet = await CareProjection.IncludeDetails(dbContext.ChiTietDonSet)
             .Include(pet => pet.DonDatLich)
+            .Include(p => p.DichVuTrongDonChiTietDonItems).ThenInclude(x => x.KhungGio).ThenInclude(x => x.CaLamViec)
             .AsSplitQuery()
             .SingleOrDefaultAsync(pet => pet.Id == petId, cancellationToken);
         if (pet is null)
@@ -279,6 +329,15 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
         AuditLog? photoException = null;
         if (action == CareActionType.READY)
         {
+            if (pet.LoaiPhongId.HasValue && CareOperation.HcmDate(now) < CareOperation.HcmDate(pet.DonDatLich.KetThucDuKien))
+                return CareResult<BookingPet>.InvalidTransition("Chưa đến ngày trả Hotel.");
+
+            var active = pet.DichVuTrongDonChiTietDonItems.Where(x => x.TrangThai != OrderServiceState.HUY).ToArray();
+            var singleSpaShift = pet.LoaiPhongId is null && active.Select(x => x.KhungGioId).Distinct().Count() <= 1;
+            var other = active.FirstOrDefault(x => x.TrangThai == OrderServiceState.CHO_THUC_HIEN && !SessionStarted(x, now, current: true));
+            if (!singleSpaShift && other is not null)
+                return CareResult<BookingPet>.InvalidTransition($"Buổi {other.TenSnapshot} ở ca khác vẫn chưa hoàn tất.");
+
             var incompleteComboOrExtra = pet.DichVuTrongDonChiTietDonItems.Any(line =>
                 line.TrangThai != OrderServiceState.HUY &&
                 (line.ComboId.HasValue || line.ThanhPhanDichVuTrongDonDichVuTrongDonItems.Count > 0 || line.LaPhatSinh) &&
@@ -334,31 +393,127 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
     }
 
     private async Task<CareResult<CareLog>> WriteCareLogAsync(
-        int petId, NhanVien actor, CareLogCreate request, DateTimeOffset now, string? objectPath,
+        int petId, NhanVien actor, CareLogCreate request, bool hasPhoto, DateTimeOffset now, string? objectPath,
         bool preflight, CancellationToken cancellationToken)
     {
-        var pet = await dbContext.ChiTietDonSet.Include(pet => pet.DonDatLich)
-            .SingleOrDefaultAsync(pet => pet.Id == petId, cancellationToken);
+        if (!request.XacNhanHoanTatSom)
+        {
+            var normalPet = await dbContext.ChiTietDonSet.Include(pet => pet.DonDatLich)
+                .SingleOrDefaultAsync(pet => pet.Id == petId, cancellationToken);
+            if (normalPet is null)
+                return CareResult<CareLog>.NotFound();
+
+            var (allowed, overrideReason) = await AuthorizeAssignmentAsync(actor, normalPet, now, cancellationToken);
+            if (!allowed)
+                return CareResult<CareLog>.Forbidden();
+            if (normalPet.DonDatLich.TrangThai != BookingState.IN_PROGRESS ||
+                normalPet.TrangThaiChamSoc is not (PetCareState.WAITING or PetCareState.IN_PROGRESS or PetCareState.PAUSED or PetCareState.READY))
+                return CareResult<CareLog>.InvalidTransition($"Không thể ghi nhật ký khi thú cưng đang ở trạng thái {normalPet.TrangThaiChamSoc}.");
+            if (preflight)
+                return new CareResult<CareLog>(200);
+
+            var normalLog = NewLog(normalPet, actor, "CARE_LOG", now, request.GhiChu?.Trim(), objectPath);
+            normalLog.CanNangGhiNhan = request.CanNangTheoDoi;
+            dbContext.NhatKyChamSocSet.Add(normalLog);
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+            return new CareResult<CareLog>(201, CareProjection.Log(normalLog, actor),
+                AssigneeId: normalPet.NhanVienId, OverrideReason: overrideReason);
+        }
+
+        var pet = await dbContext.ChiTietDonSet
+            .Include(p => p.DonDatLich).ThenInclude(b => b.HoaDonDonDatLichItems)
+            .Include(p => p.DichVuTrongDonChiTietDonItems).ThenInclude(l => l.KhungGio).ThenInclude(s => s.CaLamViec)
+            .Include(p => p.DichVuTrongDonChiTietDonItems).ThenInclude(l => l.ThanhPhanDichVuTrongDonDichVuTrongDonItems)
+            .AsSplitQuery()
+            .SingleOrDefaultAsync(p => p.Id == petId, cancellationToken);
         if (pet is null)
             return CareResult<CareLog>.NotFound();
 
-        var (allowed, overrideReason) = await AuthorizeAssignmentAsync(actor, pet, now, cancellationToken);
-        if (!allowed)
+        if (actor.VaiTro != Role.STAFF || pet.NhanVienId != actor.Id ||
+            !await operation.HasCurrentShiftAsync(actor.Id, now, cancellationToken))
             return CareResult<CareLog>.Forbidden();
-        if (pet.DonDatLich.TrangThai != BookingState.IN_PROGRESS ||
-            pet.TrangThaiChamSoc is not (PetCareState.WAITING or PetCareState.IN_PROGRESS or PetCareState.PAUSED or PetCareState.READY))
-            return CareResult<CareLog>.InvalidTransition($"Không thể ghi nhật ký khi thú cưng đang ở trạng thái {pet.TrangThaiChamSoc}.");
+
+        if (pet.DonDatLich.TrangThai != BookingState.IN_PROGRESS || pet.TrangThaiChamSoc != PetCareState.IN_PROGRESS)
+            return CareResult<CareLog>.InvalidTransition("Chỉ có thể xác nhận hoàn tất sớm khi đơn và thú cưng đang IN_PROGRESS.");
+        if (!pet.LoaiPhongId.HasValue)
+            return CareResult<CareLog>.InvalidTransition("Xác nhận hoàn tất sớm chỉ áp dụng cho thú cưng lưu trú Hotel.");
+        if (pet.DonDatLich.HoaDonDonDatLichItems.Any(i => i.TrangThai != InvoiceState.REVOKED))
+            return CareResult<CareLog>.InvalidTransition("Đơn đặt lịch đã có hóa đơn hiệu lực.");
+
+        var selectedIds = request.MaDichVuDaLam!;
+        var linesById = pet.DichVuTrongDonChiTietDonItems.ToDictionary(l => l.Id);
+        var selectedLines = new List<DichVuTrongDon>(selectedIds.Length);
+        foreach (var id in selectedIds)
+        {
+            if (!linesById.TryGetValue(id, out var line))
+                return new CareResult<CareLog>(400, Message: "Danh sách dịch vụ đã làm chứa mã không thuộc thú cưng này.",
+                    ErrorCode: "VALIDATION_FAILED",
+                    Errors: [new ApiErrorItem { Field = "maDichVuDaLam", Message = $"Mã dịch vụ {id} không thuộc thú cưng này." }]);
+            if (line.TrangThai != OrderServiceState.CHO_THUC_HIEN)
+                return CareResult<CareLog>.InvalidTransition("Dịch vụ được chọn không còn ở trạng thái chờ thực hiện.");
+            if (line.LaPhatSinh || line.ComboId.HasValue || line.ThanhPhanDichVuTrongDonDichVuTrongDonItems.Count > 0)
+                return CareResult<CareLog>.InvalidTransition("Chỉ nhận dòng dịch vụ lẻ gốc đang chờ thực hiện.");
+            if (!SessionStarted(line, now))
+                return CareResult<CareLog>.InvalidTransition("Không thể xác nhận hoàn tất buổi có ca ở tương lai.");
+            selectedLines.Add(line);
+        }
+
+        if (HasPartialCombo(pet))
+            return CareResult<CareLog>.InvalidTransition("Không thể xác nhận hoàn tất sớm khi còn combo đang làm dở.");
+
+        var selectedSet = selectedIds.ToHashSet();
+        var remainingPending = pet.DichVuTrongDonChiTietDonItems
+            .Where(l => l.TrangThai == OrderServiceState.CHO_THUC_HIEN && !selectedSet.Contains(l.Id))
+            .OrderBy(l => l.Id)
+            .Select(l => l.Id)
+            .ToArray();
+
+        if (CareOperation.HcmDate(now) >= CareOperation.HcmDate(pet.DonDatLich.KetThucDuKien) && remainingPending.Length == 0)
+            return CareResult<CareLog>.InvalidTransition("Đã đến ngày trả và không còn buổi chờ, vui lòng dùng thao tác READY thường.");
+
+        AuditLog? photoException = null;
+        if (!hasPhoto)
+        {
+            photoException = await dbContext.AuditLogSet.AsNoTracking().SingleOrDefaultAsync(audit =>
+                audit.Id == request.MaNgoaiLeAnh && audit.HanhDong == "PHOTO_EXCEPTION_APPROVE" &&
+                audit.LoaiDoiTuong == "ChiTietDon" && audit.DoiTuongId == pet.Id && audit.ActorLoai == "ADMIN",
+                cancellationToken);
+            if (photoException is null)
+                return CareResult<CareLog>.InvalidTransition("Cần ảnh thành phẩm mới hoặc ngoại lệ ảnh hợp lệ của đúng thú cưng.");
+        }
+
         if (preflight)
             return new CareResult<CareLog>(200);
 
-        var log = NewLog(pet, actor, "CARE_LOG", now, request.GhiChu?.Trim(), objectPath);
-        log.CanNangGhiNhan = request.CanNangTheoDoi;
-        dbContext.NhatKyChamSocSet.Add(log);
+        foreach (var line in selectedLines)
+        {
+            line.TrangThai = OrderServiceState.HOAN_TAT;
+            line.HoanTatAt = now;
+            line.UpdatedAt = now;
+        }
+
+        var note = request.GhiChu?.Trim();
+        if (note is null && photoException is not null)
+            note = string.IsNullOrWhiteSpace(photoException.LyDo) ? "Miễn ảnh đã duyệt" : photoException.LyDo;
+
+        var proofLog = NewLog(pet, actor, EarlyReadyEvidence.LogType, now, note, objectPath);
+        proofLog.CanNangGhiNhan = request.CanNangTheoDoi;
+        dbContext.NhatKyChamSocSet.Add(proofLog);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        return new CareResult<CareLog>(201, CareProjection.Log(log, actor),
-            AssigneeId: pet.NhanVienId, OverrideReason: overrideReason);
+        var proof = new EarlyReadyEvidence(proofLog.Id, actor.Id, !hasPhoto ? request.MaNgoaiLeAnh : null, remainingPending);
+        return new CareResult<CareLog>(201, CareProjection.Log(proofLog, actor),
+            AssigneeId: pet.NhanVienId, Action: EarlyReadyEvidence.LogType, AuditAfter: proof);
     }
+
+    private static bool HasPartialCombo(ChiTietDon pet) =>
+        pet.DichVuTrongDonChiTietDonItems.Any(line =>
+            line.TrangThai != OrderServiceState.HUY &&
+            (line.ComboId.HasValue || line.ThanhPhanDichVuTrongDonDichVuTrongDonItems.Count > 0) &&
+            line.ThanhPhanDichVuTrongDonDichVuTrongDonItems.Any(p => p.TrangThai == OrderServiceState.HOAN_TAT) &&
+            (line.TrangThai != OrderServiceState.HOAN_TAT ||
+             line.ThanhPhanDichVuTrongDonDichVuTrongDonItems.Any(p => p.TrangThai == OrderServiceState.CHO_THUC_HIEN)));
 
     private async Task<CareResult<OrderService>> ApplyCompleteComboComponentAsync(
         int orderServiceId, int componentId, NhanVien actor, DateTimeOffset now, CancellationToken cancellationToken)
@@ -414,10 +569,19 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
             AssigneeId: pet.NhanVienId, OverrideReason: overrideReason, Action: "COMBO_COMPONENT_COMPLETE");
     }
 
+    private static bool SessionStarted(DichVuTrongDon line, DateTimeOffset now, bool current = false)
+    {
+        var local = TimeZoneInfo.ConvertTime(now, CareOperation.ClinicTimeZone).DateTime;
+        var slot = line.KhungGio;
+        return local >= slot.Ngay.ToDateTime(slot.CaLamViec.GioBatDau) &&
+            (!current || local < slot.Ngay.ToDateTime(slot.CaLamViec.GioKetThuc));
+    }
+
     private async Task<CareResult<OrderService>> ApplyExtraServiceActionAsync(
         int orderServiceId, NhanVien actor, ServiceActionRequest request, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var line = await dbContext.DichVuTrongDonSet
+            .Include(l => l.KhungGio).ThenInclude(slot => slot.CaLamViec)
             .Include(l => l.ChiTietDon)
                 .ThenInclude(p => p.DonDatLich)
                     .ThenInclude(b => b.HoaDonDonDatLichItems)
@@ -437,8 +601,9 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
             if (!allowed)
                 return CareResult<OrderService>.Forbidden();
 
-            if (!line.LaPhatSinh)
-                return CareResult<OrderService>.InvalidTransition("Chỉ áp dụng cho dịch vụ phát sinh.");
+            if (!line.LaPhatSinh && (line.ComboId.HasValue || line.ThanhPhanDichVuTrongDonDichVuTrongDonItems.Count != 0 ||
+                pet.TrangThaiChamSoc != PetCareState.IN_PROGRESS || !SessionStarted(line, now)))
+                return CareResult<OrderService>.InvalidTransition("Chỉ đánh dấu buổi lẻ đã bắt đầu khi đang chăm sóc.");
             if (booking.HoaDonDonDatLichItems.Any(i => i.TrangThai != InvoiceState.REVOKED))
                 return CareResult<OrderService>.InvalidTransition("Đơn đặt lịch đã có hóa đơn hiệu lực.");
             if (booking.TrangThai != BookingState.IN_PROGRESS ||
@@ -472,29 +637,9 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
             line.ThanhPhanDichVuTrongDonDichVuTrongDonItems.Any(c => c.TrangThai == OrderServiceState.HOAN_TAT))
             return CareResult<OrderService>.InvalidTransition("Không thể hủy dịch vụ phát sinh đã hoàn tất hoặc đã có thành phần hoàn tất.");
 
-        var slot = dbContext.Database.IsRelational()
-            ? await dbContext.KhungGioDatLichSet
-                .FromSqlInterpolated($"SELECT * FROM khung_gio_dat_lich WHERE id = {line.KhungGioId} FOR UPDATE")
-                .SingleOrDefaultAsync(cancellationToken)
-            : await dbContext.KhungGioDatLichSet.SingleOrDefaultAsync(s => s.Id == line.KhungGioId, cancellationToken);
-        if (slot is null || slot.PhutDaGiu < line.ThoiLuongSnapshot)
-            return CareResult<OrderService>.InvalidTransition("Không thể đối chiếu thời lượng đã giữ của khung giờ để hủy dịch vụ.");
-
-        var hasOtherActiveLineInSlot = await dbContext.DichVuTrongDonSet.AsNoTracking()
-            .AnyAsync(other =>
-                other.ChiTietDonId == line.ChiTietDonId &&
-                other.Id != line.Id &&
-                other.KhungGioId == line.KhungGioId &&
-                other.TrangThai != OrderServiceState.HUY,
-                cancellationToken);
-        if (!hasOtherActiveLineInSlot)
-        {
-            if (slot.SlotDaDat < 1)
-                return CareResult<OrderService>.InvalidTransition("Không thể đối chiếu suất đã đặt của khung giờ để hủy dịch vụ.");
-            slot.SlotDaDat -= 1;
-        }
-        slot.PhutDaGiu -= line.ThoiLuongSnapshot;
-        slot.UpdatedAt = now;
+        var releaseError = await ReleaseSlotCapacityAsync(pet.Id, [line], now, cancellationToken);
+        if (releaseError is not null)
+            return CareResult<OrderService>.InvalidTransition(releaseError);
 
         booking.TongTamTinh = Math.Max(0m, booking.TongTamTinh - (line.GiaChot ?? 0m));
         booking.UpdatedAt = now;
@@ -515,6 +660,133 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
         return new CareResult<OrderService>(200, CareProjection.OrderService(line),
             AssigneeId: pet.NhanVienId, Action: "EXTRA_SERVICE_CANCEL",
             EmailEvent: new EnqueueEmailRequest("SERVICES_CHANGED", booking.Id));
+    }
+
+    private async Task<CareResult<BookingPet>> ApplyEarlyReadyAsync(
+        int petId, NhanVien actor, int logId, string reason, int[] sortedDropIds,
+        DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var pet = await CareProjection.IncludeDetails(dbContext.ChiTietDonSet)
+            .Include(p => p.DonDatLich).ThenInclude(b => b.HoaDonDonDatLichItems)
+            .Include(p => p.DichVuTrongDonChiTietDonItems).ThenInclude(l => l.KhungGio).ThenInclude(s => s.CaLamViec)
+            .AsSplitQuery()
+            .SingleOrDefaultAsync(p => p.Id == petId, cancellationToken);
+        if (pet is null)
+            return CareResult<BookingPet>.NotFound();
+
+        var booking = pet.DonDatLich;
+        if (booking.TrangThai != BookingState.IN_PROGRESS || pet.TrangThaiChamSoc != PetCareState.IN_PROGRESS)
+            return CareResult<BookingPet>.InvalidTransition("Thú cưng phải đang ở trạng thái IN_PROGRESS để xác nhận đón sớm.");
+        if (!pet.LoaiPhongId.HasValue)
+            return CareResult<BookingPet>.InvalidTransition("Xác nhận đón sớm chỉ áp dụng cho thú cưng lưu trú Hotel.");
+        if (booking.HoaDonDonDatLichItems.Any(i => i.TrangThai != InvoiceState.REVOKED))
+            return CareResult<BookingPet>.InvalidTransition("Đơn đặt lịch đã có hóa đơn hiệu lực.");
+        if (HasPartialCombo(pet))
+            return CareResult<BookingPet>.InvalidTransition("Không thể xác nhận đón sớm khi còn combo đang làm dở.");
+
+        var proof = await EarlyReadyEvidence.LatestAsync(dbContext, pet.Id, cancellationToken);
+        if (proof is null || proof.MaNhatKy != logId)
+            return CareResult<BookingPet>.InvalidTransition("Bằng chứng xác nhận hoàn tất sớm không hợp lệ hoặc đã hết hiệu lực.");
+
+        var pendingLines = pet.DichVuTrongDonChiTietDonItems
+            .Where(l => l.TrangThai == OrderServiceState.CHO_THUC_HIEN)
+            .OrderBy(l => l.Id)
+            .ToArray();
+        var pendingIds = pendingLines.Select(l => l.Id).ToArray();
+        if (!sortedDropIds.SequenceEqual(pendingIds))
+            return CareResult<BookingPet>.InvalidTransition("Danh sách buổi bỏ không khớp các dịch vụ còn chờ thực hiện.");
+
+        if (CareOperation.HcmDate(now) >= CareOperation.HcmDate(booking.KetThucDuKien) && pendingLines.Length == 0)
+            return CareResult<BookingPet>.InvalidTransition("Đã đến ngày trả và không còn buổi chờ, vui lòng dùng thao tác READY thường.");
+
+        if (pendingLines.Length > 0)
+        {
+            var releaseError = await ReleaseSlotCapacityAsync(pet.Id, pendingLines, now, cancellationToken);
+            if (releaseError is not null)
+                return CareResult<BookingPet>.InvalidTransition(releaseError);
+
+            foreach (var line in pendingLines)
+            {
+                line.TrangThai = OrderServiceState.HUY;
+                line.HuyAt = now;
+                line.LyDo = reason;
+                line.UpdatedAt = now;
+                foreach (var component in line.ThanhPhanDichVuTrongDonDichVuTrongDonItems)
+                {
+                    component.TrangThai = OrderServiceState.HUY;
+                    component.UpdatedAt = now;
+                }
+            }
+
+            booking.TongTamTinh = Math.Max(0m, booking.TongTamTinh - pendingLines.Sum(l => l.GiaChot ?? 0m));
+            booking.UpdatedAt = now;
+            if (!string.IsNullOrWhiteSpace(booking.EmailSnapshot))
+                booking.EmailDelivery = "QUEUED";
+        }
+
+        pet.TrangThaiChamSoc = PetCareState.READY;
+        pet.ReadyAt = now;
+        pet.UpdatedAt = now;
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return new CareResult<BookingPet>(
+            200,
+            CareProjection.Pet(pet, actor),
+            AssigneeId: pet.NhanVienId,
+            OverrideReason: reason,
+            Action: "EARLY_READY",
+            EmailEvent: pendingLines.Length > 0 ? new EnqueueEmailRequest("SERVICES_CHANGED", booking.Id) : null,
+            AuditAfter: new
+            {
+                MaNhanVienPhuTrach = pet.NhanVienId,
+                HanhDongChamSoc = "EARLY_READY",
+                MaNhatKy = logId,
+                MaDichVuBo = sortedDropIds
+            });
+    }
+
+    private async Task<string?> ReleaseSlotCapacityAsync(
+        int petId, IReadOnlyList<DichVuTrongDon> linesToCancel, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var cancelIds = linesToCancel.Select(l => l.Id).ToArray();
+        var groups = linesToCancel.GroupBy(l => l.KhungGioId).OrderBy(g => g.Key).ToArray();
+
+        foreach (var group in groups)
+        {
+            var slotId = group.Key;
+            var slot = dbContext.Database.IsRelational()
+                ? await dbContext.KhungGioDatLichSet
+                    .FromSqlInterpolated($"SELECT * FROM khung_gio_dat_lich WHERE id = {slotId} FOR UPDATE")
+                    .SingleOrDefaultAsync(cancellationToken)
+                : await dbContext.KhungGioDatLichSet.SingleOrDefaultAsync(s => s.Id == slotId, cancellationToken);
+            // The slot was tracked before the lock was acquired; EF keeps those stale counters otherwise.
+            if (slot is not null && dbContext.Database.IsRelational())
+                await dbContext.Entry(slot).ReloadAsync(cancellationToken);
+
+            var totalMinutes = group.Sum(l => l.ThoiLuongSnapshot);
+            if (slot is null || slot.PhutDaGiu < totalMinutes)
+                return "Không thể đối chiếu thời lượng đã giữ của khung giờ để hủy dịch vụ.";
+
+            var hasOtherActiveLineInSlot = await dbContext.DichVuTrongDonSet.AsNoTracking()
+                .AnyAsync(other =>
+                    other.ChiTietDonId == petId &&
+                    !cancelIds.Contains(other.Id) &&
+                    other.KhungGioId == slotId &&
+                    other.TrangThai != OrderServiceState.HUY,
+                    cancellationToken);
+
+            if (!hasOtherActiveLineInSlot)
+            {
+                if (slot.SlotDaDat < 1)
+                    return "Không thể đối chiếu suất đã đặt của khung giờ để hủy dịch vụ.";
+                slot.SlotDaDat -= 1;
+            }
+
+            slot.PhutDaGiu -= totalMinutes;
+            slot.UpdatedAt = now;
+        }
+
+        return null;
     }
 
     private async Task<(bool Allowed, string? OverrideReason)> AuthorizeAssignmentAsync(
@@ -644,9 +916,26 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
 
         var hasNote = !string.IsNullOrWhiteSpace(request.GhiChu);
         var hasPhoto = photo is not null && photo.Length > 0 && photo.Content.Length > 0;
-        if (!hasNote && !hasPhoto)
+        if (!request.XacNhanHoanTatSom)
         {
-            errors.Add(new ApiErrorItem { Field = "payload", Message = "Nhật ký chăm sóc phải có ít nhất ghiChu hoặc anh." });
+            if (request.MaNgoaiLeAnh.HasValue)
+                errors.Add(new ApiErrorItem { Field = "maNgoaiLeAnh", Message = "Chỉ gửi maNgoaiLeAnh khi xacNhanHoanTatSom=true." });
+            if (request.MaDichVuDaLam is not null)
+                errors.Add(new ApiErrorItem { Field = "maDichVuDaLam", Message = "Chỉ gửi maDichVuDaLam khi xacNhanHoanTatSom=true." });
+            if (!hasNote && !hasPhoto)
+                errors.Add(new ApiErrorItem { Field = "payload", Message = "Nhật ký chăm sóc phải có ít nhất ghiChu hoặc anh." });
+        }
+        else
+        {
+            if (request.MaDichVuDaLam is null)
+                errors.Add(new ApiErrorItem { Field = "maDichVuDaLam", Message = "maDichVuDaLam là bắt buộc khi xacNhanHoanTatSom=true." });
+            else if (request.MaDichVuDaLam.Any(id => id <= 0) || request.MaDichVuDaLam.Distinct().Count() != request.MaDichVuDaLam.Length)
+                errors.Add(new ApiErrorItem { Field = "maDichVuDaLam", Message = "maDichVuDaLam phải gồm các mã dương và không trùng lặp." });
+
+            if (request.MaNgoaiLeAnh.HasValue && request.MaNgoaiLeAnh.Value <= 0)
+                errors.Add(new ApiErrorItem { Field = "maNgoaiLeAnh", Message = "maNgoaiLeAnh phải lớn hơn 0." });
+            if (!hasPhoto && !request.MaNgoaiLeAnh.HasValue)
+                errors.Add(new ApiErrorItem { Field = "anh", Message = "Cần ảnh thành phẩm mới hoặc maNgoaiLeAnh hợp lệ khi xác nhận hoàn tất sớm." });
         }
 
         return errors;
@@ -663,6 +952,24 @@ public class CareService(PetSpaDbContext dbContext, CareOperation operation) : I
             errors.Add(new ApiErrorItem { Field = "hanhDong", Message = "hanhDong phải là COMPLETE hoặc CANCEL." });
         if (request.HanhDong == "CANCEL" && (string.IsNullOrWhiteSpace(request.LyDo) || request.LyDo.Trim().Length > 1000))
             errors.Add(new ApiErrorItem { Field = "lyDo", Message = "lyDo bắt buộc (1..1000 ký tự) khi hủy dịch vụ phát sinh." });
+        return errors;
+    }
+
+    private static List<ApiErrorItem> ValidateEarlyReadyRequest(int chiTietDonId, EarlyReadyRequest request)
+    {
+        var errors = new List<ApiErrorItem>();
+        if (chiTietDonId <= 0)
+            errors.Add(new ApiErrorItem { Field = "id", Message = "ID chi tiết đơn phải lớn hơn 0." });
+        if (request.RequestId == Guid.Empty)
+            errors.Add(new ApiErrorItem { Field = "requestId", Message = "requestId không được để trống." });
+        if (string.IsNullOrWhiteSpace(request.LyDo) || request.LyDo.Trim().Length > 1000)
+            errors.Add(new ApiErrorItem { Field = "lyDo", Message = "lyDo bắt buộc (1..1000 ký tự) khi xác nhận đón sớm." });
+        if (request.MaNhatKy <= 0)
+            errors.Add(new ApiErrorItem { Field = "maNhatKy", Message = "maNhatKy phải lớn hơn 0." });
+        if (request.MaDichVuBo is null)
+            errors.Add(new ApiErrorItem { Field = "maDichVuBo", Message = "maDichVuBo là bắt buộc (mảng rỗng nếu không bỏ buổi nào)." });
+        else if (request.MaDichVuBo.Any(id => id <= 0) || request.MaDichVuBo.Distinct().Count() != request.MaDichVuBo.Length)
+            errors.Add(new ApiErrorItem { Field = "maDichVuBo", Message = "maDichVuBo phải gồm các mã dương và không trùng lặp." });
         return errors;
     }
 }

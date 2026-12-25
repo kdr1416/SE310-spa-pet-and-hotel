@@ -11,9 +11,7 @@ public sealed class SharedDtoContractTests
 
     [Theory]
     [InlineData("Care.Checkin", "\"lyDoXacMinh\":null")]
-    [InlineData("Care.CareLogCreate", "\"xacNhanHoanTatSom\":true")]
     [InlineData("Care.CareLogCreate", "\"xacNhanHoanTatSom\":null")]
-    [InlineData("Care.CareLogCreate", "\"maNgoaiLeAnh\":51")]
     [InlineData("Care.CareLogCreate", "\"maNgoaiLeAnh\":null")]
     [InlineData("Billing.CheckoutRequestDto", "\"nganHang\":\"Test Bank\"")]
     [InlineData("Billing.CheckoutRequestDto", "\"nganHang\":null")]

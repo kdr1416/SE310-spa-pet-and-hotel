@@ -127,12 +127,18 @@ public sealed class Sprint2HotelComboFlowTests
         Assert.Equal("HOAN_TAT", (await ReadAsync<OrderService>(await f.Technician.PostAsJsonAsync(
             $"/api/internal/extra-services/{extra.MaDichVuTrongDon}/actions",
             new { requestId = Guid.NewGuid(), hanhDong = "COMPLETE" }))).TrangThai); // E21
-        foreach (var pet in new[] { milo, nau })
-        {
-            var ready = await f.CareAsync(pet.MaChiTietDon, "READY");
-            Assert.Equal("READY", ready.TrangThai);
-            Assert.StartsWith("https://photo.test/sign/", Assert.Single(ready.NhatKy, l => l.LoaiNhatKy == "CARE_READY").AnhUrl);
-        }
+        var miloProof = await PostFormAsync<CareLog>(f.Technician, $"/api/internal/booking-pets/{milo.MaChiTietDon}/care-logs",
+            new { requestId = Guid.NewGuid(), xacNhanHoanTatSom = true, maDichVuDaLam = Array.Empty<int>() }, "anh", HttpStatusCode.Created);
+        Assert.Equal("CARE_EARLY_PROOF", miloProof.LoaiNhatKy);
+        Assert.StartsWith("https://photo.test/sign/", miloProof.AnhUrl);
+        var miloReady = await ReadAsync<BookingPet>(await f.Reception.PostAsJsonAsync(
+            $"/api/internal/booking-pets/{milo.MaChiTietDon}/early-ready",
+            new { requestId = Guid.NewGuid(), lyDo = "Khách xác nhận đón sớm", maNhatKy = miloProof.MaNhatKy, maDichVuBo = Array.Empty<int>() }));
+        Assert.Equal("READY", miloReady.TrangThai);
+
+        var nauReady = await f.CareAsync(nau.MaChiTietDon, "READY");
+        Assert.Equal("READY", nauReady.TrangThai);
+        Assert.StartsWith("https://photo.test/sign/", Assert.Single(nauReady.NhatKy, l => l.LoaiNhatKy == "CARE_READY").AnhUrl);
         AssertDeposit(await f.DetailAsync(booking.MaDon), 1_000_000m, 300_000m); // Extra work never changes the deposit basis.
 
         var early = await ReadAsync<BookingPet>(await f.Admin.PostAsJsonAsync(
@@ -335,7 +341,12 @@ public sealed class Sprint2HotelComboFlowTests
         var pet = Assert.Single(booking.ThuCung);
         await f.CheckinAsync(pet.MaChiTietDon, f.TechnicianId);
         await f.CareAsync(pet.MaChiTietDon, "START");
-        await f.CareAsync(pet.MaChiTietDon, "READY");
+        var hotelProof = await PostFormAsync<CareLog>(f.Technician, $"/api/internal/booking-pets/{pet.MaChiTietDon}/care-logs",
+            new { requestId = Guid.NewGuid(), xacNhanHoanTatSom = true, maDichVuDaLam = Array.Empty<int>() }, "anh", HttpStatusCode.Created);
+        var hotelReady = await ReadAsync<BookingPet>(await f.Reception.PostAsJsonAsync(
+            $"/api/internal/booking-pets/{pet.MaChiTietDon}/early-ready",
+            new { requestId = Guid.NewGuid(), lyDo = "Khách xác nhận đón sớm", maNhatKy = hotelProof.MaNhatKy, maDichVuBo = Array.Empty<int>() }));
+        Assert.Equal("READY", hotelReady.TrangThai);
         var other = await f.BookAsync(f.Reception, "/api/internal/bookings", [hotel with { TenThuCung = "Pet đơn khác" }]);
         var otherPet = Assert.Single(other.ThuCung);
         // M2-L09: a pet from another booking must never appear on this invoice through an injected fee.

@@ -19,12 +19,13 @@ namespace PetSpa.Api.Services.Care;
 
 internal sealed record CareCommand(
     int PetId, int ActorId, Guid RequestId, string Permission, string Operation, string TraceId,
-    string Fingerprint, string? LegacyFingerprint = null);
+    string Fingerprint, string? LegacyFingerprint = null,
+    string[]? ExtraPermissions = null, bool RequireAssignedStaffOnShift = false, bool RequireAdmin = false);
 
 internal sealed record CareResult<T>(
     int StatusCode, T? Data = null, string Message = "", string? ErrorCode = null,
     List<ApiErrorItem>? Errors = null, int? AssigneeId = null, string? OverrideReason = null,
-    string? Action = null, EnqueueEmailRequest? EmailEvent = null)
+    string? Action = null, EnqueueEmailRequest? EmailEvent = null, object? AuditAfter = null)
     where T : class
 {
     public bool IsSuccess => StatusCode is >= 200 and < 300;
@@ -59,9 +60,9 @@ public sealed class CareOperation(
         Func<NhanVien, DateTimeOffset, string?, bool, CancellationToken, Task<CareResult<T>>> perform,
         CancellationToken cancellationToken) where T : class
     {
-        var actor = await FindActorAsync(command, cancellationToken);
-        if (actor is null)
-            return CareResult<T>.Forbidden();
+        var (actor, authError) = await AuthorizeCommandAsync<T>(command, cancellationToken);
+        if (authError is not null)
+            return authError;
 
         var replay = await FindReplayAsync<T>(command, responseMessage, cancellationToken);
         if (replay is not null)
@@ -69,7 +70,7 @@ public sealed class CareOperation(
 
         if (photo is not null)
         {
-            var preflight = await perform(actor, clock.GetUtcNow(), null, true, cancellationToken);
+            var preflight = await perform(actor!, clock.GetUtcNow(), null, true, cancellationToken);
             if (!preflight.IsSuccess)
             {
                 // A concurrent request may have committed after the first replay lookup.
@@ -101,9 +102,9 @@ public sealed class CareOperation(
                 !await BookingRowLock.AcquireAsync(db, bookingId.Value, cancellationToken)))
                 return CareResult<T>.NotFound();
 
-            actor = await FindActorAsync(command, cancellationToken);
-            if (actor is null)
-                return CareResult<T>.Forbidden();
+            (actor, authError) = await AuthorizeCommandAsync<T>(command, cancellationToken);
+            if (authError is not null)
+                return authError;
 
             replay = await FindReplayAsync<T>(command, responseMessage, cancellationToken);
             if (replay is not null)
@@ -113,13 +114,13 @@ public sealed class CareOperation(
             else
             {
                 var now = clock.GetUtcNow();
-                result = await perform(actor, now, objectPath, false, cancellationToken);
+                result = await perform(actor!, now, objectPath, false, cancellationToken);
                 if (!result.IsSuccess)
                     return result;
 
                 db.AuditLogSet.Add(new AuditLog
                 {
-                    ActorLoai = actor.VaiTro.ToString(),
+                    ActorLoai = actor!.VaiTro.ToString(),
                     ActorId = actor.Id,
                     HanhDong = command.Operation,
                     LoaiDoiTuong = TargetType,
@@ -128,7 +129,9 @@ public sealed class CareOperation(
                     RequestId = command.RequestId,
                     Fingerprint = command.Fingerprint,
                     LyDo = result.OverrideReason,
-                    Sau = JsonSerializer.Serialize(new { MaNhanVienPhuTrach = result.AssigneeId, HanhDongChamSoc = result.Action }, JsonOptions),
+                    Sau = JsonSerializer.Serialize(
+                        result.AuditAfter ?? new { MaNhanVienPhuTrach = result.AssigneeId, HanhDongChamSoc = result.Action },
+                        JsonOptions),
                     KetQua = JsonSerializer.Serialize(result.Data, JsonOptions),
                     CreatedAt = now
                 });
@@ -156,8 +159,9 @@ public sealed class CareOperation(
             // Commands for different bookings can collide on the same actor/operation/request key.
             // The failed transaction has already been disposed before inspecting the winner.
             db.ChangeTracker.Clear();
-            if (await FindActorAsync(command, cancellationToken) is null)
-                return CareResult<T>.Forbidden();
+            var (_, retryAuthError) = await AuthorizeCommandAsync<T>(command, cancellationToken);
+            if (retryAuthError is not null)
+                return retryAuthError;
             result = await FindReplayAsync<T>(command, responseMessage, cancellationToken)
                 ?? throw new InvalidOperationException("The winning care request could not be read.", error);
         }
@@ -211,8 +215,47 @@ public sealed class CareOperation(
     internal static string? PhotoFingerprint(byte[]? photo) =>
         photo is null ? null : Convert.ToHexString(SHA256.HashData(photo));
 
-    private Task<NhanVien?> FindActorAsync(CareCommand command, CancellationToken cancellationToken) =>
-        FindEmployeeWithGrantAsync(command.ActorId, command.Permission, cancellationToken);
+    private async Task<NhanVien?> FindActorAsync(CareCommand command, CancellationToken cancellationToken)
+    {
+        var query = db.NhanVienSet.AsNoTracking()
+            .Where(e => e.Id == command.ActorId && e.IsActive &&
+                e.NhanVienQuyenNhanVienItems.Any(grant => grant.MaQuyen == command.Permission));
+        if (command.RequireAdmin)
+            query = query.Where(e => e.VaiTro == Role.ADMIN);
+        if (command.RequireAssignedStaffOnShift)
+            query = query.Where(e => e.VaiTro == Role.STAFF);
+        if (command.ExtraPermissions is { Length: > 0 })
+        {
+            foreach (var extra in command.ExtraPermissions)
+            {
+                var required = extra;
+                query = query.Where(e => e.NhanVienQuyenNhanVienItems.Any(grant => grant.MaQuyen == required));
+            }
+        }
+        return await query.SingleOrDefaultAsync(cancellationToken);
+    }
+
+    private async Task<(NhanVien? Actor, CareResult<T>? Error)> AuthorizeCommandAsync<T>(
+        CareCommand command, CancellationToken cancellationToken) where T : class
+    {
+        var actor = await FindActorAsync(command, cancellationToken);
+        if (actor is null)
+            return (null, CareResult<T>.Forbidden());
+
+        if (command.RequireAssignedStaffOnShift)
+        {
+            var pet = await db.ChiTietDonSet.AsNoTracking()
+                .Where(p => p.Id == command.PetId)
+                .Select(p => new { p.NhanVienId })
+                .SingleOrDefaultAsync(cancellationToken);
+            if (pet is null)
+                return (null, CareResult<T>.NotFound());
+            if (pet.NhanVienId != actor.Id || !await HasCurrentShiftAsync(actor.Id, clock.GetUtcNow(), cancellationToken))
+                return (null, CareResult<T>.Forbidden());
+        }
+
+        return (actor, null);
+    }
 
     private async Task<CareResult<T>?> FindReplayAsync<T>(CareCommand command, string message, CancellationToken cancellationToken)
         where T : class
@@ -222,6 +265,8 @@ public sealed class CareOperation(
             audit.RequestId == command.RequestId, cancellationToken);
         if (prior is null)
             return null;
+        if (!await HasReplayScopeAsync(command, cancellationToken))
+            return CareResult<T>.Forbidden();
 
         if (prior.LoaiDoiTuong == TargetType && prior.DoiTuongId == command.PetId &&
             (prior.Fingerprint == command.Fingerprint ||
@@ -231,6 +276,14 @@ public sealed class CareOperation(
 
         return new CareResult<T>(409, Message: "RequestId đã được sử dụng với dữ liệu khác.", ErrorCode: "IDEMPOTENCY_CONFLICT");
     }
+
+    // KTV commands stay tied to the current assignment; Admin and desk commands are scoped by grant alone.
+    private async Task<bool> HasReplayScopeAsync(CareCommand command, CancellationToken cancellationToken) =>
+        command.Permission is not ("CARE_UPDATE" or "PHOTO_UPLOAD") ||
+        await db.ChiTietDonSet.AsNoTracking().AnyAsync(
+            pet => pet.Id == command.PetId && pet.NhanVienId == command.ActorId, cancellationToken) ||
+        await db.NhanVienSet.AsNoTracking().AnyAsync(
+            employee => employee.Id == command.ActorId && employee.VaiTro == Role.ADMIN, cancellationToken);
 
     private async Task<CareResult<T>> SignMediaAsync<T>(CareCommand command, CareResult<T> result, CancellationToken cancellationToken)
         where T : class
@@ -313,30 +366,74 @@ internal static class CareProjection
     public static IQueryable<ChiTietDon> IncludeDetails(IQueryable<ChiTietDon> pets) =>
         pets.Include(pet => pet.NhanVien)
             .Include(pet => pet.DichVuTrongDonChiTietDonItems)
+                .ThenInclude(line => line.KhungGio)
+                    .ThenInclude(slot => slot.CaLamViec)
+            .Include(pet => pet.DichVuTrongDonChiTietDonItems)
                 .ThenInclude(line => line.ThanhPhanDichVuTrongDonDichVuTrongDonItems)
                     .ThenInclude(component => component.DichVu)
             .Include(pet => pet.NhatKyChamSocChiTietDonItems)
                 .ThenInclude(log => log.NhanVien);
 
     public static BookingPet Pet(ChiTietDon pet, NhanVien actor, string? assigneeName = null) =>
-        Populate(new BookingPet(), pet, actor, assigneeName);
+        new()
+        {
+            MaChiTietDon = pet.Id,
+            MaThuCung = pet.ThuCungId,
+            TenThuCung = pet.TenPetSnapshot,
+            TrangThai = pet.TrangThaiChamSoc.ToString(),
+            CanNangChot = pet.CanNangChot,
+            SizeThucTe = pet.SizeThucTe?.ToString(),
+            SizeChot = pet.SizeChot?.ToString(),
+            TinhTrangLong = ParseFurConditions(pet.TinhTrangLong),
+            MaLoaiPhong = pet.LoaiPhongId,
+            TenNhanVienPhuTrach = assigneeName ?? pet.NhanVien?.TenNhanVien,
+            DichVu = pet.DichVuTrongDonChiTietDonItems.OrderBy(line => line.Id).Select(OrderService).ToList(),
+            NhatKy = pet.NhatKyChamSocChiTietDonItems.OrderBy(log => log.GhiNhanAt).ThenBy(log => log.Id)
+                .Select(log => Log(log, actor)).ToList(),
+            NhanSom = pet.NhanSom,
+            BanGiaoAt = pet.BanGiaoAt,
+            TraLaiAt = pet.TraLaiAt
+        };
 
     public static CareTaskBookingPet TaskPet(ChiTietDon pet, NhanVien actor, CustomerRiskBadgeDto? canhBao = null, string? assigneeName = null)
     {
-        var dto = Populate(new CareTaskBookingPet(), pet, actor, assigneeName);
-        dto.CanhBao = canhBao;
-        dto.TenLoaiPhong = pet.LoaiPhong?.TenPhong;
         var shift = pet.DonDatLich?.KhungGio?.CaLamViec;
-        dto.TenCa = shift?.TenCa;
-        dto.GioBatDauCa = shift?.GioBatDau;
-        dto.GioKetThucCa = shift?.GioKetThuc;
-        dto.MocCuoiCa = pet.DonDatLich?.MocCuoiCa;
-        dto.LoaiPet = pet.ThuCung?.LoaiPet.ToString();
-        dto.TenKhachHang = pet.DonDatLich?.KhachHang?.HoTen ?? pet.DonDatLich?.TenNguoiDat;
-        dto.SoDienThoaiCuoi4 = ExtractLastFourDigits(pet.DonDatLich?.KhachHang?.SoDienThoai ?? pet.DonDatLich?.SoDienThoaiSnapshot);
-        dto.TrackingCode = pet.DonDatLich?.TrackingCode;
-        dto.MaNhanVienPhuTrach = pet.NhanVienId;
-        return dto;
+        var canSeeHealthNotes = pet.NhanVienId == actor.Id;
+        return new CareTaskBookingPet
+        {
+            MaChiTietDon = pet.Id,
+            MaThuCung = pet.ThuCungId,
+            TenThuCung = pet.TenPetSnapshot,
+            TrangThai = pet.TrangThaiChamSoc.ToString(),
+            CanNangChot = pet.CanNangChot,
+            SizeThucTe = pet.SizeThucTe?.ToString(),
+            SizeChot = pet.SizeChot?.ToString(),
+            TinhTrangLong = ParseFurConditions(pet.TinhTrangLong),
+            MaLoaiPhong = pet.LoaiPhongId,
+            TenNhanVienPhuTrach = assigneeName ?? pet.NhanVien?.TenNhanVien,
+            DichVu = pet.DichVuTrongDonChiTietDonItems.OrderBy(line => line.Id).Select(InternalOrderService).ToList(),
+            NhatKy = pet.NhatKyChamSocChiTietDonItems.OrderBy(log => log.GhiNhanAt).ThenBy(log => log.Id)
+                .Select(log => Log(log, actor)).ToList(),
+            NhanSom = pet.NhanSom,
+            BanGiaoAt = pet.BanGiaoAt,
+            TraLaiAt = pet.TraLaiAt,
+            CanhBao = canhBao,
+            TenLoaiPhong = pet.LoaiPhong?.TenPhong,
+            TenCa = shift?.TenCa,
+            GioBatDauCa = shift?.GioBatDau,
+            GioKetThucCa = shift?.GioKetThuc,
+            MocCuoiCa = pet.DonDatLich?.MocCuoiCa,
+            LoaiPet = pet.ThuCung?.LoaiPet.ToString(),
+            TenKhachHang = pet.DonDatLich?.KhachHang?.HoTen ?? pet.DonDatLich?.TenNguoiDat,
+            SoDienThoaiCuoi4 = ExtractLastFourDigits(pet.DonDatLich?.KhachHang?.SoDienThoai ?? pet.DonDatLich?.SoDienThoaiSnapshot),
+            TrackingCode = pet.DonDatLich?.TrackingCode,
+            MaNhanVienPhuTrach = pet.NhanVienId,
+            GhiChuDiUng = canSeeHealthNotes ? pet.ThuCung?.GhiChuDiUng : null,
+            GhiChuSucKhoe = canSeeHealthNotes ? pet.GhiChuSucKhoe : null,
+            NgayTraHotel = pet.LoaiPhongId.HasValue && pet.DonDatLich is not null
+                ? CareOperation.HcmDate(pet.DonDatLich.KetThucDuKien)
+                : null
+        };
     }
 
     internal static string? ExtractLastFourDigits(string? raw)
@@ -347,26 +444,29 @@ internal static class CareProjection
         return digits.Length >= 4 ? digits[^4..] : null;
     }
 
-    private static T Populate<T>(T target, ChiTietDon pet, NhanVien actor, string? assigneeName) where T : BookingPet
+    public static InternalOrderService InternalOrderService(Core.Entities.Billing.DichVuTrongDon line) => new()
     {
-        target.MaChiTietDon = pet.Id;
-        target.MaThuCung = pet.ThuCungId;
-        target.TenThuCung = pet.TenPetSnapshot;
-        target.TrangThai = pet.TrangThaiChamSoc.ToString();
-        target.CanNangChot = pet.CanNangChot;
-        target.SizeThucTe = pet.SizeThucTe?.ToString();
-        target.SizeChot = pet.SizeChot?.ToString();
-        target.TinhTrangLong = ParseFurConditions(pet.TinhTrangLong);
-        target.MaLoaiPhong = pet.LoaiPhongId;
-        target.TenNhanVienPhuTrach = assigneeName ?? pet.NhanVien?.TenNhanVien;
-        target.DichVu = pet.DichVuTrongDonChiTietDonItems.OrderBy(line => line.Id).Select(OrderService).ToList();
-        target.NhatKy = pet.NhatKyChamSocChiTietDonItems.OrderBy(log => log.GhiNhanAt).ThenBy(log => log.Id)
-            .Select(log => Log(log, actor)).ToList();
-        target.NhanSom = pet.NhanSom;
-        target.BanGiaoAt = pet.BanGiaoAt;
-        target.TraLaiAt = pet.TraLaiAt;
-        return target;
-    }
+        MaDichVuTrongDon = line.Id,
+        MaDichVu = line.DichVuId,
+        MaCombo = line.ComboId,
+        MaKhungGio = line.KhungGioId,
+        TenDichVu = line.TenSnapshot,
+        TrangThai = line.TrangThai.ToString(),
+        SizeChot = line.SizeChot?.ToString(),
+        GiaChot = line.GiaChot,
+        LaPhatSinh = line.LaPhatSinh,
+        Ngay = line.KhungGio?.Ngay,
+        TenCa = line.KhungGio?.CaLamViec?.TenCa,
+        ThanhPhan = line.ThanhPhanDichVuTrongDonDichVuTrongDonItems.OrderBy(component => component.Id)
+            .Select(component => new Component
+            {
+                MaThanhPhan = component.Id,
+                MaDichVu = component.DichVuId,
+                TenDichVu = component.DichVu.TenDichVu,
+                TrangThai = component.TrangThai.ToString(),
+                HoanTatAt = component.HoanTatAt
+            }).ToList()
+    };
 
     public static OrderService OrderService(Core.Entities.Billing.DichVuTrongDon line) => new()
     {
