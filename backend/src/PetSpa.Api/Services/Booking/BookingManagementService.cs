@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PetSpa.Api.Data;
+using PetSpa.Api.Services.Care;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Notification;
@@ -18,7 +19,7 @@ using PetSpa.Core.Interfaces.Notification;
 namespace PetSpa.Api.Services.Booking;
 
 public sealed class BookingManagementService(
-    PetSpaDbContext db, HotelCapacityCalculator hotelCalculator, IEmailOutbox emailOutbox,
+    PetSpaDbContext db, SpaCapacityCalculator spaCalculator, IEmailOutbox emailOutbox,
     IConfiguration configuration, TimeProvider clock)
 {
     private const string ConfirmOperation = "BOOKING_CONFIRM";
@@ -76,33 +77,103 @@ public sealed class BookingManagementService(
         }
     }
 
-    public async Task<ApiResponse<InternalBookingResponse>> GetByIdAsync(
+    public async Task<ApiResponse<PageHotelStay>> ListHotelStaysAsync(
+        HotelStayQuery query, int actorId, CancellationToken cancellationToken)
+    {
+        if (query.Nhom is not ("DANG_O" or "NHAN_HOM_NAY" or "TRA_HOM_NAY" or "QUA_HAN"))
+            return ApiResponse<PageHotelStay>.Fail("Nhóm lưu trú không hợp lệ.", "VALIDATION_FAILED");
+
+        try
+        {
+            // Unlike the booking routes, this list needs the explicit grant: ADMIN does not bypass it.
+            if (!await db.NhanVienSet.AsNoTracking().AnyAsync(employee => employee.Id == actorId && employee.IsActive &&
+                    employee.NhanVienQuyenNhanVienItems.Any(grant => grant.MaQuyen == Permission), cancellationToken))
+                return Forbidden<PageHotelStay>();
+
+            var today = CareOperation.HcmDate(clock.GetUtcNow());
+            var stays = db.ChiTietDonSet.AsNoTracking().Where(pet => pet.LoaiPhongId != null).Select(pet => new
+            {
+                Pet = pet,
+                ConO = pet.CheckInAt != null && pet.BanGiaoAt == null && pet.TraLaiAt == null,
+                NgayTra = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(
+                    pet.DonDatLich.KetThucDuKien.UtcDateTime, "Asia/Ho_Chi_Minh"))
+            });
+            stays = query.Nhom switch
+            {
+                "DANG_O" => stays.Where(stay => stay.ConO),
+                "TRA_HOM_NAY" => stays.Where(stay => stay.ConO && stay.NgayTra == today),
+                "QUA_HAN" => stays.Where(stay => stay.ConO && stay.NgayTra < today),
+                // NHAN_HOM_NAY lists only pets that check-in would still accept today.
+                _ => stays.Where(stay => stay.Pet.TrangThaiChamSoc == PetCareState.NOT_ARRIVED &&
+                    stay.Pet.DonDatLich.KhungGio.Ngay == today &&
+                    (stay.Pet.DonDatLich.TrangThai == BookingState.CONFIRMED ||
+                     stay.Pet.DonDatLich.TrangThai == BookingState.IN_PROGRESS &&
+                     stay.Pet.DonDatLich.ChiTietDonDonDatLichItems.Any(other => other.CheckInAt != null)) &&
+                    stay.Pet.DonDatLich.HoaDonDonDatLichItems.All(invoice => invoice.TrangThai == InvoiceState.REVOKED))
+            };
+
+            var total = await stays.CountAsync(cancellationToken);
+            var offset = (query.Trang - 1L) * query.KichThuocTrang;
+            if (offset >= total)
+                return ApiResponse<PageHotelStay>.Ok(new PageHotelStay([], query.Trang, query.KichThuocTrang, total));
+
+            // Ascending return date already puts every overdue stay first.
+            var items = await stays.OrderBy(stay => stay.NgayTra).ThenBy(stay => stay.Pet.Id)
+                .Skip((int)offset).Take(query.KichThuocTrang)
+                .Select(stay => new HotelStay(
+                    stay.Pet.DonDatLichId, stay.Pet.Id, stay.Pet.TenPetSnapshot, stay.Pet.LoaiPhong!.TenPhong,
+                    stay.Pet.DonDatLich.KhungGio.Ngay, stay.NgayTra, stay.Pet.CheckInAt,
+                    stay.Pet.TrangThaiChamSoc.ToString(), stay.Pet.NhanVien!.TenNhanVien,
+                    stay.ConO && stay.Pet.TrangThaiChamSoc == PetCareState.CANCELLED,
+                    stay.ConO && stay.NgayTra < today))
+                .ToListAsync(cancellationToken);
+            return ApiResponse<PageHotelStay>.Ok(new PageHotelStay(items, query.Trang, query.KichThuocTrang, total));
+        }
+        catch (NpgsqlException exception) when (exception.IsTransient)
+        {
+            return TemporaryFailure<PageHotelStay>();
+        }
+    }
+
+    public async Task<ApiResponse<InternalBookingDetailResponse>> GetByIdAsync(
         int id, int actorId, CancellationToken cancellationToken)
     {
         if (id <= 0)
-            return ApiResponse<InternalBookingResponse>.Fail("Mã lịch hẹn không hợp lệ.", "VALIDATION_FAILED");
+            return ApiResponse<InternalBookingDetailResponse>.Fail("Mã lịch hẹn không hợp lệ.", "VALIDATION_FAILED");
 
         try
         {
             if (await GetRoleAsync(actorId, cancellationToken) is null)
-                return Forbidden<InternalBookingResponse>();
+                return Forbidden<InternalBookingDetailResponse>();
 
             var booking = await BookingProjection.IncludeDetails(db.DonDatLichSet.AsNoTracking())
+                .Include(b => b.ChiTietDonDonDatLichItems).ThenInclude(pet => pet.DichVuTrongDonChiTietDonItems)
+                    .ThenInclude(line => line.KhungGio).ThenInclude(slot => slot.CaLamViec)
                 .SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
             if (booking is null)
-                return ApiResponse<InternalBookingResponse>.Fail("Không tìm thấy lịch hẹn.", "NOT_FOUND");
+                return ApiResponse<InternalBookingDetailResponse>.Fail("Không tìm thấy lịch hẹn.", "NOT_FOUND");
 
             var badgesByPhone = await CustomerRiskService.ResolveBadgesByPhonesAsync(
                 db, [booking.SoDienThoaiSnapshot, booking.KhachHang?.SoDienThoai], cancellationToken);
-            var result = BookingProjection.ProjectInternalCurrent(
+            // LatestAsync checks the proof itself; these are the booking and pet states early-ready also requires.
+            var proofs = new Dictionary<int, int>();
+            if (booking.TrangThai == BookingState.IN_PROGRESS &&
+                booking.HoaDonDonDatLichItems.All(invoice => invoice.TrangThai == InvoiceState.REVOKED))
+                foreach (var pet in booking.ChiTietDonDonDatLichItems.Where(pet =>
+                             pet.LoaiPhongId != null && pet.TrangThaiChamSoc == PetCareState.IN_PROGRESS))
+                    if (await EarlyReadyEvidence.LatestAsync(db, pet.Id, cancellationToken) is { } proof)
+                        proofs[pet.Id] = proof.MaNhatKy;
+
+            var result = BookingProjection.ProjectInternalDetail(
                 booking,
                 configuration,
+                proofs,
                 CustomerRiskService.PickBadge(booking.SoDienThoaiSnapshot, booking.KhachHang?.SoDienThoai, booking.KhachHang, badgesByPhone));
-            return ApiResponse<InternalBookingResponse>.Ok(result);
+            return ApiResponse<InternalBookingDetailResponse>.Ok(result);
         }
         catch (NpgsqlException exception) when (exception.IsTransient)
         {
-            return TemporaryFailure<InternalBookingResponse>();
+            return TemporaryFailure<InternalBookingDetailResponse>();
         }
     }
 
@@ -242,8 +313,6 @@ public sealed class BookingManagementService(
         {
             case CancellationType.STAFF_REJECTED when booking.TrangThai != BookingState.PENDING:
                 return InvalidTransition("Chỉ có thể từ chối lịch hẹn đang chờ duyệt.");
-            case CancellationType.STAFF_REJECTED when booking.TienCocDonDatLich is { TrangThaiYeuCau: DepositRequestState.CHO_THU }:
-                return InvalidTransition("Không thể từ chối lịch hẹn khi yêu cầu cọc đang chờ thanh toán.");
             case CancellationType.NO_SHOW when now < booking.MocCuoiCa.AddMinutes(30):
                 return InvalidTransition("Chỉ có thể đánh dấu vắng mặt sau khi ca kết thúc 30 phút.");
             case CancellationType.NO_SHOW when !reason.Equals(NoShowAttestation, StringComparison.OrdinalIgnoreCase) &&
@@ -254,6 +323,9 @@ public sealed class BookingManagementService(
                 when booking.BatDauDuKien - now < TimeSpan.FromHours(2) && role != Role.ADMIN:
                 return ApiResponse<BookingResponse>.Fail("Chỉ quản trị viên được hủy trong vòng 2 giờ trước ca.", "FORBIDDEN");
         }
+
+        if (booking.PhuPhiDonDatLichItems.Any(fee => fee.HuyAt is null))
+            return InvalidTransition("Phải hủy các phụ phí còn hiệu lực trước khi hủy lịch hẹn.");
 
         var allocations = pets.SelectMany(pet => pet.DichVuTrongDonChiTietDonItems)
             .Where(service => service.TrangThai != OrderServiceState.HUY)
@@ -305,8 +377,9 @@ public sealed class BookingManagementService(
                 deposit.UpdatedAt = now;
             }
 
-            var isRefundEligible = (type != CancellationType.NO_SHOW) &&
-                                   (booking.BatDauDuKien - now >= TimeSpan.FromHours(2));
+            var isRefundEligible = type == CancellationType.STAFF_REJECTED ||
+                                   (type != CancellationType.NO_SHOW &&
+                                    booking.BatDauDuKien - now >= TimeSpan.FromHours(2));
             if (isRefundEligible && received > 0)
             {
                 var alreadyRefundedOrPending = deposit.HoanCocTienCocItems.Sum(x => x.SoTien);
@@ -385,6 +458,11 @@ public sealed class BookingManagementService(
             var pets = booking.ChiTietDonDonDatLichItems;
             if (pets.Any(pet => pet.CheckInAt is not null || pet.CheckInBoiId is not null))
                 return InvalidTransition("Chỉ có thể dời lịch hẹn trước khi tiếp nhận thú cưng.");
+            if (pets.Any(pet => pet.LoaiPhongId.HasValue))
+                return InvalidTransition("Không hỗ trợ dời lịch hẹn có lưu trú.");
+            if (pets.SelectMany(pet => pet.DichVuTrongDonChiTietDonItems)
+                .Any(service => service.TrangThai != OrderServiceState.HUY && service.KhungGioId != booking.KhungGioId))
+                return InvalidTransition("Không thể dời lịch hẹn có dịch vụ ở nhiều ca.");
 
             var newSlot = await db.KhungGioDatLichSet.Include(s => s.CaLamViec)
                 .SingleOrDefaultAsync(s => s.Id == request.MaKhungGio, cancellationToken);
@@ -394,27 +472,6 @@ public sealed class BookingManagementService(
             // Holiday check for intake date
             if (await db.NgayNghiSet.AnyAsync(h => h.Ngay == newSlot.Ngay, cancellationToken))
                 return ApiResponse<BookingResponse>.Fail("Ngày hẹn mới trùng ngày nghỉ không nhận khách.", "CAPACITY_EXCEEDED");
-
-            var hasHotel = pets.Any(pet => pet.LoaiPhongId.HasValue);
-            if (hasHotel)
-            {
-                if (request.NgayTra <= newSlot.Ngay)
-                    return ApiResponse<BookingResponse>.Fail("Ngày trả phòng phải sau ngày nhận phòng.", "VALIDATION_FAILED");
-                if (await db.NgayNghiSet.AnyAsync(h => h.Ngay == request.NgayTra, cancellationToken))
-                    return ApiResponse<BookingResponse>.Fail("Ngày trả mới trùng ngày nghỉ không nhận khách.", "CAPACITY_EXCEEDED");
-
-                var roomTypeIds = pets.Where(p => p.LoaiPhongId.HasValue).Select(p => p.LoaiPhongId!.Value).Distinct().ToArray();
-                var availabilities = await hotelCalculator.CheckRoomAvailabilityAsync(
-                    newSlot.Ngay, request.NgayTra, roomTypeIds, booking.Id, now, cancellationToken);
-
-                var roomCounts = pets.Where(p => p.LoaiPhongId.HasValue).GroupBy(p => p.LoaiPhongId!.Value)
-                    .ToDictionary(g => g.Key, g => g.Count());
-                foreach (var (roomId, needed) in roomCounts)
-                {
-                    if (availabilities.Where(a => a.MaLoaiPhong == roomId).Any(a => a.SuatConLai < needed))
-                        return ApiResponse<BookingResponse>.Fail("Không đủ phòng trống cho các đêm đã chọn.", "CAPACITY_EXCEEDED");
-                }
-            }
 
             // Calculate active spa seats and minutes
             var activeServices = pets.SelectMany(p => p.DichVuTrongDonChiTietDonItems)
@@ -445,8 +502,13 @@ public sealed class BookingManagementService(
                 var oldSlot = lockedSlots[booking.KhungGioId];
                 var targetSlot = lockedSlots[newSlot.Id];
 
-                if (targetSlot.SlotDaDat + spaSeats > targetSlot.TongSlot ||
-                    targetSlot.PhutDaGiu + spaMinutes > targetSlot.TranPhut)
+                // Both slots were tracked before the locks were acquired.
+                foreach (var slot in lockedSlots.Values)
+                    await db.Entry(slot).ReloadAsync(cancellationToken);
+
+                var capacity = await spaCalculator.CheckAsync(
+                    [new SpaSlotDemand(targetSlot, spaSeats, spaMinutes)], cancellationToken);
+                if (capacity[targetSlot.Id].CapacityError is not null)
                     return ApiResponse<BookingResponse>.Fail("Không đủ công suất ca đã chọn.", "CAPACITY_EXCEEDED");
 
                 oldSlot.SlotDaDat = Math.Max(0, oldSlot.SlotDaDat - spaSeats);
@@ -469,12 +531,10 @@ public sealed class BookingManagementService(
             var startDateTime = newSlot.Ngay.ToDateTime(newSlot.CaLamViec.GioBatDau);
             booking.BatDauDuKien = new DateTimeOffset(startDateTime, tz.GetUtcOffset(startDateTime)).ToUniversalTime();
 
-            var endDay = hasHotel ? request.NgayTra : newSlot.Ngay;
-            var endDateTime = endDay.ToDateTime(newSlot.CaLamViec.GioKetThuc);
+            var endDateTime = newSlot.Ngay.ToDateTime(newSlot.CaLamViec.GioKetThuc);
             booking.KetThucDuKien = new DateTimeOffset(endDateTime, tz.GetUtcOffset(endDateTime)).ToUniversalTime();
 
-            var shiftEndDateTime = newSlot.Ngay.ToDateTime(newSlot.CaLamViec.GioKetThuc);
-            booking.MocCuoiCa = new DateTimeOffset(shiftEndDateTime, tz.GetUtcOffset(shiftEndDateTime)).ToUniversalTime();
+            booking.MocCuoiCa = booking.KetThucDuKien;
 
             foreach (var service in activeServices.Where(s => s.KhungGioId == oldIntakeId))
             {

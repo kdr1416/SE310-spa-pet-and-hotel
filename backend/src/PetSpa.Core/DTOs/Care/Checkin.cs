@@ -5,7 +5,7 @@ using PetSpa.Core.Enums;
 
 namespace PetSpa.Core.DTOs.Care;
 
-public class Checkin : IJsonOnDeserialized
+public class Checkin
 {
     [Required]
     public Guid RequestId { get; set; }
@@ -44,12 +44,5 @@ public class Checkin : IJsonOnDeserialized
     {
         get;
         init => field = value ?? throw new JsonException("LyDoXacMinh không được null.");
-    }
-
-    // F0: reject unsupported intent until A2 persists it and includes it in replay.
-    void IJsonOnDeserialized.OnDeserialized()
-    {
-        if (LyDoXacMinh is not null)
-            throw new JsonException("Phiên bản hiện tại chưa hỗ trợ LyDoXacMinh.");
     }
 }

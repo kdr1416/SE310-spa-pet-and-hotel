@@ -20,12 +20,21 @@ public sealed class BookingManagementController(BookingManagementService booking
         return Respond(await bookings.ListAsync(query, actorId, cancellationToken));
     }
 
+    [HttpGet("/api/internal/hotel-stays")]
+    public async Task<ActionResult<ApiResponse<PageHotelStay>>> ListHotelStays(
+        [FromQuery] HotelStayQuery query, CancellationToken cancellationToken)
+    {
+        if (!TryActorId(out var actorId))
+            return Respond(ApiResponse<PageHotelStay>.Fail("Phiên đăng nhập không hợp lệ.", "UNAUTHENTICATED"));
+        return Respond(await bookings.ListHotelStaysAsync(query, actorId, cancellationToken));
+    }
+
     [HttpGet("{id:int}")]
-    public async Task<ActionResult<ApiResponse<InternalBookingResponse>>> GetById(
+    public async Task<ActionResult<ApiResponse<InternalBookingDetailResponse>>> GetById(
         int id, CancellationToken cancellationToken)
     {
         if (!TryActorId(out var actorId))
-            return Respond(ApiResponse<InternalBookingResponse>.Fail("Phiên đăng nhập không hợp lệ.", "UNAUTHENTICATED"));
+            return Respond(ApiResponse<InternalBookingDetailResponse>.Fail("Phiên đăng nhập không hợp lệ.", "UNAUTHENTICATED"));
         return Respond(await bookings.GetByIdAsync(id, actorId, cancellationToken));
     }
 

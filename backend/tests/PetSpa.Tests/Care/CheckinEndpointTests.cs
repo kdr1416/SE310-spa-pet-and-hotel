@@ -29,10 +29,8 @@ namespace PetSpa.Tests.Care;
 
 public class CheckinEndpointTests
 {
-    [Theory]
-    [InlineData("\"Đã kiểm tra giấy\"")]
-    [InlineData("null")]
-    public async Task E15_F0Guard_RejectsLyDoXacMinhWith400ValidationFailedAndNoMutation(string lyDoJson)
+    [Fact]
+    public async Task E15_RejectsNullLyDoXacMinhWith400ValidationFailedAndNoMutation()
     {
         using var factory = CareTestSupport.Create(db => SeedCheckinScenario(db));
         using var client = factory.CreateClient();
@@ -40,7 +38,7 @@ public class CheckinEndpointTests
             "Bearer", GenerateJwtFor(new NhanVien { Id = 201, TenDangNhap = "reception1", VaiTro = Role.STAFF }));
 
         var rawPayload = $$"""
-            {"requestId":"{{Guid.NewGuid()}}","canNangThucTe":7.5,"tinhTrangLong":["BINH_THUONG"],"maNhanVien":202,"ghiChuSucKhoe":"Khỏe mạnh","quyetDinhGia":"SIZE_THUC_TE","xacNhanKhach":true,"lyDoXacMinh":{{lyDoJson}}}
+            {"requestId":"{{Guid.NewGuid()}}","canNangThucTe":7.5,"tinhTrangLong":["BINH_THUONG"],"maNhanVien":202,"ghiChuSucKhoe":"Khỏe mạnh","quyetDinhGia":"SIZE_THUC_TE","xacNhanKhach":true,"lyDoXacMinh":null}
             """;
         using var form = new MultipartFormDataContent();
         form.Add(new StringContent(rawPayload, Encoding.UTF8, "application/json"), "payload");
@@ -92,10 +90,13 @@ public class CheckinEndpointTests
         Checkin payload,
         byte[]? photoBytes = null,
         string fileName = "checkin.png",
-        string contentType = "image/png")
+        string contentType = "image/png",
+        string? reason = null)
     {
         var form = new MultipartFormDataContent();
-        form.Add(new StringContent(JsonSerializer.Serialize(payload, JsonOptions), Encoding.UTF8, "application/json"), "payload");
+        var json = JsonSerializer.SerializeToNode(payload, JsonOptions)!;
+        if (reason is not null) json["lyDoXacMinh"] = reason;
+        form.Add(new StringContent(json.ToJsonString(), Encoding.UTF8, "application/json"), "payload");
 
         if (photoBytes is not null)
         {
@@ -1135,5 +1136,397 @@ public class CheckinEndpointTests
         savedPet.SoDemChot.Should().Be(2);
         // Spa M (200k) - Spa S (150k) = +50k => 600k
         (await db.DonDatLichSet.SingleAsync()).TongTamTinh.Should().Be(600000m);
+    }
+
+    private const string CheckinUrl = "/api/internal/booking-pets/10/check-in";
+
+    private static CareTestSupport.Clock ClinicClock(int day, int hour, int minute = 0) =>
+        new(new DateTimeOffset(2026, 11, day, hour, minute, 0, TimeSpan.FromHours(7)));
+
+    // Adds the 13:30-17:30 shift, with the technician on duty.
+    private static void AddAfternoonShift(PetSpaDbContext db, bool? slotOpen)
+    {
+        var today = new DateOnly(2026, 11, 20);
+        db.CaLamViecSet.Add(new CaLamViec { Id = 2, TenCa = "Ca Chiều", GioBatDau = new(13, 30), GioKetThuc = new(17, 30),
+            SucChuaPet = 10, TranPhut = 240, IsActive = true });
+        if (slotOpen is { } open)
+            db.KhungGioDatLichSet.Add(new KhungGioDatLich { Id = 2, Ngay = today, CaLamViecId = 2, MoNhanKhach = open, TongSlot = 10, TranPhut = 240 });
+        db.DangKyCaSet.Add(new DangKyCa { Id = 2, Ngay = today, CaLamViecId = 2, DotId = 1, NhanVienId = 202, TrangThai = ShiftRegistrationState.APPROVED });
+        db.SaveChanges();
+    }
+
+    private static void MakeHotelStay(PetSpaDbContext db, bool keepService = false)
+    {
+        if (!keepService) db.DichVuTrongDonSet.Remove(db.DichVuTrongDonSet.Single());
+        db.LoaiPhongSet.Add(new LoaiPhong { Id = 1, TenPhong = "Phòng tiêu chuẩn", GiaMoiDem = 200000m, SoLuongPhong = 5, IsActive = true });
+        db.DonDatLichSet.Single().KetThucDuKien = CareTestSupport.Now.AddDays(2);
+        var pet = db.ChiTietDonSet.Single();
+        pet.LoaiPhongId = 1;
+        pet.GiaPhongCamKet = 200000m;
+        db.SaveChanges();
+    }
+
+    private static async Task AssertRejectedAsync(HttpResponseMessage response, HttpStatusCode status, string code,
+        Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory, string? field = null)
+    {
+        response.StatusCode.Should().Be(status, await response.Content.ReadAsStringAsync());
+        var body = await response.Content.ReadFromJsonAsync<ApiResponse<BookingPet>>(JsonOptions);
+        body!.ErrorCode.Should().Be(code);
+        if (field is not null) body.Errors!.Select(x => x.Field).Should().Contain(field);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        var pet = await db.ChiTietDonSet.SingleAsync(x => x.Id == 10);
+        pet.TrangThaiChamSoc.Should().Be(PetCareState.NOT_ARRIVED);
+        pet.CheckInAt.Should().BeNull();
+        pet.XacMinhTiemAt.Should().BeNull();
+        (await db.AuditLogSet.CountAsync()).Should().Be(0);
+        (await db.NhatKyChamSocSet.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task CheckIn_AdminCannotAssignTechnicianWithoutCurrentShift()
+    {
+        using var factory = CareTestSupport.Create(db =>
+        {
+            SeedCheckinScenario(db, assigneeHasApprovedShift: false);
+            db.NhanVienSet.Add(new NhanVien { Id = 200, TenDangNhap = "admin1", TenNhanVien = "Quản trị", MatKhauHash = "x", VaiTro = Role.ADMIN, IsActive = true });
+            db.NhanVienQuyenSet.Add(new NhanVienQuyen { NhanVienId = 200, MaQuyen = "CHECKIN_PERFORM", CapBoiId = 200 });
+            db.SaveChanges();
+        });
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", GenerateJwtFor(new NhanVien { Id = 200, TenDangNhap = "admin1", VaiTro = Role.ADMIN }));
+        using var form = BuildCheckinForm(CreateValidPayload(), ValidPngBytes);
+
+        await AssertRejectedAsync(await client.PostAsync(CheckinUrl, form), HttpStatusCode.Conflict, "ASSIGNMENT_UNAVAILABLE", factory);
+    }
+
+    [Theory]
+    [InlineData(21, false)]
+    [InlineData(21, true)]
+    [InlineData(19, false)]
+    public async Task CheckIn_OnAnotherVietnamDay_IsRejectedEvenWhenTechnicianIsOnShift(int day, bool hotelOnly)
+    {
+        using var factory = CareTestSupport.Create(db =>
+        {
+            SeedCheckinScenario(db);
+            if (hotelOnly) MakeHotelStay(db);
+            db.KhungGioDatLichSet.Add(new KhungGioDatLich { Id = 2, Ngay = new(2026, 11, day), CaLamViecId = 1, MoNhanKhach = true, TongSlot = 10, TranPhut = 240 });
+            db.DangKyCaSet.Add(new DangKyCa { Id = 2, Ngay = new(2026, 11, day), CaLamViecId = 1, DotId = 1, NhanVienId = 202, TrangThai = ShiftRegistrationState.APPROVED });
+            db.SaveChanges();
+        }, clock: ClinicClock(day, 8, 30));
+        using var client = CreateAuthorizedClient(factory);
+        using var form = BuildCheckinForm(CreateValidPayload(), ValidPngBytes);
+
+        await AssertRejectedAsync(await client.PostAsync(CheckinUrl, form), HttpStatusCode.Conflict, "INVALID_TRANSITION", factory);
+    }
+
+    [Theory]
+    [InlineData("SPA", true, false)]
+    [InlineData("MIXED_PET", true, false)]
+    [InlineData("MIXED_BOOKING", true, false)]
+    [InlineData("HOTEL", true, true)]
+    [InlineData("HOTEL_EXTRA_SERVICE", true, true)]
+    [InlineData("HOTEL", false, false)]
+    [InlineData("HOTEL", null, false)]
+    public async Task CheckIn_InAnotherShiftSameDay_OnlyHotelOnlyWithAnOpenSlotIsAdmitted(string kind, bool? slotOpen, bool admitted)
+    {
+        using var factory = CareTestSupport.Create(db =>
+        {
+            SeedCheckinScenario(db);
+            AddAfternoonShift(db, slotOpen);
+            if (kind != "SPA") MakeHotelStay(db, keepService: kind != "HOTEL");
+            if (kind is "MIXED_BOOKING" or "HOTEL_EXTRA_SERVICE")
+            {
+                // The service belongs to a sibling pet, not to the pet being admitted.
+                db.ThuCungSet.Add(new ThuCung { Id = 2, KhachHangId = 1, TenThuCung = "Lu", LoaiPet = PetType.CHO, CanNang = 4m });
+                db.ChiTietDonSet.Add(new ChiTietDon { Id = 11, DonDatLichId = 1, ThuCungId = 2, TenPetSnapshot = "Lu", CanNangKhaiBao = 4m });
+                var line = db.DichVuTrongDonSet.Single();
+                line.ChiTietDonId = 11;
+                line.LaPhatSinh = kind == "HOTEL_EXTRA_SERVICE";
+                db.SaveChanges();
+            }
+        }, clock: ClinicClock(20, 14));
+        using var client = CreateAuthorizedClient(factory);
+        using var form = BuildCheckinForm(CreateValidPayload(), ValidPngBytes);
+
+        var response = await client.PostAsync(CheckinUrl, form);
+
+        if (admitted) response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        else await AssertRejectedAsync(response, HttpStatusCode.Conflict, "INVALID_TRANSITION", factory);
+    }
+
+    [Fact]
+    public async Task CheckIn_InTheBookedShift_IsAdmittedEvenAfterTheSlotClosedToNewBookings()
+    {
+        using var factory = CareTestSupport.Create(db =>
+        {
+            SeedCheckinScenario(db);
+            db.KhungGioDatLichSet.Single().MoNhanKhach = false;
+            db.SaveChanges();
+        });
+        using var client = CreateAuthorizedClient(factory);
+        using var form = BuildCheckinForm(CreateValidPayload(), ValidPngBytes);
+
+        (await client.PostAsync(CheckinUrl, form)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    private static void SeedVaccination(PetSpaDbContext db, int? injectedInDays, int? expiresInDays, int ownerPetId = 1, bool attachedAtBooking = false)
+    {
+        SeedCheckinScenario(db);
+        db.DichVuSet.Single().YeuCauTiemChung = true;
+        if (injectedInDays is { } injected)
+        {
+            if (ownerPetId != 1)
+                db.ThuCungSet.Add(new ThuCung { Id = ownerPetId, KhachHangId = 1, TenThuCung = "Lu", LoaiPet = PetType.CHO, CanNang = 4m });
+            var today = new DateOnly(2026, 11, 20);
+            db.HoSoTiemChungSet.Add(new PetSpa.Core.Entities.Care.HoSoTiemChung
+            {
+                Id = 5, ThuCungId = ownerPetId, LoaiVaccine = "Dại", NgayTiem = today.AddDays(injected),
+                HieuLucDen = expiresInDays is { } expires ? today.AddDays(expires) : null
+            });
+            if (attachedAtBooking) db.ChiTietDonSet.Single().HoSoTiemChungId = 5;
+        }
+        db.SaveChanges();
+    }
+
+    [Theory]
+    [InlineData(1, 365, null)]          // injected tomorrow
+    [InlineData(1, 365, "Đã xem giấy")]
+    [InlineData(-365, -1, null)]        // expired yesterday
+    [InlineData(-365, -1, "Đã xem giấy")]
+    public async Task CheckIn_FutureOrExpiredVaccination_CannotBeOverridden(int injected, int expires, string? reason)
+    {
+        foreach (var attachedAtBooking in new[] { false, true })
+        {
+            using var factory = CareTestSupport.Create(db => SeedVaccination(db, injected, expires, attachedAtBooking: attachedAtBooking));
+            using var client = CreateAuthorizedClient(factory);
+            var payload = CreateValidPayload();
+            payload.MaHoSoTiemChung = attachedAtBooking ? null : 5;
+            payload.XacNhanGiayHopLe = true;
+            using var form = BuildCheckinForm(payload, ValidPngBytes, reason: reason);
+
+            await AssertRejectedAsync(await client.PostAsync(CheckinUrl, form), HttpStatusCode.BadRequest, "VALIDATION_FAILED", factory, "maHoSoTiemChung");
+        }
+    }
+
+    [Fact]
+    public async Task CheckIn_VaccinationOfAnotherPet_IsNotFoundEvenWithAReason()
+    {
+        using var factory = CareTestSupport.Create(db => SeedVaccination(db, -30, 30, ownerPetId: 2));
+        using var client = CreateAuthorizedClient(factory);
+        var payload = CreateValidPayload();
+        payload.MaHoSoTiemChung = 5;
+        payload.XacNhanGiayHopLe = true;
+        using var form = BuildCheckinForm(payload, ValidPngBytes, reason: "Đã xem giấy");
+
+        await AssertRejectedAsync(await client.PostAsync(CheckinUrl, form), HttpStatusCode.NotFound, "NOT_FOUND", factory);
+    }
+
+    [Fact]
+    public async Task CheckIn_VaccinationInjectedAndExpiringOnTheVietnamAdmissionDay_IsAccepted()
+    {
+        // 06:45 in Vietnam is still the previous day in UTC.
+        using var factory = CareTestSupport.Create(db =>
+        {
+            SeedVaccination(db, 0, 0);
+            db.CaLamViecSet.Single().GioBatDau = new(6, 0);
+            db.SaveChanges();
+        }, clock: new CareTestSupport.Clock(new DateTimeOffset(2026, 11, 19, 23, 45, 0, TimeSpan.Zero)));
+        using var client = CreateAuthorizedClient(factory);
+        var payload = CreateValidPayload();
+        payload.MaHoSoTiemChung = 5;
+        using var form = BuildCheckinForm(payload, ValidPngBytes);
+
+        var response = await client.PostAsync(CheckinUrl, form);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData(true, true, null, "lyDoXacMinh")]
+    [InlineData(true, true, "   ", "lyDoXacMinh")]
+    [InlineData(true, false, "Đã xem giấy", "xacNhanGiayHopLe")]
+    [InlineData(false, true, null, "lyDoXacMinh")]
+    public async Task CheckIn_VaccinationWithoutExpiry_NeedsBothConfirmationAndReason(
+        bool hasRecord, bool confirmed, string? reason, string field)
+    {
+        using var factory = CareTestSupport.Create(db => SeedVaccination(db, hasRecord ? -30 : null, null));
+        using var client = CreateAuthorizedClient(factory);
+        var payload = CreateValidPayload();
+        payload.MaHoSoTiemChung = hasRecord ? 5 : null;
+        payload.XacNhanGiayHopLe = confirmed;
+        using var form = BuildCheckinForm(payload, ValidPngBytes, reason: reason);
+
+        await AssertRejectedAsync(await client.PostAsync(CheckinUrl, form), HttpStatusCode.BadRequest, "VALIDATION_FAILED", factory, field);
+    }
+
+    [Fact]
+    public async Task CheckIn_VerificationReasonLongerThan1000_IsRejected()
+    {
+        using var factory = CareTestSupport.Create(db => SeedVaccination(db, null, null));
+        using var client = CreateAuthorizedClient(factory);
+        var payload = CreateValidPayload();
+        payload.XacNhanGiayHopLe = true;
+        using var form = BuildCheckinForm(payload, ValidPngBytes, reason: new string('a', 1001));
+
+        await AssertRejectedAsync(await client.PostAsync(CheckinUrl, form), HttpStatusCode.BadRequest, "VALIDATION_FAILED", factory, "lyDoXacMinh");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CheckIn_ManualVerification_IsAuditedAndPartOfTheReplay(bool hasRecord)
+    {
+        var clock = ClinicClock(20, 8, 30);
+        using var factory = CareTestSupport.Create(db => SeedVaccination(db, hasRecord ? -30 : null, null), clock: clock);
+        using var client = CreateAuthorizedClient(factory);
+        var payload = CreateValidPayload();
+        payload.MaHoSoTiemChung = hasRecord ? 5 : null;
+        payload.XacNhanGiayHopLe = true;
+        async Task<HttpResponseMessage> SendAsync(string reason)
+        {
+            using var form = BuildCheckinForm(payload, ValidPngBytes, reason: reason);
+            return await client.PostAsync(CheckinUrl, form);
+        }
+
+        var first = await SendAsync("  Đã xem giấy gốc  ");
+        first.StatusCode.Should().Be(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
+        var admittedAt = clock.UtcNow;
+        clock.UtcNow = admittedAt.AddDays(1);
+        (await SendAsync("Đã xem giấy gốc")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var changed = await SendAsync("Lý do khác");
+        changed.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await changed.Content.ReadFromJsonAsync<ApiResponse<BookingPet>>(JsonOptions))!.ErrorCode.Should().Be("IDEMPOTENCY_CONFLICT");
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        (await db.AuditLogSet.SingleAsync()).LyDo.Should().Be("Đã xem giấy gốc");
+        var pet = await db.ChiTietDonSet.SingleAsync();
+        pet.CheckInAt.Should().Be(admittedAt);
+        pet.XacMinhTiemAt.Should().Be(admittedAt);
+        pet.XacMinhTiemBoiId.Should().Be(201);
+        pet.HoSoTiemChungId.Should().Be(hasRecord ? 5 : null);
+    }
+
+    [Fact]
+    public async Task CheckIn_WhenTheShiftEndsDuringUpload_IsRejectedAndThePhotoIsDeleted()
+    {
+        var storage = new CareTestSupport.Storage();
+        var clock = ClinicClock(20, 11, 59);
+        storage.BeforeUpload = _ => { clock.UtcNow = clock.UtcNow.AddMinutes(1); return Task.CompletedTask; };
+        using var factory = CareTestSupport.Create(db => SeedCheckinScenario(db), storage, clock);
+        using var client = CreateAuthorizedClient(factory);
+        using var form = BuildCheckinForm(CreateValidPayload(), ValidPngBytes);
+
+        await AssertRejectedAsync(await client.PostAsync(CheckinUrl, form), HttpStatusCode.Conflict, "ASSIGNMENT_UNAVAILABLE", factory);
+        storage.Uploads.Should().ContainSingle();
+        storage.Deletes.Should().Equal(storage.Uploads);
+    }
+
+    [Fact]
+    public async Task CheckIn_AfterAFailedUpload_SucceedsWithTheSameRequestId()
+    {
+        var storage = new CareTestSupport.Storage
+        {
+            BeforeUpload = _ => throw new FileStorageException("Ảnh không tải được.", "STORAGE_UNAVAILABLE")
+        };
+        using var factory = CareTestSupport.Create(db => SeedVaccination(db, -30, null), storage);
+        using var client = CreateAuthorizedClient(factory);
+        var payload = CreateValidPayload();
+        payload.MaHoSoTiemChung = 5;
+        payload.XacNhanGiayHopLe = true;
+        using (var form = BuildCheckinForm(payload, ValidPngBytes, reason: "Đã xem giấy"))
+            await AssertRejectedAsync(await client.PostAsync(CheckinUrl, form), HttpStatusCode.ServiceUnavailable, "STORAGE_UNAVAILABLE", factory);
+
+        storage.BeforeUpload = null;
+        using var retry = BuildCheckinForm(payload, ValidPngBytes, reason: "Đã xem giấy");
+        (await client.PostAsync(CheckinUrl, retry)).StatusCode.Should().Be(HttpStatusCode.OK);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        (await db.AuditLogSet.CountAsync()).Should().Be(1);
+        (await db.NhatKyChamSocSet.CountAsync()).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CheckInAndShiftTransfer_AreSerialized_InBothOrders(bool transferFirst)
+    {
+        await using var fixture = await Scheduling.SchedulingTestSupport.CreateAsync();
+        await using var db = fixture.Database.CreateContext();
+        var booking = await fixture.AddBookingAsync(db, spa: false, roomId: await db.LoaiPhongSet.Select(x => x.Id).FirstAsync(), deposit: false);
+        booking.TrangThai = BookingState.CONFIRMED;
+        await db.SaveChangesAsync();
+        var petId = booking.ChiTietDonDonDatLichItems.Single().Id;
+        var slot = await db.KhungGioDatLichSet.SingleAsync(x => x.Id == booking.KhungGioId);
+        var shift = await db.DangKyCaSet.SingleAsync(x => x.Ngay == slot.Ngay && x.CaLamViecId == slot.CaLamViecId &&
+            x.TrangThai == ShiftRegistrationState.APPROVED);
+
+        var uploading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var storage = new CareTestSupport.Storage { BeforeUpload = async ct => { uploading.TrySetResult(); await resume.Task.WaitAsync(ct); } };
+        await using var host = CareTestSupport.Configure(fixture.Host, storage, new(Scheduling.SchedulingTestSupport.Now));
+        using var reception = await Scheduling.SchedulingTestSupport.ClientAsync(fixture, "staff1");
+        using var care = host.CreateClient();
+        care.DefaultRequestHeaders.Authorization = reception.DefaultRequestHeaders.Authorization;
+        using var admin = await fixture.AdminClientAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var payload = CreateValidPayload(shift.NhanVienId);
+        payload.TinhTrangLong = ["BINH_THUONG"];
+        using var form = BuildCheckinForm(payload, ValidPngBytes);
+
+        // The first command owns the employee lock while it waits for this slot row; the second waits for the employee.
+        await using var holder = new NpgsqlConnection(fixture.Database.ConnectionString);
+        await holder.OpenAsync(timeout.Token);
+        await using var transaction = await holder.BeginTransactionAsync(timeout.Token);
+        await using (var hold = new NpgsqlCommand($"SELECT id FROM khung_gio_dat_lich WHERE id = {booking.KhungGioId} FOR UPDATE", holder, transaction))
+            await hold.ExecuteScalarAsync(timeout.Token);
+        var checkin = care.PostAsync($"/api/internal/booking-pets/{petId}/check-in", form, timeout.Token);
+        Task<HttpResponseMessage>? transfer = null;
+        void Start(bool isTransfer)
+        {
+            if (isTransfer)
+                transfer = admin.PostAsJsonAsync($"/api/admin/shift-registrations/{shift.Id}/transfer",
+                    new { requestId = Guid.NewGuid(), ngay = "2035-01-03", maCa = shift.CaLamViecId, lyDo = "Đổi ca" }, timeout.Token);
+            else
+                resume.TrySetResult();
+        }
+        try
+        {
+            await uploading.Task.WaitAsync(timeout.Token);
+            Start(transferFirst);
+            await CareTestSupport.WaitForLockWaitersAsync(fixture.Database.ConnectionString, "%khung_gio_dat_lich%FOR UPDATE%", 1, timeout.Token);
+            Start(!transferFirst);
+            await CareTestSupport.WaitForLockWaitersAsync(fixture.Database.ConnectionString, "%pg_advisory_xact_lock%", 1, timeout.Token);
+        }
+        finally
+        {
+            resume.TrySetResult();
+            await transaction.CommitAsync(CancellationToken.None);
+        }
+
+        using var admitted = await checkin;
+        using var moved = await transfer!;
+        await using var saved = fixture.Database.CreateContext();
+        var pet = await saved.ChiTietDonSet.SingleAsync(x => x.Id == petId);
+        var savedShift = await saved.DangKyCaSet.SingleAsync(x => x.Id == shift.Id);
+        if (transferFirst)
+        {
+            moved.StatusCode.Should().Be(HttpStatusCode.OK);
+            admitted.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            await Scheduling.SchedulingTestSupport.ErrorAsync(admitted, "ASSIGNMENT_UNAVAILABLE");
+            pet.TrangThaiChamSoc.Should().Be(PetCareState.NOT_ARRIVED);
+            pet.NhanVienId.Should().BeNull();
+            storage.Deletes.Should().Equal(storage.Uploads);
+        }
+        else
+        {
+            admitted.StatusCode.Should().Be(HttpStatusCode.OK, await admitted.Content.ReadAsStringAsync());
+            moved.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            await Scheduling.SchedulingTestSupport.ErrorAsync(moved, "INVALID_TRANSITION");
+            pet.NhanVienId.Should().Be(shift.NhanVienId);
+            savedShift.Ngay.Should().Be(new DateOnly(2035, 1, 1));
+        }
     }
 }

@@ -10,7 +10,6 @@ public sealed class SharedDtoContractTests
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
     [Theory]
-    [InlineData("Care.Checkin", "\"lyDoXacMinh\":\"Đã kiểm tra giấy\"")]
     [InlineData("Care.Checkin", "\"lyDoXacMinh\":null")]
     [InlineData("Care.CareLogCreate", "\"xacNhanHoanTatSom\":null")]
     [InlineData("Care.CareLogCreate", "\"maNgoaiLeAnh\":null")]
