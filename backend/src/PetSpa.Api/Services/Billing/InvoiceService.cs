@@ -35,6 +35,7 @@ public class InvoiceService(
     private const string RevokePermission = "INVOICE_REVOKE";
     private const string AuditRequestIndex = "ix_audit_log_actor_id_hanh_dong_request_id";
     private const string ReceiptRequestIndex = "ix_giao_dich_thu_request_id";
+    private const string BankReceiptIndex = "ix_giao_dich_thu_ngan_hang_ma_giao_dich";
     private const decimal MaximumMoney = 99_999_999_999_999m;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -344,13 +345,24 @@ public class InvoiceService(
     {
         var received = request.SoTienThucNhan;
         var change = request.SoTienDaTraLai;
-        var reference = request.ThamChieu?.Trim();
+        var reference = request.ThamChieu?.Trim().ToUpperInvariant();
+        var bank = request.NganHang?.Trim().ToUpperInvariant();
         var evidence = request.BangChungTraThua?.Trim();
+        var missing = new List<ApiErrorItem>();
+        if (request.PhuongThuc == PaymentMethod.BANK_TRANSFER)
+        {
+            if (string.IsNullOrEmpty(bank))
+                missing.Add(new() { Field = "nganHang", Message = "Bắt buộc khi chuyển khoản." });
+            if (string.IsNullOrEmpty(reference))
+                missing.Add(new() { Field = "thamChieu", Message = "Bắt buộc khi chuyển khoản." });
+        }
         if (invoiceId <= 0 || request.RequestId == Guid.Empty || !Enum.IsDefined(request.PhuongThuc)
             || !IsMoney(received) || !IsMoney(change)
-            || reference is { Length: 0 or > 150 } || evidence is { Length: 0 or > 2000 }
-            || (change > 0 && evidence is null))
-            return Failure("Dữ liệu thu tiền hoặc bằng chứng trả lại không hợp lệ.", "VALIDATION_FAILED");
+            || reference is { Length: 0 or > 150 } || bank is { Length: 0 or > 100 }
+            || evidence is { Length: 0 or > 2000 }
+            || (change > 0 && evidence is null)
+            || missing.Count > 0)
+            return Failure("Dữ liệu thu tiền hoặc bằng chứng trả lại không hợp lệ.", "VALIDATION_FAILED", missing);
 
         if (await GetActorRoleAsync(actorId, CollectPermission, cancellationToken) is null)
             return Forbidden();
@@ -361,6 +373,7 @@ public class InvoiceService(
             phuongThuc = request.PhuongThuc.ToString(),
             soTienThucNhan = (long)received,
             soTienDaTraLai = (long)change,
+            nganHang = bank,
             thamChieu = reference,
             bangChungTraThua = evidence
         };
@@ -402,6 +415,15 @@ public class InvoiceService(
         if (netAmount != invoice.ConPhaiTra)
             return Failure("Số tiền thu không khớp với số tiền cần thanh toán.", "AMOUNT_MISMATCH");
 
+        if (!string.IsNullOrEmpty(bank) && !string.IsNullOrEmpty(reference))
+        {
+            var duplicateTx = await context.GiaoDichThuSet.AsNoTracking()
+                .AnyAsync(x => x.NganHang != null && x.MaGiaoDich != null
+                    && x.NganHang.ToUpper() == bank && x.MaGiaoDich.ToUpper() == reference, cancellationToken);
+            if (duplicateTx)
+                return Failure("Mã giao dịch ngân hàng đã tồn tại trong hệ thống.", "INVALID_TRANSITION");
+        }
+
         var now = clock.GetUtcNow();
         invoice.TrangThai = InvoiceState.PAID;
         invoice.PaidAt = now;
@@ -413,6 +435,7 @@ public class InvoiceService(
             RequestId = request.RequestId,
             SoTien = netAmount,
             PhuongThuc = request.PhuongThuc,
+            NganHang = bank,
             MaGiaoDich = reference,
             GiaoDichAt = now,
             XacNhanAt = now,
@@ -444,6 +467,14 @@ public class InvoiceService(
             context.ChangeTracker.Clear();
             return await ReadReplayAsync(actorId, CollectPermission, request.RequestId, fingerprint, cancellationToken)
                 ?? IdempotencyConflict();
+        }
+        catch (DbUpdateException ex) when (UniqueIndex(ex) is BankReceiptIndex)
+        {
+            if (transaction is not null)
+                await transaction.RollbackAsync(cancellationToken);
+            context.ChangeTracker.Clear();
+            return await ReadReplayAsync(actorId, CollectPermission, request.RequestId, fingerprint, cancellationToken)
+                ?? Failure("Mã giao dịch ngân hàng đã được ghi nhận.", "INVALID_TRANSITION");
         }
     }
 
@@ -622,6 +653,6 @@ public class InvoiceService(
     private static ApiResponse<InvoiceResponseDto> IdempotencyConflict() =>
         Failure("RequestId đã được sử dụng với dữ liệu khác.", "IDEMPOTENCY_CONFLICT");
 
-    private static ApiResponse<InvoiceResponseDto> Failure(string message, string code) =>
-        ApiResponse<InvoiceResponseDto>.Fail(message, code, []);
+    private static ApiResponse<InvoiceResponseDto> Failure(string message, string code, List<ApiErrorItem>? errors = null) =>
+        ApiResponse<InvoiceResponseDto>.Fail(message, code, errors ?? []);
 }

@@ -7,9 +7,13 @@ namespace PetSpa.Core.DTOs.Billing;
 public sealed record DepositDto(int MaTienCoc, int MaDon, string TrangThaiYeuCau, decimal CoSoTinh,
     decimal TyLe, decimal SoTienYeuCau, DateTimeOffset HetHanAt, decimal ThucNhan, decimal KhauTru,
     decimal GiuLai, decimal DanhHoan, decimal DaHoan, IReadOnlyList<RefundDto> HoanCoc);
+public sealed record DepositListItemDto(int MaTienCoc, int MaDon, string TrangThaiYeuCau, decimal CoSoTinh,
+    decimal TyLe, decimal SoTienYeuCau, DateTimeOffset HetHanAt, decimal ThucNhan, decimal KhauTru,
+    decimal GiuLai, decimal DanhHoan, decimal DaHoan, IReadOnlyList<RefundDto> HoanCoc,
+    bool ChoPhepGhiNhanTienMuon);
 public sealed record RefundDto(int MaHoanCoc, int MaTienCoc, decimal SoTien, string LyDo,
     string TrangThai, DateTimeOffset? HoanAt, string? ThamChieu);
-public sealed record PageDeposit(IReadOnlyList<DepositDto> Items, int Trang, int KichThuocTrang, int TongSo);
+public sealed record PageDeposit(IReadOnlyList<DepositListItemDto> Items, int Trang, int KichThuocTrang, int TongSo);
 public sealed record PageRefund(IReadOnlyList<RefundDto> Items, int Trang, int KichThuocTrang, int TongSo);
 
 public sealed class ReceiptCreate : ContractCommand

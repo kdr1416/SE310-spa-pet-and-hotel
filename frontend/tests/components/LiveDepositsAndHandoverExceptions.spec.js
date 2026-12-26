@@ -237,3 +237,67 @@ describe("W2-R01 refund availability", () => {
     w.unmount();
   });
 });
+
+describe("B1 late receipt and refund orders in LiveDepositsRefundsWorkspace", () => {
+  let pinia;
+  beforeEach(() => {
+    vi.resetAllMocks();
+    pinia = createPinia();
+    setActivePinia(pinia);
+  });
+
+  it("shows late receipt action only when choPhepGhiNhanTienMuon is true and user has DEPOSIT_CONFIRM, and renders each refund order", async () => {
+    useAuthStore().user = { maNhanVien: 2, vaiTro: "STAFF", dangHoatDong: true, quyen: ["DEPOSIT_CONFIRM"] };
+    financeApi.listDeposits.mockResolvedValue({
+      success: true,
+      data: {
+        items: [
+          {
+            maTienCoc: 10, maDon: 100, trangThaiYeuCau: "DA_DAP_UNG", soTienYeuCau: 300000,
+            thucNhan: 500000, khauTru: 0, giuLai: 300000, danhHoan: 200000, daHoan: 0,
+            hetHanAt: "2026-12-20T05:00:00.000Z", choPhepGhiNhanTienMuon: true,
+            hoanCoc: [{ maHoanCoc: 51, maTienCoc: 10, soTien: 200000, trangThai: "CHO_HOAN", lyDo: "Muộn" }],
+          },
+          {
+            maTienCoc: 11, maDon: 101, trangThaiYeuCau: "DA_DAP_UNG", soTienYeuCau: 300000,
+            thucNhan: 300000, khauTru: 0, giuLai: 0, danhHoan: 0, daHoan: 0,
+            hetHanAt: "2026-12-20T05:00:00.000Z", choPhepGhiNhanTienMuon: false,
+            hoanCoc: [],
+          },
+        ],
+      },
+    });
+    financeApi.confirmDepositReceipt.mockResolvedValue({ success: true, data: { maTienCoc: 10 } });
+
+    const w = mount(LiveDepositsRefundsWorkspace, { global: { plugins: [pinia] } });
+    await flushPromises();
+
+    expect(w.get('[data-testid="open-receipt-10"]').text()).toContain("Ghi nhận tiền muộn");
+    expect(w.find('[data-testid="open-receipt-11"]').exists()).toBe(false);
+    expect(w.get('[data-testid="deposit-refund-orders"]').text()).toContain("#51");
+
+    await w.get('[data-testid="open-receipt-10"]').trigger("click");
+    const form = w.get('[data-testid="deposit-receipt-form"]');
+    expect(form.text()).toContain("Ghi nhận tiền muộn #10");
+    expect(form.text()).toContain("Tiền đến muộn, không khôi phục giữ chỗ, tạo lệnh chờ hoàn");
+    expect(form.text()).not.toContain("Xác nhận thu cọc");
+    expect(form.get('input[type="number"]').element.value).toBe("");
+    await form.get('input[type="number"]').setValue(200000);
+    await w.get('[data-testid="deposit-receipt-form"]').trigger("submit");
+    await flushPromises();
+    expect(financeApi.confirmDepositReceipt).not.toHaveBeenCalled();
+    expect(w.get('[role="alert"]').text()).toContain("ngân hàng");
+
+    await w.get('[data-testid="receipt-bank"]').setValue(" VCB ");
+    await w.get('[data-testid="receipt-tx-code"]').setValue(" LATE-001 ");
+    await w.get('[data-testid="deposit-receipt-form"]').trigger("submit");
+    await flushPromises();
+
+    expect(financeApi.confirmDepositReceipt).toHaveBeenCalledWith(
+      expect.objectContaining({ depositId: 10, soTien: 200000, phuongThuc: "BANK_TRANSFER", nganHang: "VCB", maGiaoDich: "LATE-001" }),
+    );
+    expect(financeApi.listDeposits).toHaveBeenCalledTimes(2);
+    expect(w.get('[role="status"]').text()).toBe("Đã ghi nhận tiền muộn và tạo lệnh chờ hoàn.");
+    w.unmount();
+  });
+});
