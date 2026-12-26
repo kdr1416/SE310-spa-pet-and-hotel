@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
-import { it, describe, expect, vi } from "vitest";
+import { it, describe, expect, vi, afterEach, beforeEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import BookingProgress from "../../src/components/tracking/BookingProgress.vue";
 import { createPinia } from "pinia";
 import Tracking from "../../src/views/customer/CustomerTrackingView.vue";
 const lookup = vi.hoisted(() => vi.fn());
+const api = vi.hoisted(() => ({
+  cancelTrackingBooking: vi.fn(), customerRequest: vi.fn(), createTrackingReview: vi.fn(),
+}));
+const flags = vi.hoisted(() => ({ mock: true }));
+vi.mock("../../src/services/api/httpClient", () => ({
+  get IS_MOCK_ENABLED() { return flags.mock; },
+}));
 vi.mock("../../src/services/api/bookingService", () => ({
-  bookingService: { lookupBooking: lookup },
+  bookingService: { lookupBooking: lookup, ...api },
 }));
 vi.mock("../../src/services/api/catalogService", () => ({
   catalogService: { catalog: async () => ({ data: { services: [] } }) },
@@ -14,6 +21,137 @@ vi.mock("../../src/services/api/catalogService", () => ({
 vi.mock("vue-router", () => ({
   useRoute: () => ({ query: { code: "TRK-DEMO" } }),
 }));
+describe("live tracking", () => {
+  let w;
+  const reason = "Lịch hẹn còn phụ phí hiệu lực. Vui lòng liên hệ PetSpa để được hỗ trợ.";
+  const result = (fields = {}) => ({ data: {
+    id: 1, trackingCode: "TRK-DEMO", trangThai: "CONFIRMED", chiTietDonList: [], requests: [],
+    khachHang: { soDienThoai: "0900000000" }, hanhDongChoPhep: [], lyDoKhongTheHuy: reason, ...fields,
+  } });
+  const allowed = result({ hanhDongChoPhep: ["CANCEL"], lyDoKhongTheHuy: null });
+  const toggle = "[data-testid=tracking-cancel-toggle]";
+  const input = "[data-testid=tracking-cancel-reason]";
+  async function search(response) {
+    lookup.mockResolvedValueOnce(response);
+    await w.get("#tracking-code").setValue(response.data.trackingCode);
+    await w.get("#tracking-phone").setValue("0900000000");
+    await w.get("[data-testid=lookup-form]").trigger("submit");
+    await flushPromises();
+  }
+  beforeEach(() => {
+    flags.mock = false;
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    w = mount(Tracking, { global: { plugins: [createPinia()], stubs: { RouterLink: true } } });
+  });
+  afterEach(() => {
+    w.unmount();
+    vi.useRealTimers();
+    flags.mock = true;
+    lookup.mockReset();
+  });
+
+  it("opens cancellation on demand and preserves the draft during polling", async () => {
+    await search(allowed);
+    expect(w.find(input).exists()).toBe(false);
+    expect(w.get(toggle).attributes("aria-expanded")).toBe("false");
+    await w.get(toggle).trigger("click");
+    expect(w.get(toggle).attributes("aria-expanded")).toBe("true");
+    await w.get(input).setValue("Bận việc");
+    lookup.mockResolvedValueOnce(allowed);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(w.get(input).element.value).toBe("Bận việc");
+  });
+
+  it("accepts a slow response instead of starting a second poll after ten seconds", async () => {
+    await search(result({ trangThai: "IN_PROGRESS" }));
+    lookup.mockImplementationOnce(() => new Promise(resolve => {
+      setTimeout(() => resolve(result({ trangThai: "COMPLETED" })), 11000);
+    }));
+    await vi.advanceTimersByTimeAsync(21000);
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(w.find("[data-testid=review-rating]").exists()).toBe(true);
+  });
+
+  it("hides a late lookup when the visitor returns without verifying again", async () => {
+    const pinia = w.vm.$pinia;
+    let finish;
+    lookup.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await w.get("#tracking-phone").setValue("0900000000");
+    await w.get("[data-testid=lookup-form]").trigger("submit");
+    w.unmount();
+    w = mount(Tracking, { global: { plugins: [pinia], stubs: { RouterLink: true } } });
+    finish(allowed);
+    await flushPromises();
+    expect(w.find("[data-testid=tracking-result]").exists()).toBe(false);
+  });
+
+  it("ignores a late poll for a previous booking", async () => {
+    await search(allowed);
+    let finish;
+    lookup.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await vi.advanceTimersByTimeAsync(10000);
+    await search(result({ id: 2, trackingCode: "TRK-NEXT" }));
+    finish(allowed);
+    await flushPromises();
+    expect(w.get("[data-testid=tracking-result]").text()).toContain("TRK-NEXT");
+  });
+
+  it("keeps a retry on the original request but clears it for a different booking", async () => {
+    await search(allowed);
+    await w.get(toggle).trigger("click");
+    await w.get(input).setValue("Bận việc");
+    api.cancelTrackingBooking.mockRejectedValue(new Error("Timeout"));
+    const submit = async () => {
+      await w.get("[data-testid=tracking-cancel-section] form").trigger("submit");
+      await flushPromises();
+    };
+    await submit();
+    await submit();
+    const calls = api.cancelTrackingBooking.mock.calls;
+    expect(calls[0][0].requestId).toBeTruthy();
+    expect(calls[1][0]).toEqual(calls[0][0]);
+    await search(result({ ...allowed.data, id: 2, trackingCode: "TRK-NEXT" }));
+    expect(w.find(input).exists()).toBe(false);
+    await w.get(toggle).trigger("click");
+    expect(w.get(input).element.value).toBe("");
+    await w.get(input).setValue("Đổi lịch");
+    await submit();
+    expect(calls[2][0]).toMatchObject({ trackingCode: "TRK-NEXT", lyDo: "Đổi lịch" });
+    expect(calls[2][0].requestId).not.toBe(calls[0][0].requestId);
+  });
+
+  it.each(["PENDING", "CONFIRMED"])("explains blocked cancellation for %s", async trangThai => {
+    await search(result({ trangThai }));
+    expect(w.text()).toContain(reason);
+    expect(w.find(input).exists()).toBe(false);
+    expect(w.find(toggle).exists()).toBe(false);
+  });
+
+  it.each(["COMPLETED", "CANCELLED"])("hides cancellation guidance for %s", async trangThai => {
+    await search(result({ trangThai, hoaDon: { trangThaiThanhToan: "PAID", ctHoaDonList: [] } }));
+    expect(w.text()).not.toContain(reason);
+    expect(w.text()).toContain("Đã thanh toán");
+    expect(w.text()).not.toContain("PAID");
+  });
+
+  it.each(["CONFIRMED", "IN_PROGRESS"])("shows contact guidance for %s and submits only a review after completion", async trangThai => {
+    await search(result({ trangThai }));
+    expect(w.find("[data-testid=request-type]").exists()).toBe(false);
+    expect(w.text()).toContain("Liên hệ PetSpa");
+    lookup.mockResolvedValueOnce(result({ trangThai: "COMPLETED" }));
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(w.find("[data-testid=request-type]").exists()).toBe(false);
+    await w.get("[data-testid=review-rating]").setValue(4);
+    await w.get("[data-testid=request-note]").setValue("Rất tốt");
+    await w.get("[data-testid=tracking-feedback-section] form").trigger("submit");
+    await flushPromises();
+    expect(api.createTrackingReview).toHaveBeenCalledWith(expect.objectContaining({ soSao: 4, binhLuan: "Rất tốt" }));
+    expect(api.customerRequest).not.toHaveBeenCalled();
+  });
+});
+
 it("removes the prior result when a subsequent lookup fails", async () => {
   lookup
     .mockResolvedValueOnce({

@@ -258,7 +258,7 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | Qr | imageUrl:url; soTien:money; noiDungChuyenKhoan:text |
 | Deposit | maTienCoc:id; maDon:id; trangThaiYeuCau:CHO_THU/DA_DAP_UNG/HET_HAN/HUY; coSoTinh:money; tyLe:number; soTienYeuCau:money; hetHanAt:instant; thucNhan:money; khauTru:money; giuLai:money; danhHoan:money; daHoan:money; hoanCoc:Refund[] |
 | Refund | maHoanCoc:id; maTienCoc:id; soTien:money; lyDo:text; trangThai:CHO_HOAN/DA_HOAN; hoanAt:instant hoặc null; thamChieu:text hoặc null |
-| Tracking | maDon:id; trackingCode:text; trangThai:BookingState; batDauDuKien:instant; ketThucDuKien:instant; tongTamTinh:money; thuCung:BookingPet[]; hoaDon:Invoice hoặc null; tienCoc:Deposit hoặc null; hanhDongChoPhep:text[] |
+| Tracking | maDon:id; trackingCode:text; trangThai:BookingState; batDauDuKien:instant; ketThucDuKien:instant; tongTamTinh:money; thuCung:BookingPet[]; hoaDon:Invoice hoặc null; tienCoc:Deposit hoặc null; hanhDongChoPhep:text[]; lyDoKhongTheHuy:text hoặc null (null khi có CANCEL, nếu bị chặn thì cùng lý do với E09 tại thời điểm tra cứu) |
 | Shift | maCa:id; tenCa:text; gioBatDau:time; gioKetThuc:time; sucChuaPet:int; tranPhut:int; dangHoatDong:bool |
 | Slot | maKhungGio:id; ngay:date; maCa:id; moNhanKhach:bool; tongSlot:int; slotDaDat:int; phutDaGiu:int; tranPhut:int |
 | BookingOptions | ngay:date; ca:BookingShiftOption[] |
