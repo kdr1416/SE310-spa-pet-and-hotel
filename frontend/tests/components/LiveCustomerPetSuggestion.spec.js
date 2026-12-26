@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   catalog: vi.fn(),
-  getBookingOptions: vi.fn(),
+  getStayAvailability: vi.fn(),
   callOperation: vi.fn(),
   createCustomerBooking: vi.fn(),
   createInternalBooking: vi.fn(),
@@ -21,6 +21,7 @@ vi.mock("@/services/api/bookingService", () => ({
 }));
 
 import LiveSpaBookingForm from "@/components/booking/LiveSpaBookingForm.vue";
+import { next, pickSlot, stayResponse, toggle } from "../fixtures/stayBooking";
 
 const customerA = {
   maKhachHang: 7,
@@ -55,13 +56,7 @@ describe("LiveSpaBookingForm — Counter Customer Pet Suggestions (Task 6)", () 
         khoangSize: [{ maSize: "S", tuKg: 0, denKg: 10 }],
       },
     });
-    api.getBookingOptions.mockImplementation(async ({ ngay }) => ({
-      success: true,
-      data: {
-        ngay,
-        ca: [{ maCa: 1, maKhungGio: 701, tenCa: "Sáng", gioBatDau: "09:00:00", gioKetThuc: "12:00:00", moNhanKhach: true }],
-      },
-    }));
+    api.getStayAvailability.mockImplementation(stayResponse({ shifts: { "2035-01-01-1": { maKhungGio: 701 } } }));
     api.callOperation.mockResolvedValue({ success: true, data: { coTheDat: true, slotConLai: 4, phutConLai: 180 } });
     api.createInternalBooking.mockResolvedValue({ success: true, data: { trackingCode: "CNTR0001" } });
     api.lookupCustomer.mockResolvedValue({ success: true, data: [customerA] });
@@ -129,7 +124,7 @@ describe("LiveSpaBookingForm — Counter Customer Pet Suggestions (Task 6)", () 
     await flushPromises();
 
     await wrapper.get('[data-testid="pet-suggestion-11"]').trigger("click");
-    expect(wrapper.text()).toContain("Milo · Chó · Hồ sơ đã lưu");
+    expect(wrapper.text()).toContain("Hồ sơ đã lưuMilo · Chó");
     expect(wrapper.find('[data-testid="pet-name"]').exists()).toBe(false);
     const weightInput = wrapper.get('[data-testid="weight"]');
     expect(weightInput.element.value).toBe("");
@@ -145,13 +140,13 @@ describe("LiveSpaBookingForm — Counter Customer Pet Suggestions (Task 6)", () 
     await flushPromises();
 
     await wrapper.get('[data-testid="pet-suggestion-11"]').trigger("click");
-    await wrapper.get('[data-testid="service-card-8"]').trigger("click");
-    await wrapper.get('[data-testid="slot-2035-01-01-1"]').trigger("click");
+    await toggle(wrapper, "service-card-8");
+    await wrapper.get('[data-testid="mode-spa"]').trigger("click");
+    await pickSlot(wrapper, "2035-01-01-1");
     await vi.advanceTimersByTimeAsync(300);
     await flushPromises();
 
-    await wrapper.get("form").trigger("submit");
-    await flushPromises();
+    for (let step = 1; step <= 3; step++) await next(wrapper);
 
     expect(api.callOperation).not.toHaveBeenCalled();
     expect(api.createInternalBooking).not.toHaveBeenCalled();
@@ -168,13 +163,13 @@ describe("LiveSpaBookingForm — Counter Customer Pet Suggestions (Task 6)", () 
 
     await wrapper.get('[data-testid="pet-suggestion-11"]').trigger("click");
     await wrapper.get('[data-testid="weight"]').setValue("5");
-    await wrapper.get('[data-testid="service-card-8"]').trigger("click");
-    await wrapper.get('[data-testid="slot-2035-01-01-1"]').trigger("click");
+    await toggle(wrapper, "service-card-8");
+    await wrapper.get('[data-testid="mode-spa"]').trigger("click");
+    await pickSlot(wrapper, "2035-01-01-1");
     await vi.advanceTimersByTimeAsync(250);
     await flushPromises();
 
-    await wrapper.get("form").trigger("submit");
-    await flushPromises();
+    for (let step = 1; step <= 3; step++) await next(wrapper);
 
     expect(api.createInternalBooking).toHaveBeenCalledTimes(1);
     const payload = api.createInternalBooking.mock.calls[0][0];
@@ -212,13 +207,13 @@ describe("LiveSpaBookingForm — Counter Customer Pet Suggestions (Task 6)", () 
     await wrapper.get('[data-testid="email"]').setValue("moi@test.vn");
     await wrapper.get('[data-testid="pet-name"]').setValue("Cún");
     await wrapper.get('[data-testid="weight"]').setValue("4");
-    await wrapper.get('[data-testid="service-card-8"]').trigger("click");
-    await wrapper.get('[data-testid="slot-2035-01-01-1"]').trigger("click");
+    await toggle(wrapper, "service-card-8");
+    await wrapper.get('[data-testid="mode-spa"]').trigger("click");
+    await pickSlot(wrapper, "2035-01-01-1");
     await vi.advanceTimersByTimeAsync(250);
     await flushPromises();
 
-    await wrapper.get("form").trigger("submit");
-    await flushPromises();
+    for (let step = 1; step <= 3; step++) await next(wrapper);
     expect(api.createInternalBooking.mock.calls[0][0].maKhachHang).toBeUndefined();
   });
 
@@ -231,13 +226,13 @@ describe("LiveSpaBookingForm — Counter Customer Pet Suggestions (Task 6)", () 
     await flushPromises();
 
     await wrapper.get('[data-testid="pet-suggestion-11"]').trigger("click");
-    expect(wrapper.text()).toContain("Milo · Chó · Hồ sơ đã lưu");
+    expect(wrapper.text()).toContain("Hồ sơ đã lưuMilo · Chó");
 
     api.lookupCustomer.mockResolvedValueOnce({ success: true, data: [] });
     await wrapper.get('[data-testid="phone"]').setValue("0999999999");
     await flushPromises();
 
-    expect(wrapper.text()).not.toContain("Milo · Chó · Hồ sơ đã lưu");
+    expect(wrapper.text()).not.toContain("Hồ sơ đã lưuMilo · Chó");
     expect(wrapper.find('[data-testid="pet-name"]').exists()).toBe(true);
   });
 
@@ -273,7 +268,7 @@ describe("LiveSpaBookingForm — remove suggested pet confirmation (T11)", () =>
     vi.setSystemTime(new Date("2035-01-01T01:00:00Z"));
     vi.resetAllMocks();
     api.catalog.mockResolvedValue({ success: true, data: { services: [{ id: 8, tenDichVu: "Tắm", isActive: true, loaiDichVu: "SPA_BASIC", thoiLuongPhut: 45, bangGia: [] }], combos: [], rooms: [], khoangSize: [] } });
-    api.getBookingOptions.mockResolvedValue({ success: true, data: { ngay: "2035-01-01", ca: [] } });
+    api.getStayAvailability.mockResolvedValue({ success: true, data: [] });
     api.lookupCustomer.mockResolvedValue({ success: true, data: [customerA] });
   });
   afterEach(() => vi.useRealTimers());
@@ -286,7 +281,7 @@ describe("LiveSpaBookingForm — remove suggested pet confirmation (T11)", () =>
     await vi.advanceTimersByTimeAsync(300);
     await flushPromises();
     await wrapper.get('[data-testid="pet-suggestion-11"]').trigger("click");
-    await wrapper.get('[data-testid="service-card-8"]').trigger("click");
+    await toggle(wrapper, "service-card-8");
     await wrapper.get('[data-testid="pet-suggestion-11"]').trigger("click");
     return { wrapper, confirmSpy };
   }
@@ -298,7 +293,7 @@ describe("LiveSpaBookingForm — remove suggested pet confirmation (T11)", () =>
     expect(dialog.text()).toContain("Milo");
     await dialog.get('[data-testid="remove-pet-cancel"]').trigger("click");
     expect(wrapper.find('[data-testid="remove-pet-dialog"]').exists()).toBe(false);
-    expect(wrapper.text()).toContain("Milo · Chó · Hồ sơ đã lưu");
+    expect(wrapper.text()).toContain("Hồ sơ đã lưuMilo · Chó");
     confirmSpy.mockRestore();
   });
 
@@ -311,7 +306,7 @@ describe("LiveSpaBookingForm — remove suggested pet confirmation (T11)", () =>
     await wrapper.get('[data-testid="pet-suggestion-11"]').trigger("click");
     await wrapper.get('[data-testid="pet-suggestion-11"]').trigger("click");
     expect(wrapper.find('[data-testid="remove-pet-dialog"]').exists()).toBe(false);
-    expect(wrapper.text()).not.toContain("Milo · Chó · Hồ sơ đã lưu");
+    expect(wrapper.text()).not.toContain("Hồ sơ đã lưuMilo · Chó");
 
     await wrapper.get('[data-testid="pet-suggestion-11"]').trigger("click");
     await wrapper.get('[data-testid="weight"]').setValue("4");
@@ -335,7 +330,7 @@ describe("LiveSpaBookingForm — remove suggested pet confirmation (T11)", () =>
     await flushPromises();
     await wrapper.get('[data-testid="pet-suggestion-11"]').trigger("click");
     expect(wrapper.findAll('input[maxlength="1000"]')).toHaveLength(2);
-    expect(wrapper.text()).toContain("Milo · Chó · Hồ sơ đã lưu");
+    expect(wrapper.text()).toContain("Hồ sơ đã lưuMilo · Chó");
   });
 
   it("W2-R06 a fully blank first pet is still replaced by the saved profile", async () => {
@@ -346,13 +341,13 @@ describe("LiveSpaBookingForm — remove suggested pet confirmation (T11)", () =>
     await flushPromises();
     await wrapper.get('[data-testid="pet-suggestion-11"]').trigger("click");
     expect(wrapper.findAll('input[maxlength="1000"]')).toHaveLength(1);
-    expect(wrapper.text()).toContain("Milo · Chó · Hồ sơ đã lưu");
+    expect(wrapper.text()).toContain("Hồ sơ đã lưuMilo · Chó");
   });
 
   it("removes the pet after confirming in the dialog", async () => {
     const { wrapper, confirmSpy } = await withSelectedMilo();
     await wrapper.get('[data-testid="remove-pet-confirm"]').trigger("click");
-    expect(wrapper.text()).not.toContain("Milo · Chó · Hồ sơ đã lưu");
+    expect(wrapper.text()).not.toContain("Hồ sơ đã lưuMilo · Chó");
     expect(confirmSpy).toHaveBeenCalledTimes(0);
     confirmSpy.mockRestore();
   });

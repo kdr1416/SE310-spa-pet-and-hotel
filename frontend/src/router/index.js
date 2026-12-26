@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
-import { resolveHomeRoute } from "@/utils/permissions";
+import { hasExplicitGrant, resolveHomeRoute } from "@/utils/permissions";
 import CustomerLayout from "@/layouts/CustomerLayout.vue";
 import AppLayout from "@/layouts/AppLayout.vue";
 const routes = [
@@ -62,6 +62,11 @@ const routes = [
         meta: { capability: "BOOKING_READ", title: "Danh sách lịch hẹn" },
       },
       {
+        path: "room-calendar",
+        component: () => import("@/views/shared/RoomCalendarView.vue"),
+        meta: { grant: "BOOKING_APPROVE", title: "Lịch phòng" },
+      },
+      {
         path: "care-tasks",
         component: () => import("@/views/staff/StaffCareTasksView.vue"),
         meta: { capability: "CARE_UPDATE", title: "Thực hiện dịch vụ" },
@@ -99,6 +104,11 @@ const routes = [
         path: "bookings",
         component: () => import("@/views/admin/AdminBookingsView.vue"),
         meta: { capability: "BOOKING_MANAGE", title: "Lịch booking" },
+      },
+      {
+        path: "room-calendar",
+        component: () => import("@/views/shared/RoomCalendarView.vue"),
+        meta: { grant: "BOOKING_APPROVE", title: "Lịch phòng" },
       },
       {
         path: "staff-schedule",
@@ -180,7 +190,8 @@ router.beforeEach(async (to) => {
   if (to.meta.guestOnly && auth.isAuthenticated) return home;
   if (
     (to.meta.roles && !to.meta.roles.includes(auth.user?.vaiTro)) ||
-    (to.meta.capability && !auth.can(to.meta.capability))
+    (to.meta.capability && !auth.can(to.meta.capability)) ||
+    (to.meta.grant && !hasExplicitGrant(auth.user, to.meta.grant))
   )
     // denied=1 lets AppLayout explain the redirect; home itself never gets it (no loop).
     return to.path === home ? home : { path: home, query: { denied: "1" } };

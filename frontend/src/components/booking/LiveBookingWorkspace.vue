@@ -73,7 +73,7 @@
     <Dialog :visible="!!selected" modal header="Chi tiết đơn" :closable="!detailBusy" :close-on-escape="!detailBusy" :style="{ width: '60rem', maxWidth: '96vw' }" @update:visible="close">
       <LiveSpaBookingDetail v-if="selected" :key="selected.maDon" :booking="selected" :focus-pet-id="focusedPetId" @changed="changed" @busy="detailBusy = $event" />
     </Dialog>
-    <Dialog :visible="createOpen" modal header="Tạo đơn tại quầy" :style="{ width: '56rem', maxWidth: '96vw' }" @update:visible="closeCounterCreate">
+    <Dialog :visible="createOpen" modal header="Tạo đơn tại quầy" :style="{ width: '72rem', maxWidth: '96vw' }" :pt="{ title: { class: '!font-heading !text-[27px] !font-extrabold !text-slate-900' } }" @update:visible="closeCounterCreate">
       <LiveSpaBookingForm
         v-if="createOpen"
         :internal-mode="true"

@@ -3,6 +3,7 @@ export const bookingService = service(
   [
     "getWorkspace",
     "getHotelStays",
+    "getRoomCalendar",
     "getAssignmentCandidates",
     "listCareTasks",
     "checkInPet",

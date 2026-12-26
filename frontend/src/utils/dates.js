@@ -36,6 +36,11 @@ export function addDays(date, n) {
 export function nights(start, end) {
   return (dateNumber(end) - dateNumber(start)) / 86400000;
 }
+// Days whose room unit a stay holds: [start, end), or the day itself for a same-day stay.
+export function heldNights(start, end) {
+  const count = nights(start, end);
+  return Array.from({ length: count === 0 ? 1 : Math.max(0, count || 0) }, (_, i) => addDays(start, i));
+}
 export function weekDays(date = localDate()) {
   const day = new Date(dateNumber(date)).getUTCDay();
   const monday = addDays(date, -((day + 6) % 7));
@@ -49,3 +54,6 @@ export function weekdayLabel(date) {
   const day = new Date(dateNumber(date)).getUTCDay();
   return `${day === 0 ? "Chủ nhật" : "Thứ " + ["", "Hai", "Ba", "Tư", "Năm", "Sáu", "Bảy"][day]} · ${dateLabel(date)}`;
 }
+const SHORT_WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+export const shortDate = (date) => dateLabel(date).slice(0, 5);
+export const shortDay = (date) => `${SHORT_WEEKDAYS[new Date(dateNumber(date)).getUTCDay()]} ${shortDate(date)}`;
