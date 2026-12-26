@@ -190,6 +190,9 @@ const menuGroups = computed(() => {
             ? [{ to: "/admin/reports", label: "Báo cáo", icon: BarChart3 }]
             : []),
           { to: "/admin/bookings", label: "Lịch booking", icon: CalendarDays },
+          ...(hasExplicitGrant(auth.user, "BOOKING_APPROVE")
+            ? [{ to: "/admin/room-calendar", label: "Lịch phòng", icon: CalendarDays }]
+            : []),
           { to: "/admin/staff-schedule", label: "Lịch nhân viên", icon: CalendarDays },
           ...(auth.can("REPORT_VIEW")
             ? [{ to: "/admin/staff-kpi", label: "KPI nhân viên", icon: BarChart3 }]
@@ -228,6 +231,9 @@ const menuGroups = computed(() => {
             ? [{ to: "/staff/bookings?tab=stays", label: "Lưu trú", icon: CalendarDays }]
             : []),
         ] : []),
+        ...(hasExplicitGrant(auth.user, "BOOKING_APPROVE")
+          ? [{ to: "/staff/room-calendar", label: "Lịch phòng", icon: CalendarDays }]
+          : []),
         ...(auth.can("CARE_UPDATE")
           ? [{ to: "/staff/care-tasks", label: "Thực hiện dịch vụ", icon: HeartHandshake }]
           : []),

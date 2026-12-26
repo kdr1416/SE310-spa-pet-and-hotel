@@ -46,11 +46,12 @@ function requireSlotId(slotId, field) {
   }
 }
 
-function checkAvailability({ maKhungGio, ngayTra, thuCung }) {
+function checkAvailability({ maKhungGio, ngayTra, maKhungGioTra, thuCung }) {
   requireSlotId(maKhungGio, "maKhungGio");
   return httpClient.post("/availability", {
     maKhungGio,
     ngayTra,
+    maKhungGioTra,
     thuCung: thuCung?.map(({ maLoaiPhong, dichVu }, petIndex) => ({
       maLoaiPhong,
       dichVu: dichVu?.map(({ maDichVu, maCombo, maKhungGio }, serviceIndex) => {
@@ -200,6 +201,7 @@ function toBookingPetDto(pet, bookingSlotId, petIndex) {
       toBookingServiceDto(selection, bookingSlotId, `thuCung[${petIndex}].dichVu[${index}]`),
     ),
     maHoSoTiemChung: pet.maHoSoTiemChung,
+    chamSocRieng: pet.chamSocRieng,
   };
 }
 
@@ -254,6 +256,7 @@ function toBookingDto(payload, vaccinationFiles) {
     lienHe: contact,
     maKhungGio,
     ngayTra,
+    maKhungGioTra: payload.maKhungGioTra,
     thuCung,
     ghiChu: payload.ghiChu,
     bookingProof: payload.bookingProof,

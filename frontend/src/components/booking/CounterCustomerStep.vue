@@ -1,14 +1,15 @@
 <template>
-  <fieldset class="panel space-y-4" :disabled="disabled">
-    <legend class="text-sm font-semibold">0. Khách hàng tại quầy</legend>
+  <fieldset class="grp" :disabled="disabled">
+    <legend>Khách hàng</legend>
 
-    <div class="grid gap-4 sm:grid-cols-3">
-      <label class="label">
-        Số điện thoại *
+    <div class="g3">
+      <label class="f">
+        <span>Số điện thoại *</span>
         <input
           :value="modelValue.soDienThoai"
+          id="contact-phone"
           data-testid="phone"
-          class="field min-h-[44px] tabular-nums"
+          class="field"
           type="tel"
           inputmode="numeric"
           required
@@ -19,15 +20,16 @@
           @input="onPhoneInput($event.target.value)"
           @blur="touched.phone = true"
         />
-        <span v-if="phoneError" id="counter-phone-error" class="mt-1 text-xs text-red-700">{{ phoneError }}</span>
+        <span v-if="phoneError" id="counter-phone-error" class="fe">{{ phoneError }}</span>
       </label>
 
-      <label class="label">
-        Họ và tên *
+      <label class="f">
+        <span>Họ tên *</span>
         <input
           :value="modelValue.hoTen"
+          id="contact-name"
           data-testid="name"
-          class="field min-h-[44px]"
+          class="field"
           required
           maxlength="100"
           autocomplete="name"
@@ -35,12 +37,13 @@
         />
       </label>
 
-      <label class="label">
-        Email *
+      <label class="f">
+        <span>Email nhận xác nhận *</span>
         <input
           :value="modelValue.email"
+          id="contact-email"
           data-testid="email"
-          class="field min-h-[44px]"
+          class="field"
           type="email"
           required
           autocomplete="email"
@@ -49,49 +52,49 @@
           @input="updateField('email', $event.target.value)"
           @blur="touched.email = true"
         />
-        <span v-if="emailError" id="counter-email-error" class="mt-1 text-xs text-red-700">{{ emailError }}</span>
+        <span v-if="emailError" id="counter-email-error" class="fe">{{ emailError }}</span>
       </label>
     </div>
 
-    <p v-if="searching" role="status" class="text-xs text-stone-600">Đang tra cứu hồ sơ khách hàng…</p>
-    <p v-else-if="lookupError" role="alert" class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+    <p v-if="searching" role="status" class="mut mt-3">Đang tra cứu hồ sơ khách hàng…</p>
+    <p v-else-if="lookupError" role="alert" class="fe mt-3">
       {{ lookupError }}
     </p>
-    <p v-else-if="noMatch" role="status" class="text-xs text-stone-600">
+    <p v-else-if="noMatch" role="status" class="mut mt-3">
       Khách mới — nhập họ tên và email
     </p>
 
-    <div v-if="candidates.length > 1 && !matchedCustomer" class="space-y-2 rounded-lg border border-stone-200 bg-stone-50 p-3">
-      <p class="text-xs font-semibold text-zinc-900">Có nhiều hồ sơ trùng SĐT — chọn khách hàng:</p>
+    <div v-if="candidates.length > 1 && !matchedCustomer" class="mt-4 space-y-2">
+      <p class="text-sm font-semibold">Số này có nhiều hồ sơ. Chọn đúng khách:</p>
       <div class="flex flex-wrap gap-2">
         <button
           v-for="cust in candidates"
           :key="cust.maKhachHang"
           type="button"
-          class="min-h-[44px] rounded-lg border border-stone-300 bg-white px-3 py-2 text-left text-xs hover:border-orange-400 focus-visible:outline-2 focus-visible:outline-teal-600"
+          class="btn"
           :data-testid="`pick-customer-${cust.maKhachHang}`"
           @click="pickCustomer(cust)"
         >
-          <strong class="text-zinc-900">{{ cust.hoTen }}</strong>
-          <span v-if="cust.email" class="ml-1.5 text-stone-600">{{ maskEmail(cust.email) }}</span>
-          <CustomerRiskBadge class="ml-1.5" :warning="cust.canhBao" :show-reason="false" />
+          <strong>{{ cust.hoTen }}</strong>
+          <span v-if="cust.email" class="mut">{{ maskEmail(cust.email) }}</span>
+          <CustomerRiskBadge :warning="cust.canhBao" :show-reason="false" />
         </button>
       </div>
     </div>
 
-    <div v-if="matchedCustomer" class="space-y-2 rounded-lg border border-stone-200 bg-stone-50/70 p-3">
+    <div v-if="matchedCustomer" class="mt-4 space-y-2">
       <CustomerRiskBadge :warning="matchedCustomer.canhBao" />
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <p class="text-xs font-semibold text-zinc-900">
-          Thú cưng đã lưu của {{ matchedCustomer.hoTen }} (chọn con đến hôm nay):
+        <p class="text-sm font-semibold">
+          {{ matchedCustomer.thuCung?.length ? "Chọn bé đã lưu" : "Khách chưa có hồ sơ thú cưng" }}
         </p>
         <button
           type="button"
           data-testid="new-pet"
-          class="btn min-h-[44px] text-xs focus-visible:outline-2 focus-visible:outline-teal-600"
+          class="btn"
           @click="emit('add-new-pet')"
         >
-          + Thú cưng mới
+          Thêm bé mới
         </button>
       </div>
 
@@ -100,18 +103,14 @@
           v-for="pet in matchedCustomer.thuCung"
           :key="pet.maThuCung"
           type="button"
-          class="min-h-[44px] rounded-lg border px-3 py-2 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-teal-600"
+          class="btn"
           :data-testid="`pet-suggestion-${pet.maThuCung}`"
           :aria-pressed="selectedPetIds.includes(pet.maThuCung) ? 'true' : 'false'"
-          :class="selectedPetIds.includes(pet.maThuCung)
-            ? 'border-orange-700 bg-orange-50 text-zinc-900'
-            : 'border-stone-200 bg-white hover:border-orange-400'"
           @click="emit('toggle-pet', pet)"
         >
-          {{ pet.tenThuCung }} · {{ pet.loaiPet === "MEO" ? "Mèo" : "Chó" }}
+          <span v-if="selectedPetIds.includes(pet.maThuCung)" aria-hidden="true">✓</span>{{ pet.tenThuCung }} · {{ pet.loaiPet === "MEO" ? "Mèo" : "Chó" }}
         </button>
       </div>
-      <p v-else class="text-xs text-stone-600">Khách hàng chưa có hồ sơ thú cưng. Nhập thông tin thú cưng bên dưới.</p>
     </div>
   </fieldset>
 </template>
@@ -146,13 +145,13 @@ let lookupSequence = 0;
 const phoneError = computed(() => {
   if (!touched.phone) return "";
   const val = String(props.modelValue?.soDienThoai || "").trim();
-  return /^[0-9]{10}$/.test(val) ? "" : "Số điện thoại phải gồm đúng 10 chữ số.";
+  return /^[0-9]{10}$/.test(val) ? "" : "Số điện thoại cần đúng 10 số.";
 });
 
 const emailError = computed(() => {
   if (!touched.email) return "";
   const val = String(props.modelValue?.email || "").trim();
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val) ? "" : "Email chưa đúng định dạng.";
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val) ? "" : "Email chưa đúng, ví dụ ten@gmail.com.";
 });
 
 function maskEmail(email) {

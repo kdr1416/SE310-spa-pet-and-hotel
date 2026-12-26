@@ -55,6 +55,7 @@ function buildBookingCreateForm(payload) {
       maLoaiPhong: pet.maLoaiPhong,
       dichVu: selections,
       maHoSoTiemChung: pet.maHoSoTiemChung,
+      chamSocRieng: pet.chamSocRieng,
     };
 
     const file = pet.vaccinationFile;
@@ -76,6 +77,7 @@ function buildBookingCreateForm(payload) {
     lienHe,
     maKhungGio,
     ngayTra: payload.ngayTra,
+    maKhungGioTra: payload.maKhungGioTra,
     thuCung,
     ghiChu: payload.ghiChu,
     maKhachHang: payload.maKhachHang,

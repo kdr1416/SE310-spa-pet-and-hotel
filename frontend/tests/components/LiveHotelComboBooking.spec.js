@@ -5,7 +5,7 @@ import { estimatePet } from "@/utils/pricing";
 
 const api = vi.hoisted(() => ({
   catalog: vi.fn(),
-  getBookingOptions: vi.fn(),
+  getStayAvailability: vi.fn(),
   callOperation: vi.fn(),
   createCustomerBooking: vi.fn(),
   createInternalBooking: vi.fn(),
@@ -22,6 +22,9 @@ vi.mock("@/services/api/bookingService", () => ({
 }));
 
 import LiveSpaBookingForm from "@/components/booking/LiveSpaBookingForm.vue";
+import { next, pickReturn, pickSlot, stayResponse, toggle } from "../fixtures/stayBooking";
+
+const cardText = (wrapper, id) => wrapper.get(`[data-testid="${id}"]`).element.closest("label").textContent;
 
 const sampleCatalog = {
   services: [
@@ -48,13 +51,7 @@ describe("LiveSpaBookingForm — Hotel/Combo & Counter Booking (Cụm 1)", () =>
     vi.setSystemTime(new Date("2035-01-01T01:00:00Z"));
     vi.resetAllMocks();
     api.catalog.mockResolvedValue({ success: true, data: sampleCatalog });
-    api.getBookingOptions.mockImplementation(async ({ ngay }) => ({
-      success: true,
-      data: {
-        ngay,
-        ca: [{ maCa: 1, maKhungGio: 701, tenCa: "Sáng", gioBatDau: "09:00:00", gioKetThuc: "12:00:00", moNhanKhach: true }],
-      },
-    }));
+    api.getStayAvailability.mockImplementation(stayResponse({ shifts: { "2035-01-01-1": { maKhungGio: 701 } } }));
     api.callOperation.mockResolvedValue({ success: true, data: { coTheDat: true, slotConLai: 4, phutConLai: 180 } });
     api.createCustomerBooking.mockResolvedValue({ success: true, data: { trackingCode: "HOTL1234" } });
     api.createInternalBooking.mockResolvedValue({ success: true, data: { trackingCode: "CNTR5678" } });
@@ -66,17 +63,18 @@ describe("LiveSpaBookingForm — Hotel/Combo & Counter Booking (Cụm 1)", () =>
     const wrapper = mount(LiveSpaBookingForm);
     await flushPromises();
 
+    await pickSlot(wrapper, "2035-01-01-1");
+    await pickReturn(wrapper, "2035-01-03", 1);
+    await wrapper.get('[data-testid="room-more-2"]').trigger("click");
+
     await wrapper.get('[data-testid="name"]').setValue("Lan");
     await wrapper.get('[data-testid="phone"]').setValue("0912345678");
     await wrapper.get('[data-testid="email"]').setValue("lan@test.vn");
     await wrapper.get('[data-testid="pet-name"]').setValue("Milo");
     await wrapper.get('[data-testid="weight"]').setValue("4");
-    await wrapper.get('[data-testid="combo-card-3"]').trigger("click");
-    await wrapper.get('[data-testid="room-card-2"]').trigger("click");
-    await wrapper.get('[data-testid="slot-2035-01-01-1"]').trigger("click");
-    await wrapper.get('[data-testid="checkout-2035-01-03"]').trigger("click");
-
-    expect(wrapper.get('[data-testid="deposit-estimate"]').text()).toContain("30%");
+    await toggle(wrapper, "combo-card-3");
+    expect(wrapper.get('[data-testid="ticket"]').text()).toContain("Cọc trước 30%");
+    expect(wrapper.get('[data-testid="deposit-estimate"]').text()).toBe("210.000 đ");
 
     await vi.advanceTimersByTimeAsync(250);
     await flushPromises();
@@ -95,8 +93,7 @@ describe("LiveSpaBookingForm — Hotel/Combo & Counter Booking (Cụm 1)", () =>
       true,
     );
 
-    await wrapper.get("form").trigger("submit");
-    await flushPromises();
+    for (let step = 1; step <= 3; step++) await next(wrapper);
     expect(api.createCustomerBooking).toHaveBeenCalledTimes(1);
     expect(api.createInternalBooking).not.toHaveBeenCalled();
   });
@@ -104,16 +101,17 @@ describe("LiveSpaBookingForm — Hotel/Combo & Counter Booking (Cụm 1)", () =>
   it("combo plus outside service", async () => {
     const wrapper = mount(LiveSpaBookingForm);
     await flushPromises();
+    await wrapper.get('[data-testid="mode-spa"]').trigger("click");
 
     await wrapper.get('[data-testid="pet-name"]').setValue("Milo");
     await wrapper.get('[data-testid="weight"]').setValue("4");
-    await wrapper.get('[data-testid="combo-card-3"]').trigger("click");
-    await wrapper.get('[data-testid="service-card-9"]').trigger("click");
-    await wrapper.get('[data-testid="slot-2035-01-01-1"]').trigger("click");
+    await toggle(wrapper, "combo-card-3");
+    await toggle(wrapper, "service-card-9");
+    await pickSlot(wrapper, "2035-01-01-1");
 
     const coveredCard = wrapper.get('[data-testid="service-card-8"]');
     expect(coveredCard.attributes("disabled")).toBeDefined();
-    expect(coveredCard.text()).toContain("Đã có trong Combo");
+    expect(cardText(wrapper, "service-card-8")).toContain("Đã có trong combo");
     expect(wrapper.text()).toContain("350.000");
 
     await vi.advanceTimersByTimeAsync(250);
@@ -137,12 +135,13 @@ describe("LiveSpaBookingForm — Hotel/Combo & Counter Booking (Cụm 1)", () =>
   it("choosing combo drops covered services", async () => {
     const wrapper = mount(LiveSpaBookingForm);
     await flushPromises();
+    await wrapper.get('[data-testid="mode-spa"]').trigger("click");
 
     await wrapper.get('[data-testid="pet-name"]').setValue("Milo");
     await wrapper.get('[data-testid="weight"]').setValue("4");
-    await wrapper.get('[data-testid="service-card-8"]').trigger("click");
-    await wrapper.get('[data-testid="combo-card-3"]').trigger("click");
-    await wrapper.get('[data-testid="slot-2035-01-01-1"]').trigger("click");
+    await toggle(wrapper, "service-card-8");
+    await toggle(wrapper, "combo-card-3");
+    await pickSlot(wrapper, "2035-01-01-1");
 
     await vi.advanceTimersByTimeAsync(250);
     await flushPromises();
@@ -153,12 +152,13 @@ describe("LiveSpaBookingForm — Hotel/Combo & Counter Booking (Cụm 1)", () =>
   it("multi-select services", async () => {
     const wrapper = mount(LiveSpaBookingForm);
     await flushPromises();
+    await wrapper.get('[data-testid="mode-spa"]').trigger("click");
 
     await wrapper.get('[data-testid="pet-name"]').setValue("Milo");
     await wrapper.get('[data-testid="weight"]').setValue("4");
-    await wrapper.get('[data-testid="service-card-8"]').trigger("click");
-    await wrapper.get('[data-testid="service-card-9"]').trigger("click");
-    await wrapper.get('[data-testid="slot-2035-01-01-1"]').trigger("click");
+    await toggle(wrapper, "service-card-8");
+    await toggle(wrapper, "service-card-9");
+    await pickSlot(wrapper, "2035-01-01-1");
     expect(wrapper.text()).toContain("200.000");
 
     await vi.advanceTimersByTimeAsync(250);
@@ -168,7 +168,7 @@ describe("LiveSpaBookingForm — Hotel/Combo & Counter Booking (Cụm 1)", () =>
       { maDichVu: 9, maKhungGio: 701 },
     ]);
 
-    await wrapper.get('[data-testid="service-card-8"]').trigger("click");
+    await toggle(wrapper, "service-card-8");
     await vi.advanceTimersByTimeAsync(250);
     await flushPromises();
     expect(api.callOperation.mock.calls.at(-1)[1].thuCung[0].dichVu).toEqual([
@@ -176,29 +176,32 @@ describe("LiveSpaBookingForm — Hotel/Combo & Counter Booking (Cụm 1)", () =>
     ]);
   });
 
-  it("room cards", async () => {
+  it("room stepper", async () => {
     const wrapper = mount(LiveSpaBookingForm);
     await flushPromises();
 
-    expect(wrapper.get('[data-testid="room-card-none"]').attributes("aria-pressed")).toBe("true");
+    expect(wrapper.get('[data-testid="room-2"] output').text()).toBe("0");
+    await wrapper.get('[data-testid="room-more-2"]').trigger("click");
+    await pickSlot(wrapper, "2035-01-01-1");
+
+    expect(wrapper.get('[data-testid="room-2"] output').text()).toBe("1");
+    await pickReturn(wrapper, "2035-01-02", 1);
+
     await wrapper.get('[data-testid="weight"]').setValue("4");
-    await wrapper.get('[data-testid="room-card-2"]').trigger("click");
-    await wrapper.get('[data-testid="slot-2035-01-01-1"]').trigger("click");
-
-    expect(wrapper.get('[data-testid="room-card-2"]').attributes("aria-pressed")).toBe("true");
-    expect(wrapper.find('[data-testid="checkout-2035-01-02"]').exists()).toBe(true);
-
     await vi.advanceTimersByTimeAsync(250);
     await flushPromises();
     expect(api.callOperation.mock.calls.at(-1)[1].thuCung[0].maLoaiPhong).toBe(2);
   });
 
-  it("price placeholder before weight", async () => {
+  it("shows the lowest price until a weight is typed", async () => {
     const wrapper = mount(LiveSpaBookingForm);
     await flushPromises();
 
-    expect(wrapper.get('[data-testid="service-card-8"]').text()).toContain("Nhập cân nặng để xem giá");
-    expect(wrapper.get('[data-testid="combo-card-3"]').text()).toContain("Nhập cân nặng để xem giá");
+    expect(cardText(wrapper, "service-card-8")).toContain("từ 150.000 đ");
+    expect(cardText(wrapper, "combo-card-3")).toContain("từ 300.000 đ");
+    await wrapper.get('[data-testid="weight"]').setValue("4");
+    expect(cardText(wrapper, "service-card-8")).toContain("150.000 đ");
+    expect(cardText(wrapper, "service-card-8")).not.toContain("từ");
   });
 
   it("removes duplicate select controls", async () => {
@@ -246,29 +249,19 @@ describe("LiveSpaBookingForm — Hotel/Combo & Counter Booking (Cụm 1)", () =>
     await vi.advanceTimersByTimeAsync(300);
     await flushPromises();
 
+    await wrapper.get('[data-testid="mode-spa"]').trigger("click");
     await wrapper.get('[data-testid="pet-name"]').setValue("Bông");
     await wrapper.get('[data-testid="weight"]').setValue("4");
-    await wrapper.get('[data-testid="service-card-8"]').trigger("click");
-    await wrapper.get('[data-testid="slot-2035-01-01-1"]').trigger("click");
+    await toggle(wrapper, "service-card-8");
+    await pickSlot(wrapper, "2035-01-01-1");
     await vi.advanceTimersByTimeAsync(250);
     await flushPromises();
-    await wrapper.get("form").trigger("submit");
-    await flushPromises();
+    for (let step = 1; step <= 3; step++) await next(wrapper);
 
     expect(api.createInternalBooking).toHaveBeenCalledWith(
       expect.objectContaining({ maKhachHang: 9, maKhungGio: 701 }),
     );
     expect(api.createCustomerBooking).not.toHaveBeenCalled();
-  });
-
-  it("internal mode is single column", async () => {
-    const wrapper = mount(LiveSpaBookingForm, { props: { internalMode: true } });
-    await flushPromises();
-
-    const form = wrapper.get("form");
-    expect(form.classes()).toContain("grid-cols-1");
-    expect(form.classes()).not.toContain("lg:grid-cols-[1fr_340px]");
-    expect(wrapper.get("aside").classes()).not.toContain("sticky");
   });
 
   it("deposit estimate hidden when server policy yeuCauCocHotel=false", async () => {
@@ -284,10 +277,10 @@ describe("LiveSpaBookingForm — Hotel/Combo & Counter Booking (Cụm 1)", () =>
     await wrapper.get('[data-testid="email"]').setValue("lan@test.vn");
     await wrapper.get('[data-testid="pet-name"]').setValue("Milo");
     await wrapper.get('[data-testid="weight"]').setValue("4");
-    await wrapper.get('[data-testid="combo-card-3"]').trigger("click");
-    await wrapper.get('[data-testid="room-card-2"]').trigger("click");
-    await wrapper.get('[data-testid="slot-2035-01-01-1"]').trigger("click");
-    await wrapper.get('[data-testid="checkout-2035-01-03"]').trigger("click");
+    await toggle(wrapper, "combo-card-3");
+    await pickSlot(wrapper, "2035-01-01-1");
+    await pickReturn(wrapper, "2035-01-03", 1);
+    await wrapper.get('[data-testid="room-more-2"]').trigger("click");
 
     expect(wrapper.find('[data-testid="deposit-estimate"]').exists()).toBe(false);
   });
