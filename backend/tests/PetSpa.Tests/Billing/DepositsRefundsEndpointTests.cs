@@ -734,6 +734,149 @@ public sealed class DepositsRefundsEndpointTests
             giaoDichAt = clock.GetUtcNow()
         });
         checkedInResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        await using (var db = database.CreateContext())
+        {
+            var booking = await db.DonDatLichSet.FindAsync(seed.BookingId);
+            booking!.TrangThai = BookingState.COMPLETED;
+            booking.LoaiHuy = null;
+            booking.HoanTatAt = clock.GetUtcNow();
+            await db.SaveChangesAsync();
+        }
+
+        var completedResp = await client.PostAsJsonAsync($"/api/internal/deposits/{seed.DepositId}/receipts", new
+        {
+            requestId = Guid.NewGuid(),
+            soTien = 100_000m,
+            phuongThuc = "CASH",
+            giaoDichAt = clock.GetUtcNow()
+        });
+        completedResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await completedResp.Content.ReadFromJsonAsync<ApiResponse<DepositDto>>(JsonOptions))!.ErrorCode.Should().Be("INVALID_TRANSITION");
+
+        await using var verify = database.CreateContext();
+        (await verify.GiaoDichThuSet.CountAsync()).Should().Be(0);
+        (await verify.HoanCocSet.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ConfirmReceipt_BankTransferMissingEvidence_ReturnsFieldErrors()
+    {
+        var clock = new MutableClock(new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.Zero));
+        var seed = new SeedRefs();
+        using var factory = CreateFactory(clock, db => SeedDepositScenario(db, seed, clock.GetUtcNow(), 300_000m));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(seed.Staff!));
+
+        async Task<string[]> MissingFieldsAsync(object payload)
+        {
+            using var resp = await client.PostAsJsonAsync($"/api/internal/deposits/{seed.DepositId}/receipts", payload);
+            resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            var body = (await resp.Content.ReadFromJsonAsync<ApiResponse<DepositDto>>(JsonOptions))!;
+            body.ErrorCode.Should().Be("VALIDATION_FAILED");
+            return body.Errors!.Select(e => e.Field).ToArray();
+        }
+
+        var giaoDichAt = clock.GetUtcNow();
+        (await MissingFieldsAsync(new { requestId = Guid.NewGuid(), soTien = 300_000m, phuongThuc = "BANK_TRANSFER", giaoDichAt, maGiaoDich = "FT1" }))
+            .Should().Equal("nganHang");
+        (await MissingFieldsAsync(new { requestId = Guid.NewGuid(), soTien = 300_000m, phuongThuc = "BANK_TRANSFER", giaoDichAt, nganHang = "VCB" }))
+            .Should().Equal("maGiaoDich");
+        (await MissingFieldsAsync(new { requestId = Guid.NewGuid(), soTien = 300_000m, phuongThuc = "BANK_TRANSFER", giaoDichAt }))
+            .Should().Equal("nganHang", "maGiaoDich");
+    }
+
+    [Fact]
+    public async Task ConfirmReceipt_OnExpiredDeposit_CreatesOwnRefundWithoutRestoringBooking()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var clock = new MutableClock(new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.Zero));
+        var seed = new SeedRefs();
+        await using (var db = database.CreateContext())
+            SeedDepositScenario(db, seed, clock.GetUtcNow(), 300_000m);
+        using var factory = new PostgresWebApplicationFactory(database.ConnectionString).WithWebHostBuilder(b =>
+            b.ConfigureServices(s => s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock))));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(seed.Staff!));
+        clock.Advance(TimeSpan.FromMinutes(31));
+
+        // The first receipt expires the hold under lock; the second one starts from HET_HAN.
+        foreach (var soTien in new[] { 300_000m, 50_000m })
+        {
+            using var resp = await client.PostAsJsonAsync($"/api/internal/deposits/{seed.DepositId}/receipts",
+                new { requestId = Guid.NewGuid(), soTien, phuongThuc = "CASH", giaoDichAt = clock.GetUtcNow() });
+            resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        }
+
+        await using var verify = database.CreateContext();
+        (await verify.TienCocSet.SingleAsync()).TrangThaiYeuCau.Should().Be(DepositRequestState.HET_HAN);
+        (await verify.DonDatLichSet.SingleAsync()).TrangThai.Should().Be(BookingState.CANCELLED);
+        (await verify.KhungGioDatLichSet.SingleAsync()).SlotDaDat.Should().Be(0, "chỗ chỉ được trả đúng một lần");
+        (await verify.HoanCocSet.Where(r => r.TrangThai == RefundState.CHO_HOAN).Select(r => r.SoTien).ToListAsync())
+            .Should().BeEquivalentTo([300_000m, 50_000m]);
+    }
+
+    [Fact]
+    public async Task ConfirmRefund_RejectsOversizedEvidence_AndPaysOnlyTheConfirmedOrder()
+    {
+        var clock = new MutableClock(new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.Zero));
+        var seed = new SeedRefs();
+        var storage = new FakeFileStorageService();
+        int order100 = 0, order155 = 0;
+        using var factory = CreateFactory(clock, db =>
+        {
+            var now = clock.GetUtcNow();
+            SeedDepositScenario(db, seed, now, 300_000m);
+            var booking = db.DonDatLichSet.Find(seed.BookingId)!;
+            booking.TrangThai = BookingState.CANCELLED;
+            booking.LoaiHuy = CancellationType.STAFF_REJECTED;
+            db.TienCocSet.Find(seed.DepositId)!.TrangThaiYeuCau = DepositRequestState.HUY;
+            db.GiaoDichThuSet.Add(new GiaoDichThu
+            {
+                RequestId = Guid.NewGuid(), TienCocId = seed.DepositId, SoTien = 255_000m, PhuongThuc = PaymentMethod.CASH,
+                GiaoDichAt = now, XacNhanAt = now, XacNhanBoiId = seed.Staff!.Id, CreatedAt = now, UpdatedAt = now
+            });
+            HoanCoc Order(decimal soTien) => new()
+            {
+                RequestId = Guid.NewGuid(), TienCocId = seed.DepositId, SoTien = soTien, TrangThai = RefundState.CHO_HOAN,
+                LyDo = "Tiền đến muộn", TaoBoiId = seed.Admin!.Id, CreatedAt = now, UpdatedAt = now
+            };
+            var (first, second) = (Order(100_000m), Order(155_000m));
+            db.HoanCocSet.AddRange(first, second);
+            db.SaveChanges();
+            (order100, order155) = (first.Id, second.Id);
+        }, storage);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(seed.Admin!));
+        var command = new { requestId = Guid.NewGuid(), phuongThuc = "BANK_TRANSFER", hoanAt = clock.GetUtcNow(), thamChieu = "REF-100" };
+
+        async Task AssertPaidAsync(params int[] paidIds)
+        {
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            (await db.HoanCocSet.Where(r => r.TrangThai == RefundState.DA_HOAN).Select(r => r.Id).ToListAsync())
+                .Should().BeEquivalentTo(paidIds);
+        }
+
+        using var multipart = new MultipartFormDataContent();
+        multipart.Add(new StringContent(JsonSerializer.Serialize(command, JsonOptions), Encoding.UTF8, "application/json"), "payload");
+        var tooLarge = new ByteArrayContent(new byte[5 * 1024 * 1024 + 1]);
+        tooLarge.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        multipart.Add(tooLarge, "bangChung", "receipt.png");
+        using var rejected = await client.PostAsync($"/api/admin/refunds/{order100}/confirm", multipart);
+        rejected.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await rejected.Content.ReadFromJsonAsync<ApiResponse<RefundDto>>(JsonOptions))!.ErrorCode.Should().Be("VALIDATION_FAILED");
+        storage.UploadedCount.Should().Be(0);
+        await AssertPaidAsync();
+
+        // The rejected key stays usable, and replaying it never pays the other order.
+        for (var i = 0; i < 2; i++)
+        {
+            using var confirmed = await client.PostAsJsonAsync($"/api/admin/refunds/{order100}/confirm", command);
+            confirmed.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+        await AssertPaidAsync(order100);
+        order155.Should().NotBe(order100);
     }
 
     [Fact]

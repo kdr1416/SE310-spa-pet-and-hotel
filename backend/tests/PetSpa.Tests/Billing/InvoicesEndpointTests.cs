@@ -856,6 +856,8 @@ public class InvoicesEndpointTests
             thamChieu = "FT-001"
         });
         missingBank.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await missingBank.Content.ReadFromJsonAsync<ApiResponse<InvoiceResponseDto>>(JsonOptions))!
+            .Errors.Should().ContainSingle(e => e.Field == "nganHang");
 
         // BANK_TRANSFER missing thamChieu -> 400
         var missingRef = await client.PostAsJsonAsync($"/api/internal/invoices/{invoiceId}/checkout", new
@@ -867,6 +869,8 @@ public class InvoicesEndpointTests
             nganHang = "VCB"
         });
         missingRef.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await missingRef.Content.ReadFromJsonAsync<ApiResponse<InvoiceResponseDto>>(JsonOptions))!
+            .Errors.Should().ContainSingle(e => e.Field == "thamChieu");
 
         // Valid BANK_TRANSFER with lowercase/whitespace and leading zeros -> 200, normalized VCB / 00123ABC
         var reqId = Guid.NewGuid();
@@ -902,6 +906,93 @@ public class InvoicesEndpointTests
         });
         conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await conflict.Content.ReadFromJsonAsync<ApiResponse<InvoiceResponseDto>>(JsonOptions))!.ErrorCode.Should().Be("IDEMPOTENCY_CONFLICT");
+    }
+
+    [Fact]
+    public async Task Checkout_Cash500For420_RequiresChangeEvidence_ThenRecordsNetReceipt()
+    {
+        var seed = new SeedRefs();
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            SeedBillingScenario(db, seed, PetCareState.READY);
+            db.DichVuTrongDonSet.Single().GiaChot = 420_000m;
+            db.DonDatLichSet.Single().TongTamTinh = 420_000m;
+            db.SaveChanges();
+        });
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(seed.Cashier!));
+        using var created = await client.PostAsJsonAsync($"/api/internal/bookings/{seed.BookingId}/invoices", new { requestId = Guid.NewGuid() });
+        var invoiceId = (await created.Content.ReadFromJsonAsync<ApiResponse<InvoiceResponseDto>>(JsonOptions))!.Data!.MaHoaDon;
+        var url = $"/api/internal/invoices/{invoiceId}/checkout";
+
+        using var noEvidence = await client.PostAsJsonAsync(url,
+            new { requestId = Guid.NewGuid(), phuongThuc = "CASH", soTienThucNhan = 500_000m, soTienDaTraLai = 80_000m });
+        noEvidence.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        using var paid = await client.PostAsJsonAsync(url, new
+        {
+            requestId = Guid.NewGuid(), phuongThuc = "CASH", soTienThucNhan = 500_000m, soTienDaTraLai = 80_000m,
+            bangChungTraThua = "Khách ký nhận 80.000đ"
+        });
+        paid.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await paid.Content.ReadFromJsonAsync<ApiResponse<InvoiceResponseDto>>(JsonOptions))!.Data!.TrangThai.Should().Be("PAID");
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        (await db.GiaoDichThuSet.SingleAsync()).SoTien.Should().Be(420_000m);
+    }
+
+    [Fact]
+    public async Task CreateInvoice_V5_DropsTwoCancelledSessions_LeavesRemainingAfterDeposit()
+    {
+        var seed = new SeedRefs();
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            SeedBillingScenario(db, seed, PetCareState.READY);
+            var now = DateTimeOffset.UtcNow;
+            var room = new LoaiPhong { TenPhong = "Phòng V5", GiaMoiDem = 700_000m, IsActive = true, CreatedAt = now, UpdatedAt = now };
+            db.LoaiPhongSet.Add(room);
+            db.SaveChanges();
+
+            var pet = db.ChiTietDonSet.Single();
+            pet.LoaiPhongId = room.Id;
+            pet.GiaPhongCamKet = pet.GiaPhongChot = 700_000m;
+            pet.SoDemChot = 3;
+            var done = db.DichVuTrongDonSet.Single();
+            done.GiaChot = 150_000m;
+            for (var i = 0; i < 2; i++)
+                db.DichVuTrongDonSet.Add(new DichVuTrongDon
+                {
+                    RequestId = Guid.NewGuid(), ChiTietDonId = pet.Id, DichVuId = done.DichVuId, KhungGioId = done.KhungGioId,
+                    TenSnapshot = done.TenSnapshot, ThoiLuongSnapshot = 60, BangGiaSizeSnapshot = "{\"M\":150000}",
+                    SizeChot = SizeBand.M, GiaChot = 150_000m, TrangThai = OrderServiceState.HUY, CreatedAt = now, UpdatedAt = now
+                });
+            db.DonDatLichSet.Single().TongTamTinh = 2_250_000m;
+
+            var deposit = new TienCoc
+            {
+                DonDatLichId = seed.BookingId, CoSoTinhSnapshot = 2_550_000m, TyLe = 0.30m, SoTienYeuCau = 765_000m,
+                HetHanAt = now.AddMinutes(30), TrangThaiYeuCau = DepositRequestState.DA_DAP_UNG, CreatedAt = now, UpdatedAt = now
+            };
+            db.TienCocSet.Add(deposit);
+            db.SaveChanges();
+            db.GiaoDichThuSet.Add(new GiaoDichThu
+            {
+                RequestId = Guid.NewGuid(), TienCocId = deposit.Id, SoTien = 765_000m, PhuongThuc = PaymentMethod.CASH,
+                GiaoDichAt = now, XacNhanAt = now, XacNhanBoiId = seed.Cashier!.Id, CreatedAt = now, UpdatedAt = now
+            });
+            db.SaveChanges();
+        });
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(seed.Cashier!));
+
+        using var resp = await client.PostAsJsonAsync($"/api/internal/bookings/{seed.BookingId}/invoices", new { requestId = Guid.NewGuid() });
+        resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var invoice = (await resp.Content.ReadFromJsonAsync<ApiResponse<InvoiceResponseDto>>(JsonOptions))!.Data!;
+        invoice.TongTien.Should().Be(2_250_000m);
+        invoice.CocKhauTru.Should().Be(765_000m);
+        invoice.ConPhaiTra.Should().Be(1_485_000m);
+        invoice.DongTien.Should().HaveCount(2);
     }
 
     private sealed class SeedRefs

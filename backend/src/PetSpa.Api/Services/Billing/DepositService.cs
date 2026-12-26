@@ -61,10 +61,15 @@ public sealed class DepositService(
         if (depositId <= 0 || request.RequestId == Guid.Empty || !IsMoney(request.SoTien) || request.SoTien <= 0)
             return FailCmd<DepositDto>("Dữ liệu thu cọc không hợp lệ.", "VALIDATION_FAILED");
 
-        if (request.PhuongThuc == "BANK_TRANSFER" &&
-            (string.IsNullOrWhiteSpace(request.NganHang) || string.IsNullOrWhiteSpace(request.MaGiaoDich)))
+        if (request.PhuongThuc == "BANK_TRANSFER")
         {
-            return FailCmd<DepositDto>("Chuyển khoản bắt buộc cung cấp ngân hàng và mã giao dịch.", "VALIDATION_FAILED");
+            var missing = new List<ApiErrorItem>();
+            if (string.IsNullOrWhiteSpace(request.NganHang))
+                missing.Add(new() { Field = "nganHang", Message = "Bắt buộc khi chuyển khoản." });
+            if (string.IsNullOrWhiteSpace(request.MaGiaoDich))
+                missing.Add(new() { Field = "maGiaoDich", Message = "Bắt buộc khi chuyển khoản." });
+            if (missing.Count > 0)
+                return FailCmd<DepositDto>("Chuyển khoản bắt buộc cung cấp ngân hàng và mã giao dịch.", "VALIDATION_FAILED", missing);
         }
 
         if (await GetActorRoleAsync(actorId, ConfirmPermission, ct) is null)
@@ -739,6 +744,6 @@ public sealed class DepositService(
         try { await fileStorage.DeleteAsync(objectPath); } catch { /* ignore cleanup error */ }
     }
 
-    private static CommandResult<T> FailCmd<T>(string message, string errorCode) =>
-        new(ApiResponse<T>.Fail(message, errorCode, []), IsReplay: false);
+    private static CommandResult<T> FailCmd<T>(string message, string errorCode, List<ApiErrorItem>? errors = null) =>
+        new(ApiResponse<T>.Fail(message, errorCode, errors ?? []), IsReplay: false);
 }

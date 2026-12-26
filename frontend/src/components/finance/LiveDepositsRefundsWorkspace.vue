@@ -41,7 +41,8 @@
       <p v-if="!loading && !deposits.length" class="muted">Không có yêu cầu cọc trong bộ lọc.</p>
 
       <form v-if="receiptTarget" data-testid="deposit-receipt-form" class="rounded-xl border border-primary-200 p-4 space-y-3" @submit.prevent="submitReceipt">
-        <h3>Ghi nhận thu cọc #{{ receiptTarget.maTienCoc }}</h3>
+        <h3>{{ receiptLate ? "Ghi nhận tiền muộn" : "Ghi nhận thu cọc" }} #{{ receiptTarget.maTienCoc }}</h3>
+        <p v-if="receiptLate" class="text-sm font-semibold text-amber-800">Tiền đến muộn, không khôi phục giữ chỗ, tạo lệnh chờ hoàn</p>
         <fieldset :disabled="receiptBusy" class="grid gap-3 sm:grid-cols-2">
           <label class="label">Số tiền thực nhận (VND) *<input v-model.number="receiptForm.soTien" type="number" min="1" step="1" class="field" required /></label>
           <label class="label">Phương thức *<select v-model="receiptForm.phuongThuc" class="field"><option value="BANK_TRANSFER">Chuyển khoản</option><option value="CASH">Tiền mặt</option></select></label>
@@ -50,7 +51,7 @@
           <label class="label sm:col-span-2">Ghi chú<input v-model="receiptForm.ghiChu" class="field" /></label>
         </fieldset>
         <div class="flex gap-2">
-          <button type="submit" class="btn-primary" :disabled="receiptBusy">{{ receiptUncertain ? "Thử lại ghi nhận" : "Xác nhận thu cọc" }}</button>
+          <button type="submit" class="btn-primary" :disabled="receiptBusy">{{ receiptUncertain ? "Thử lại ghi nhận" : receiptLate ? "Xác nhận tiền muộn" : "Xác nhận thu cọc" }}</button>
           <button type="button" class="btn" :disabled="receiptBusy" @click="receiptTarget = null">Đóng</button>
         </div>
       </form>
@@ -106,7 +107,7 @@
   </div>
 </template>
 <script setup>
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useAuthStore } from "@/stores/auth";
 import { financeService } from "@/services/api/financeService";
 import { useSpaCommand } from "@/composables/useSpaCommand";
@@ -125,6 +126,7 @@ const { busy: createRefundBusy, uncertain: createRefundUncertain } = createRefun
 const { busy: confirmRefundBusy, uncertain: confirmRefundUncertain } = confirmRefundCmd;
 
 const receiptTarget = ref(null), receiptForm = ref({ soTien: null, phuongThuc: "BANK_TRANSFER", maGiaoDich: "", nganHang: "", ghiChu: "" });
+const receiptLate = computed(() => !!receiptTarget.value && receiptTarget.value.trangThaiYeuCau !== "CHO_THU");
 const refundCreateTarget = ref(null), refundCreateForm = ref({ soTien: null, lyDo: "" });
 const confirmRefundTarget = ref(null), confirmRefundForm = ref({ phuongThuc: "BANK_TRANSFER", thamChieu: "", bangChung: null });
 
@@ -152,7 +154,8 @@ async function loadRefunds() {
 
 function openReceipt(dep) {
   receiptTarget.value = dep;
-  receiptForm.value = { soTien: dep.soTienYeuCau, phuongThuc: "BANK_TRANSFER", maGiaoDich: "", nganHang: "", ghiChu: "" };
+  // A late transfer rarely equals the original request, so staff must type what actually arrived.
+  receiptForm.value = { soTien: receiptLate.value ? null : dep.soTienYeuCau, phuongThuc: "BANK_TRANSFER", maGiaoDich: "", nganHang: "", ghiChu: "" };
 }
 async function submitReceipt() {
   if (!receiptTarget.value || receiptBusy.value) return;
@@ -174,8 +177,8 @@ async function submitReceipt() {
   };
   try {
     await receiptCmd.run(payload, financeService.confirmDepositReceipt);
+    message.value = receiptLate.value ? "Đã ghi nhận tiền muộn và tạo lệnh chờ hoàn." : "Đã ghi nhận thu cọc.";
     receiptTarget.value = null;
-    message.value = "Đã ghi nhận thu cọc.";
     await loadDeposits();
   } catch (e) { error.value = e.message || "Không thể ghi nhận thu cọc."; }
 }

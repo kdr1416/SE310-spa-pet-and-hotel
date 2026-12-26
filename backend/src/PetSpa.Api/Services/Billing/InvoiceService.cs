@@ -348,13 +348,21 @@ public class InvoiceService(
         var reference = request.ThamChieu?.Trim().ToUpperInvariant();
         var bank = request.NganHang?.Trim().ToUpperInvariant();
         var evidence = request.BangChungTraThua?.Trim();
+        var missing = new List<ApiErrorItem>();
+        if (request.PhuongThuc == PaymentMethod.BANK_TRANSFER)
+        {
+            if (string.IsNullOrEmpty(bank))
+                missing.Add(new() { Field = "nganHang", Message = "Bắt buộc khi chuyển khoản." });
+            if (string.IsNullOrEmpty(reference))
+                missing.Add(new() { Field = "thamChieu", Message = "Bắt buộc khi chuyển khoản." });
+        }
         if (invoiceId <= 0 || request.RequestId == Guid.Empty || !Enum.IsDefined(request.PhuongThuc)
             || !IsMoney(received) || !IsMoney(change)
             || reference is { Length: 0 or > 150 } || bank is { Length: 0 or > 100 }
             || evidence is { Length: 0 or > 2000 }
             || (change > 0 && evidence is null)
-            || (request.PhuongThuc == PaymentMethod.BANK_TRANSFER && (string.IsNullOrEmpty(bank) || string.IsNullOrEmpty(reference))))
-            return Failure("Dữ liệu thu tiền hoặc bằng chứng trả lại không hợp lệ.", "VALIDATION_FAILED");
+            || missing.Count > 0)
+            return Failure("Dữ liệu thu tiền hoặc bằng chứng trả lại không hợp lệ.", "VALIDATION_FAILED", missing);
 
         if (await GetActorRoleAsync(actorId, CollectPermission, cancellationToken) is null)
             return Forbidden();
@@ -645,6 +653,6 @@ public class InvoiceService(
     private static ApiResponse<InvoiceResponseDto> IdempotencyConflict() =>
         Failure("RequestId đã được sử dụng với dữ liệu khác.", "IDEMPOTENCY_CONFLICT");
 
-    private static ApiResponse<InvoiceResponseDto> Failure(string message, string code) =>
-        ApiResponse<InvoiceResponseDto>.Fail(message, code, []);
+    private static ApiResponse<InvoiceResponseDto> Failure(string message, string code, List<ApiErrorItem>? errors = null) =>
+        ApiResponse<InvoiceResponseDto>.Fail(message, code, errors ?? []);
 }

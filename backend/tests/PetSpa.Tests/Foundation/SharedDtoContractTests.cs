@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
+using PetSpa.Core.DTOs.Billing;
 using PetSpa.Core.DTOs.Booking;
 
 namespace PetSpa.Tests.Foundation;
@@ -13,7 +14,6 @@ public sealed class SharedDtoContractTests
     [InlineData("Care.Checkin", "\"lyDoXacMinh\":null")]
     [InlineData("Care.CareLogCreate", "\"xacNhanHoanTatSom\":null")]
     [InlineData("Care.CareLogCreate", "\"maNgoaiLeAnh\":null")]
-    [InlineData("Billing.CheckoutRequestDto", "\"nganHang\":\"Test Bank\"")]
     [InlineData("Billing.CheckoutRequestDto", "\"nganHang\":null")]
     [InlineData("Care.ReturnCancelledRequest", "\"lyDo\":null")]
     [InlineData("Care.ReturnCancelledRequest", "\"traTruocQuyetToan\":null")]
@@ -30,6 +30,14 @@ public sealed class SharedDtoContractTests
             .Replace("\"traTruocQuyetToan\":false", "");
         var payload = string.IsNullOrEmpty(stripped) ? Command(field) : Command(stripped + "," + field);
         Assert.Throws<JsonException>(() => Deserialize(name, payload));
+    }
+
+    [Fact]
+    public void CheckoutRequest_RetainsNganHang()
+    {
+        var request = (CheckoutRequestDto)Deserialize("Billing.CheckoutRequestDto", Command(
+            "\"phuongThuc\":\"BANK_TRANSFER\",\"soTienThucNhan\":1,\"soTienDaTraLai\":0,\"thamChieu\":\"QA\",\"nganHang\":\"Test Bank\""));
+        Assert.Equal("Test Bank", request.NganHang);
     }
 
     [Fact]

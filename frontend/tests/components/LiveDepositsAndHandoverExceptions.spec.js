@@ -277,6 +277,12 @@ describe("B1 late receipt and refund orders in LiveDepositsRefundsWorkspace", ()
     expect(w.get('[data-testid="deposit-refund-orders"]').text()).toContain("#51");
 
     await w.get('[data-testid="open-receipt-10"]').trigger("click");
+    const form = w.get('[data-testid="deposit-receipt-form"]');
+    expect(form.text()).toContain("Ghi nhận tiền muộn #10");
+    expect(form.text()).toContain("Tiền đến muộn, không khôi phục giữ chỗ, tạo lệnh chờ hoàn");
+    expect(form.text()).not.toContain("Xác nhận thu cọc");
+    expect(form.get('input[type="number"]').element.value).toBe("");
+    await form.get('input[type="number"]').setValue(200000);
     await w.get('[data-testid="deposit-receipt-form"]').trigger("submit");
     await flushPromises();
     expect(financeApi.confirmDepositReceipt).not.toHaveBeenCalled();
@@ -288,9 +294,10 @@ describe("B1 late receipt and refund orders in LiveDepositsRefundsWorkspace", ()
     await flushPromises();
 
     expect(financeApi.confirmDepositReceipt).toHaveBeenCalledWith(
-      expect.objectContaining({ depositId: 10, phuongThuc: "BANK_TRANSFER", nganHang: "VCB", maGiaoDich: "LATE-001" }),
+      expect.objectContaining({ depositId: 10, soTien: 200000, phuongThuc: "BANK_TRANSFER", nganHang: "VCB", maGiaoDich: "LATE-001" }),
     );
     expect(financeApi.listDeposits).toHaveBeenCalledTimes(2);
+    expect(w.get('[role="status"]').text()).toBe("Đã ghi nhận tiền muộn và tạo lệnh chờ hoàn.");
     w.unmount();
   });
 });

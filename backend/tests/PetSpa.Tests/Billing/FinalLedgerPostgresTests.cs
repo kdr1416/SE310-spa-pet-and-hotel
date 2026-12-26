@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -8,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
 using PetSpa.Api.Data;
 using PetSpa.Api.Services.Identity;
 using PetSpa.Api.Services.Storage;
@@ -19,6 +21,7 @@ using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Entities.Scheduling;
 using PetSpa.Core.Enums;
+using PetSpa.Tests.Care;
 using PetSpa.Tests.Infrastructure;
 
 namespace PetSpa.Tests.Billing;
@@ -835,6 +838,187 @@ public sealed class FinalLedgerPostgresTests
         e44.StatusCode.Should().Be(HttpStatusCode.Created);
     }
 
+    [Fact]
+    public async Task E42_TwoSimultaneousLateReceipts_CreateSeparateRefundsAndConserveMoney()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var now = new DateTimeOffset(2026, 11, 24, 2, 0, 0, TimeSpan.Zero);
+        var (staff, bookingId, depositId) = await SeedPaidDepositBookingAsync(database, now);
+        await using (var db = database.CreateContext())
+        {
+            var booking = await db.DonDatLichSet.SingleAsync();
+            booking.TrangThai = BookingState.CANCELLED;
+            booking.LoaiHuy = CancellationType.NO_SHOW;
+            booking.LyDoHuy = "Khách không đến";
+            booking.HuyAt = now;
+            await db.SaveChangesAsync();
+        }
+        using var factory = CreateFactory(database, now);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Jwt(factory, staff.Id));
+
+        Task<HttpResponseMessage> LateReceipt(decimal soTien, CancellationToken ct) =>
+            client.PostAsJsonAsync($"/api/internal/deposits/{depositId}/receipts",
+                new { requestId = Guid.NewGuid(), soTien, phuongThuc = "CASH", giaoDichAt = now }, ct);
+        var statuses = await RaceOnBookingLockAsync(database, bookingId,
+            ct => LateReceipt(100_000m, ct), ct => LateReceipt(155_000m, ct));
+
+        statuses.Should().Equal(HttpStatusCode.Created, HttpStatusCode.Created);
+        await using var verify = database.CreateContext();
+        (await verify.GiaoDichThuSet.SumAsync(x => x.SoTien)).Should().Be(555_000m);
+        var orders = await verify.HoanCocSet.ToListAsync();
+        orders.Should().OnlyContain(r => r.TrangThai == RefundState.CHO_HOAN);
+        orders.Select(r => r.SoTien).Should().BeEquivalentTo([100_000m, 155_000m], "phần giữ lại 300.000đ không được hoàn");
+    }
+
+    [Fact]
+    public async Task E26_And_E42_SimultaneousSameBankReference_OnlyOneCommits()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var now = new DateTimeOffset(2026, 11, 24, 2, 0, 0, TimeSpan.Zero);
+        var (actorId, booking1Id, deposit1Id, invoice2Id) = await SeedTwoBookingsForBankConflictAsync(database, now);
+        var barrier = new BankReferenceReadBarrier();
+        using var factory = CreateFactory(database, now).WithWebHostBuilder(b =>
+            b.ConfigureServices(s => s.AddDbContext<PetSpaDbContext>(o => o.AddInterceptors(barrier))));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Jwt(factory, actorId));
+
+        var e42Task = client.PostAsJsonAsync($"/api/internal/deposits/{deposit1Id}/receipts", new
+        {
+            requestId = Guid.NewGuid(), soTien = 300_000m, phuongThuc = "BANK_TRANSFER", giaoDichAt = now,
+            nganHang = "vcb", maGiaoDich = "race-01"
+        });
+        var e26Task = client.PostAsJsonAsync($"/api/internal/invoices/{invoice2Id}/checkout", new
+        {
+            requestId = Guid.NewGuid(), phuongThuc = "BANK_TRANSFER", soTienThucNhan = 400_000m, soTienDaTraLai = 0m,
+            nganHang = "VCB", thamChieu = "RACE-01"
+        });
+        using var e42 = await e42Task;
+        using var e26 = await e26Task;
+
+        barrier.Arrivals.Should().Be(2, "cả hai phải cùng qua bước kiểm tra trùng trước khi ghi");
+        var depositWon = e42.StatusCode == HttpStatusCode.Created;
+        var loser = depositWon ? e26 : e42;
+        (depositWon ? HttpStatusCode.Created : HttpStatusCode.OK).Should().Be(depositWon ? e42.StatusCode : e26.StatusCode);
+        loser.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var error = JsonDocument.Parse(await loser.Content.ReadAsStringAsync());
+        error.RootElement.GetProperty("errorCode").GetString().Should().Be("INVALID_TRANSITION");
+
+        await using var verify = database.CreateContext();
+        var receipt = await verify.GiaoDichThuSet.SingleAsync();
+        (receipt.TienCocId == deposit1Id).Should().Be(depositWon);
+        (await verify.HoaDonSet.SingleAsync(h => h.Id == invoice2Id)).TrangThai
+            .Should().Be(depositWon ? InvoiceState.UNPAID : InvoiceState.PAID);
+        (await verify.TienCocSet.SingleAsync(d => d.Id == deposit1Id)).TrangThaiYeuCau
+            .Should().Be(depositWon ? DepositRequestState.DA_DAP_UNG : DepositRequestState.CHO_THU);
+        (await verify.DonDatLichSet.SingleAsync(b => b.Id == booking1Id)).TrangThai
+            .Should().Be(depositWon ? BookingState.CONFIRMED : BookingState.PENDING);
+        (await verify.AuditLogSet.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task E47_TwoSimultaneousAfterEarlyHandover_KeepsLastPetInClinic()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var now = new DateTimeOffset(2026, 11, 24, 2, 0, 0, TimeSpan.Zero);
+        var (adminId, pet1Id, pet2Id) = await SeedTwoCheckedInPetsAsync(database, now);
+        int bookingId, pet3Id;
+        await using (var db = database.CreateContext())
+        {
+            var pet2 = await db.ChiTietDonSet.Include(p => p.ThuCung).SingleAsync(p => p.Id == pet2Id);
+            bookingId = pet2.DonDatLichId;
+            var animal = new ThuCung { TenThuCung = "Pet3", LoaiPet = PetType.CHO, CanNang = 10m, KhachHangId = pet2.ThuCung.KhachHangId, CreatedAt = now, UpdatedAt = now };
+            db.ThuCungSet.Add(animal);
+            await db.SaveChangesAsync();
+            var pet3 = new ChiTietDon
+            {
+                DonDatLichId = bookingId, ThuCungId = animal.Id, TenPetSnapshot = "Pet3", CanNangKhaiBao = 10m,
+                TrangThaiChamSoc = PetCareState.IN_PROGRESS, CheckInAt = now.AddMinutes(-30), CreatedAt = now, UpdatedAt = now
+            };
+            db.ChiTietDonSet.Add(pet3);
+            await db.SaveChangesAsync();
+            pet3Id = pet3.Id;
+        }
+        using var factory = CreateFactory(database, now);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Jwt(factory, adminId));
+        (await client.PostAsJsonAsync($"/api/admin/booking-pets/{pet1Id}/early-handover",
+            new { requestId = Guid.NewGuid(), lyDo = "Khách đón bé 1 trước" })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        Task<HttpResponseMessage> Cancel(int petId, CancellationToken ct) =>
+            client.PostAsJsonAsync($"/api/admin/booking-pets/{petId}/cancel",
+                new { requestId = Guid.NewGuid(), lyDo = "Hủy riêng", soDemDaO = 0, maThanhPhanDaLam = Array.Empty<int>() }, ct);
+        var statuses = await RaceOnBookingLockAsync(database, bookingId, ct => Cancel(pet2Id, ct), ct => Cancel(pet3Id, ct));
+
+        statuses.Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        await using var verify = database.CreateContext();
+        (await verify.ChiTietDonSet.CountAsync(p => p.TrangThaiChamSoc == PetCareState.IN_PROGRESS)).Should().Be(1);
+        (await verify.ChiTietDonSet.CountAsync(p => p.TrangThaiChamSoc == PetCareState.CANCELLED)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task E25_And_E26_Simultaneous_OnlyOneCommits()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var now = new DateTimeOffset(2026, 11, 24, 2, 0, 0, TimeSpan.Zero);
+        var (actorId, _, _, invoiceId) = await SeedTwoBookingsForBankConflictAsync(database, now);
+        int bookingId;
+        await using (var db = database.CreateContext())
+        {
+            bookingId = (await db.HoaDonSet.SingleAsync(h => h.Id == invoiceId)).DonDatLichId;
+            if (!await db.QuyenSet.AnyAsync(q => q.MaQuyen == "INVOICE_REVOKE"))
+                db.QuyenSet.Add(new Quyen { MaQuyen = "INVOICE_REVOKE", TenQuyen = "INVOICE_REVOKE" });
+            db.NhanVienQuyenSet.Add(new NhanVienQuyen { NhanVienId = actorId, MaQuyen = "INVOICE_REVOKE", CapBoiId = actorId, CapAt = now });
+            await db.SaveChangesAsync();
+        }
+        using var factory = CreateFactory(database, now);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Jwt(factory, actorId));
+
+        var statuses = await RaceOnBookingLockAsync(database, bookingId,
+            ct => client.PostAsJsonAsync($"/api/internal/invoices/{invoiceId}/withdraw",
+                new { requestId = Guid.NewGuid(), lyDo = "Lập lại hóa đơn" }, ct),
+            ct => client.PostAsJsonAsync($"/api/internal/invoices/{invoiceId}/checkout",
+                new { requestId = Guid.NewGuid(), phuongThuc = "CASH", soTienThucNhan = 400_000m, soTienDaTraLai = 0m }, ct));
+
+        statuses.Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        var withdrawn = statuses[0] == HttpStatusCode.OK;
+        await using var verify = database.CreateContext();
+        (await verify.HoaDonSet.SingleAsync(h => h.Id == invoiceId)).TrangThai
+            .Should().Be(withdrawn ? InvoiceState.REVOKED : InvoiceState.PAID);
+        (await verify.GiaoDichThuSet.CountAsync()).Should().Be(withdrawn ? 0 : 1);
+    }
+
+    private static WebApplicationFactory<Program> CreateFactory(PostgresTestDatabase database, DateTimeOffset now) =>
+        new PostgresWebApplicationFactory(database.ConnectionString).WithWebHostBuilder(b =>
+            b.ConfigureServices(s => s.Replace(ServiceDescriptor.Singleton<TimeProvider>(new MutableClock(now)))));
+
+    // Holds the booking row until every request is queued on it, so they really overlap.
+    private static async Task<HttpStatusCode[]> RaceOnBookingLockAsync(
+        PostgresTestDatabase database, int bookingId, params Func<CancellationToken, Task<HttpResponseMessage>>[] sends)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var blocker = new NpgsqlConnection(database.ConnectionString);
+        await blocker.OpenAsync(timeout.Token);
+        await using var transaction = await blocker.BeginTransactionAsync(timeout.Token);
+        await using var hold = new NpgsqlCommand("SELECT id FROM don_dat_lich WHERE id = $1 FOR UPDATE", blocker, transaction);
+        hold.Parameters.AddWithValue(bookingId);
+        await hold.ExecuteScalarAsync(timeout.Token);
+
+        var requests = sends.Select(send => send(timeout.Token)).ToArray();
+        try
+        {
+            await CareTestSupport.WaitForLockWaitersAsync(
+                database.ConnectionString, "%don_dat_lich%FOR UPDATE%", sends.Length, timeout.Token);
+        }
+        finally
+        {
+            await transaction.CommitAsync();
+        }
+        var responses = await Task.WhenAll(requests);
+        return responses.Select(r => { using (r) return r.StatusCode; }).ToArray();
+    }
+
     private static string Jwt(WebApplicationFactory<Program> factory, int actorId)
     {
         using var scope = factory.Services.CreateScope();
@@ -965,6 +1149,25 @@ public sealed class FinalLedgerPostgresTests
                 throw new InvalidOperationException("Simulated failure between receipt and audit write.");
             }
             return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    private sealed class BankReferenceReadBarrier : DbCommandInterceptor
+    {
+        private readonly TaskCompletionSource _bothRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _arrivals;
+        public int Arrivals => _arrivals;
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command,
+            CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("SELECT EXISTS", StringComparison.Ordinal)
+                && command.CommandText.Contains("giao_dich_thu", StringComparison.Ordinal)
+                && command.CommandText.Contains("ma_giao_dich", StringComparison.Ordinal))
+            {
+                if (Interlocked.Increment(ref _arrivals) == 2) _bothRead.TrySetResult();
+                await _bothRead.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+            }
+            return result;
         }
     }
 

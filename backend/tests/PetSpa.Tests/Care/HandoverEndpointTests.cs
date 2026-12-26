@@ -91,8 +91,6 @@ public class HandoverEndpointTests
         await AssertErrorAsync(await client.PostAsJsonAsync(url, new { requestId = Guid.Empty }), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
         await AssertErrorAsync(await client.PostAsJsonAsync("/api/internal/booking-pets/0/return-cancelled", new { requestId }), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
 
-        // Boundary: 1000 chars after trim is valid input; with TraTruocQuyetToan=true on a new key it succeeds,
-        // so here we test on pet 10 after firstResp commits with false that retrying same key with true returns IDEMPOTENCY_CONFLICT.
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
         (await db.ChiTietDonSet.AsNoTracking().SingleAsync()).TraLaiAt.Should().BeNull();
@@ -175,7 +173,8 @@ public class HandoverEndpointTests
 
         // true with Admin + PET_HANDOVER + reason -> 200, keeps IN_PROGRESS, audits debt 350000
         var reqId = Guid.NewGuid();
-        var trueResp = await client.PostAsJsonAsync(url, new { requestId = reqId, traTruocQuyetToan = true, lyDo = "Khách cần về gấp" });
+        var reason = new string('x', 1000); // longest accepted reason
+        var trueResp = await client.PostAsJsonAsync(url, new { requestId = reqId, traTruocQuyetToan = true, lyDo = reason });
         trueResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var body = await trueResp.Content.ReadFromJsonAsync<ApiResponse<BookingPet>>();
         body!.Data!.TrangThai.Should().Be("CANCELLED");
@@ -187,7 +186,7 @@ public class HandoverEndpointTests
             var booking = await db.DonDatLichSet.SingleAsync();
             booking.TrangThai.Should().Be(BookingState.IN_PROGRESS);
             var audit = await db.AuditLogSet.SingleAsync(a => a.RequestId == reqId);
-            audit.LyDo.Should().Be("Khách cần về gấp");
+            audit.LyDo.Should().Be(reason);
             audit.Sau.Should().Contain("350000");
         }
 
@@ -203,7 +202,7 @@ public class HandoverEndpointTests
             admin.VaiTro = Role.STAFF;
             await db.SaveChangesAsync();
         }
-        var replayAfterDemote = await client.PostAsJsonAsync(url, new { requestId = reqId, traTruocQuyetToan = true, lyDo = "Khách cần về gấp" });
+        var replayAfterDemote = await client.PostAsJsonAsync(url, new { requestId = reqId, traTruocQuyetToan = true, lyDo = reason });
         replayAfterDemote.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 

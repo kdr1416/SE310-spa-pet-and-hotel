@@ -817,4 +817,40 @@ public class PetExceptionsEndpointTests
         });
         ok.StatusCode.Should().Be(HttpStatusCode.OK);
     }
+
+    [Fact]
+    public async Task E47_NotArrivedPetWithActiveFee_Succeeds_WhenAnotherCancelledPetHadCheckedIn()
+    {
+        using var factory = CareTestSupport.Create(db =>
+        {
+            SeedTwoPetScenario(db,
+                pet1State: PetCareState.NOT_ARRIVED,
+                pet2State: PetCareState.CANCELLED,
+                bookingState: BookingState.IN_PROGRESS,
+                pet1CheckIn: false,
+                pet2CheckIn: true,
+                tongTamTinh: 220_000m);
+            db.PhuPhiSet.Add(new PhuPhi
+            {
+                Id = 50, DonDatLichId = 1,
+                TenPhuPhi = "Phí chải rối", SoTien = 20_000m, LyDo = "Chải rối", TaoBoiId = 1,
+                CreatedAt = CareTestSupport.Now, UpdatedAt = CareTestSupport.Now
+            });
+            db.SaveChanges();
+        });
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(AdminUser));
+
+        var response = await client.PostAsJsonAsync("/api/admin/booking-pets/10/cancel", new PetCancelRequest
+        {
+            RequestId = Guid.NewGuid(), LyDo = "Bé không đến", SoDemDaO = 0, MaThanhPhanDaLam = []
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        var booking = await db.DonDatLichSet.SingleAsync();
+        booking.TrangThai.Should().Be(BookingState.IN_PROGRESS, "đơn còn phụ phí phải lập hóa đơn và bé đã nhận chưa trả");
+        (await db.PhuPhiSet.SingleAsync(f => f.Id == 50)).HuyAt.Should().BeNull();
+    }
 }

@@ -299,7 +299,8 @@ public class HandoverService(
         }
 
         var isLastNotArrivedPet = pet.CheckInAt is null &&
-            !booking.ChiTietDonDonDatLichItems.Any(other => other.Id != pet.Id && other.TrangThaiChamSoc != PetCareState.CANCELLED);
+            !booking.ChiTietDonDonDatLichItems.Any(other => other.Id != pet.Id &&
+                (other.TrangThaiChamSoc != PetCareState.CANCELLED || other.CheckInAt is not null));
         if (isLastNotArrivedPet && booking.PhuPhiDonDatLichItems.Any(fee => fee.HuyAt is null))
         {
             return CareResult<BookingPet>.InvalidTransition(
