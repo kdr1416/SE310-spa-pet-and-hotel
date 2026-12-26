@@ -54,6 +54,82 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+const countInput = (row) => row.get('input[name="soLuongPhong"]');
+async function editCount(row, value) {
+  await countInput(row).setValue(String(value));
+  await byText(row, "button", "Lưu").trigger("click");
+  await flushPromises();
+}
+
+it("distinguishes dismissing a decrease from confirming and reloading it", async () => {
+  let count = 6;
+  svc.getCapacitySettings.mockImplementation(async () => {
+    const response = settings();
+    response.data.loaiPhong[0].soLuongPhong = count;
+    return response;
+  });
+  svc.patchRoomType.mockImplementation(async (_, body) => {
+    count = body.soLuongPhong;
+    return { success: true, data: { soLuongPhong: count } };
+  });
+  let wrapper = await mountView();
+  const row = () => rows(wrapper)[0];
+  expect(countInput(row()).element.value).toBe("6");
+  await editCount(row(), 5);
+  await byText(wrapper.get('[data-testid="dialog"]'), "button", "Hủy bỏ").trigger("click");
+  expect(wrapper.find('[data-testid="dialog"]').exists()).toBe(false);
+  expect(svc.patchRoomType).not.toHaveBeenCalled();
+  expect(countInput(row()).element.value).toBe("5");
+  const dismissedText = row().text();
+  wrapper.unmount();
+  wrapper = await mountView();
+  expect(countInput(row()).element.value).toBe("6");
+  await editCount(row(), 5);
+  await wrapper.get('[data-testid="dialog"] form').trigger("submit");
+  await flushPromises();
+  expect(svc.patchRoomType).toHaveBeenCalledWith(1, { requestId: "id-1", soLuongPhong: 5 });
+  expect(svc.getCapacitySettings).toHaveBeenCalledTimes(3);
+  expect(countInput(row()).element.value).toBe("5");
+  expect(row().text()).not.toContain("Chưa lưu");
+  wrapper.unmount();
+  wrapper = await mountView();
+  expect(countInput(row()).element.value).toBe("5");
+  expect(dismissedText).toContain("Chưa lưu. Đang áp dụng: 6 phòng.");
+});
+
+it("drops another room's draft and hint together after reloading", async () => {
+  const wrapper = await mountView();
+  const normal = rows(wrapper)[0];
+  await editCount(normal, 4);
+  await byText(wrapper.get('[data-testid="dialog"]'), "button", "Hủy bỏ").trigger("click");
+  expect(svc.patchRoomType).not.toHaveBeenCalled();
+  expect(normal.get('[role="status"]').text()).toContain("Đang áp dụng: 5 phòng");
+  svc.patchRoomType.mockResolvedValueOnce({ success: true });
+  await editCount(rows(wrapper)[1], 3);
+  expect(countInput(rows(wrapper)[0]).element.value).toBe("5");
+  expect(rows(wrapper)[0].text()).not.toContain("Chưa lưu");
+});
+
+it("distinguishes invalid drafts, uncertain writes and failed readback", async () => {
+  const wrapper = await mountView();
+  const row = rows(wrapper)[0];
+  await row.get('input[name="tenPhong"]').setValue("Phòng khác");
+  expect(row.get('[role="status"]').text()).toBe("Chưa lưu.");
+  await editCount(row, -1);
+  expect(svc.patchRoomType).not.toHaveBeenCalled();
+  expect(row.text()).toContain("Đang áp dụng: 5 phòng");
+  svc.patchRoomType.mockRejectedValueOnce(new Error("Timeout")).mockResolvedValueOnce({ success: true });
+  await editCount(row, 7);
+  expect(row.text()).not.toContain("Đang áp dụng");
+  svc.getCapacitySettings.mockRejectedValueOnce(new Error("Không đọc được phòng"));
+  await byText(row, "button", "Thử lại").trigger("click");
+  await flushPromises();
+  expect(svc.patchRoomType.mock.calls.map(([, body]) => body.requestId)).toEqual(["id-1", "id-1"]);
+  expect(wrapper.text()).toContain("Không đọc được phòng");
+  expect(wrapper.text()).not.toContain("Đang áp dụng");
+  expect(wrapper.text()).not.toContain("Chưa lưu");
+});
+
 describe("AdminSettingsView", () => {
   it("lists room types including inactive", async () => {
     const wrapper = await mountView();

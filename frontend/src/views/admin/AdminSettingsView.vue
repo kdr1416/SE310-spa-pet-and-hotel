@@ -42,6 +42,7 @@
                   <td class="p-2">
                     <button v-if="lockedRoom === room.maLoaiPhong" type="button" class="btn-primary" :disabled="roomCmd.busy.value" @click="retryRoom">Thử lại</button>
                     <button v-else type="button" class="btn" :disabled="rowDisabled(room.maLoaiPhong)" @click="saveRoom(room)">Lưu</button>
+                    <p v-if="roomHint(room)" role="status" class="muted mt-1 text-xs">{{ roomHint(room) }}</p>
                     <p v-for="msg in messagesOf(room.maLoaiPhong)" :key="msg" class="error mt-1 text-xs">{{ msg }}</p>
                   </td>
                 </tr>
@@ -174,6 +175,25 @@ function resetDrafts() {
   }
 }
 
+function roomChanges(room) {
+  const draft = drafts[room.maLoaiPhong];
+  const changes = {};
+  if (draft.tenPhong.trim() !== room.tenPhong) changes.tenPhong = draft.tenPhong.trim();
+  if (draft.giaMoiDem !== room.giaMoiDem) changes.giaMoiDem = draft.giaMoiDem;
+  if (draft.soLuongPhong !== room.soLuongPhong) changes.soLuongPhong = draft.soLuongPhong;
+  if (draft.dangHoatDong !== room.dangHoatDong) changes.dangHoatDong = draft.dangHoatDong;
+  return changes;
+}
+
+function roomHint(room) {
+  if (pendingRoom.value?.id === room.maLoaiPhong) {
+    return roomCmd.uncertain.value ? "Chưa rõ kết quả lưu." : "Đang lưu…";
+  }
+  const changes = roomChanges(room);
+  if ("soLuongPhong" in changes) return `Chưa lưu. Đang áp dụng: ${room.soLuongPhong} phòng.`;
+  return Object.keys(changes).length ? "Chưa lưu." : "";
+}
+
 function saveRoom(room) {
   feedback.error = "";
   feedback.message = "";
@@ -186,11 +206,7 @@ function saveRoom(room) {
   if (Object.keys(errors).length) return;
 
   // PATCH: send only changed fields, never null (RoomPatchRequest rejects explicit null).
-  const changes = {};
-  if (draft.tenPhong.trim() !== room.tenPhong) changes.tenPhong = draft.tenPhong.trim();
-  if (draft.giaMoiDem !== room.giaMoiDem) changes.giaMoiDem = draft.giaMoiDem;
-  if (draft.soLuongPhong !== room.soLuongPhong) changes.soLuongPhong = draft.soLuongPhong;
-  if (draft.dangHoatDong !== room.dangHoatDong) changes.dangHoatDong = draft.dangHoatDong;
+  const changes = roomChanges(room);
   if (!Object.keys(changes).length) {
     feedback.message = "Chưa có thay đổi nào để lưu.";
     return;
@@ -219,11 +235,7 @@ async function runRoom(payload) {
     pendingRoom.value = null;
     roomErrors.value = { ...roomErrors.value, [payload.id]: {} };
     feedback.message = response.message || "Đã lưu loại phòng.";
-    try {
-      await loadSettings();
-    } catch (error) {
-      feedback.error = error?.message || "Không tải lại được cài đặt.";
-    }
+    await load();
   } catch (error) {
     const message = error?.message || "Không lưu được loại phòng.";
     if (roomCmd.uncertain.value) {
