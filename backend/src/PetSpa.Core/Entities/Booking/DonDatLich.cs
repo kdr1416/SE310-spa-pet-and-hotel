@@ -34,12 +34,14 @@ public class DonDatLich
     public DateTimeOffset UpdatedAt { get; set; }
     public int KhachHangId { get; set; }
     public int KhungGioId { get; set; }
+    public int? CaTraId { get; set; }
     public int? TaoBoiId { get; set; }
     public int? DuyetBoiId { get; set; }
     public int? HuyBoiId { get; set; }
 
     public KhachHang KhachHang { get; set; } = null!;
     public KhungGioDatLich KhungGio { get; set; } = null!;
+    public KhungGioDatLich? CaTra { get; set; }
     public NhanVien? TaoBoi { get; set; }
     public NhanVien? DuyetBoi { get; set; }
     public NhanVien? HuyBoi { get; set; }

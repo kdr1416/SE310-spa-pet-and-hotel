@@ -19,6 +19,8 @@ public class ChiTietDon
     public decimal? GiaPhongCamKet { get; set; }
     public decimal? GiaPhongChot { get; set; }
     public int? SoDemChot { get; set; }
+    public decimal? PhiChamSocMoiDem { get; set; }
+    public string? ViecChamSoc { get; set; }
     public DateTimeOffset? CheckInAt { get; set; }
     public DateTimeOffset? BanGiaoAt { get; set; }
     public DateTimeOffset? TraLaiAt { get; set; }

@@ -166,6 +166,7 @@ erDiagram
 | don_dat_lich.khach_hang_id | -> khach_hang | Bắt buộc; thông tin người đặt snapshot riêng. |
 | chi_tiet_don.thu_cung_id | -> thu_cung | Bắt buộc; pet thuộc đúng hồ sơ đã được xác minh. |
 | don_dat_lich.khung_gio_id | -> khung_gio_dat_lich -> ca_lam_viec | Bắt buộc cho lịch tiếp nhận, không đồng nghĩa Hotel-only giữ suất Spa. |
+| don_dat_lich.ca_tra_id (G0) | -> khung_gio_dat_lich -> ca_lam_viec | NULL với đơn cũ, đơn chỉ Spa hoặc client không gửi ca trả. RESTRICT. Service kiểm ca trả không trước ca nhận. |
 | dich_vu_trong_don.khung_gio_id | -> khung_gio_dat_lich | Bắt buộc; dịch vụ thêm có ca thực hiện riêng. |
 | chi_tiet_don.loai_phong_id | -> loai_phong | NULL khi chỉ Spa, bắt buộc khi có Hotel. |
 | don_dat_lich.tao_boi_id | -> nhan_vien | Public NULL; nội bộ lấy actor hiện tại, không tin body. |
@@ -293,7 +294,7 @@ Kế thừa kiểu/nullability ở 4.6. Mọi bảng có id PK và created_at/up
 | loai_phong | ten_phong; gia_moi_dem numeric(14,0); so_luong_phong int; is_active bool | Giá/suất >=0; khóa khi kiểm tra/đổi năng lực. |
 | ca_lam_viec | ten_ca; gio_bat_dau/gio_ket_thuc time; suc_chua_pet int; tran_phut int; is_active bool | Ca cùng ngày, đầu<cuối; trần không âm. |
 | khung_gio_dat_lich | ca_lam_viec_id; ngay date; mo_nhan_khach bool; tong_slot/slot_da_dat/tran_phut/phut_da_giu int | UNIQUE(ngày,ca); 0<=đã đặt<=tổng; phút không âm; còn lại tính toán. |
-| don_dat_lich | khach_hang_id; khung_gio_id; request_id uuid; fingerprint text; tracking_code varchar(8); trang_thai; ten_nguoi_dat; so_dien_thoai_snapshot; email_snapshot; bat_dau_du_kien/ket_thuc_du_kien/moc_cuoi_ca timestamptz; tong_tam_tinh numeric(14,0); chinh_sach_snapshot jsonb; email_delivery?; email_attempt_at?; tao_boi_id?/duyet_boi_id?/huy_boi_id?; duyet_at?/huy_at?/hoan_tat_at?; loai_huy?/ly_do_huy? | UNIQUE request/tracking; Public tao_boi NULL; snapshot ca chống đổi deadline; không booking READY. |
+| don_dat_lich | khach_hang_id; khung_gio_id; **G0:** ca_tra_id? integer; request_id uuid; fingerprint text; tracking_code varchar(8); trang_thai; ten_nguoi_dat; so_dien_thoai_snapshot; email_snapshot; bat_dau_du_kien/ket_thuc_du_kien/moc_cuoi_ca timestamptz; tong_tam_tinh numeric(14,0); chinh_sach_snapshot jsonb; email_delivery?; email_attempt_at?; tao_boi_id?/duyet_boi_id?/huy_boi_id?; duyet_at?/huy_at?/hoan_tat_at?; loai_huy?/ly_do_huy? | UNIQUE request/tracking; Public tao_boi NULL; snapshot ca chống đổi deadline; không booking READY. |
 | nhat_ky_cham_soc | chi_tiet_don_id; nhan_vien_id; loai_nhat_ky; ghi_nhan_at; object_path?; ghi_chu?; can_nang_ghi_nhan? | Có ảnh hoặc nội dung, tác giả bất biến; cân theo dõi không ghi đè cân chốt. |
 | phu_phi | don_dat_lich_id; ten_phu_phi; so_tien numeric(14,0); ly_do; tao_boi_id; chi_tiet_don_id?; huy_at? | Tiền >0; nguồn cùng booking; không thêm/sửa khi invoice hiệu lực hoặc pet DONE; miễn sau PAID ghi audit. |
 | nhan_vien | ten_nhan_vien; ten_dang_nhap; mat_khau_hash text; vai_tro; is_active bool; email? | Username chuẩn hóa unique; ADMIN/STAFF; không secret mặc định. |
@@ -309,7 +310,7 @@ Kế thừa kiểu/nullability ở 4.6. Mọi bảng có id PK và created_at/up
 | dot_dang_ky_ca | tu_ngay/den_ngay date; mo_at/dong_at; tao_boi_id | Đầu<=cuối, mở<đóng; kiểm tra đợt đang mở. |
 | audit_log | actor_loai; hanh_dong; loai_doi_tuong; trace_id; actor_id?; doi_tuong_id? int; ly_do?; truoc?/sau? jsonb; request_id? uuid; fingerprint? text; ket_qua? jsonb | UNIQUE(actor/action/request) khi có request; Append-only; không updated_at; không OTP/password/token/tracking pair; không FK đa hình giả tới mọi đối tượng. |
 
-Các cột bổ sung cho chi_tiet_don: tinh_trang_long? (jsonb mảng mã từ cấu hình FUR_CONDITIONS, mặc định gồm BINH_THUONG/ROI_NHE/ROI_NANG/VE_RAN/LONG_NGAN/LONG_DAI), ghi_chu_suc_khoe?, ho_so_tiem_chung_id?, xac_minh_tiem_boi_id?/xac_minh_tiem_at?, check_in_boi_id?/ban_giao_boi_id?, huy_boi_id?/huy_at?/ly_do_huy?, so_dem_da_o? int, nhan_som_boi_id?/nhan_som_ly_do?. Các FK actor NULL trước hành động, bắt buộc cùng timestamp sau hành động.
+Các cột bổ sung cho chi_tiet_don: tinh_trang_long? (jsonb mảng mã từ cấu hình FUR_CONDITIONS, mặc định gồm BINH_THUONG/ROI_NHE/ROI_NANG/VE_RAN/LONG_NGAN/LONG_DAI), ghi_chu_suc_khoe?, ho_so_tiem_chung_id?, xac_minh_tiem_boi_id?/xac_minh_tiem_at?, check_in_boi_id?/ban_giao_boi_id?, huy_boi_id?/huy_at?/ly_do_huy?, so_dem_da_o? int, nhan_som_boi_id?/nhan_som_ly_do?. **G0:** phi_cham_soc_moi_dem? numeric(14,0) CHECK >= 0, giá chốt lúc đặt; viec_cham_soc? jsonb dạng `{viec, ghiChuThuoc?}`, service kiểm nội dung trước khi lưu. Các FK actor NULL trước hành động, bắt buộc cùng timestamp sau hành động.
 
 Giấy hợp lệ theo chính sách vận hành: đúng pet, loại vaccine được cấu hình chấp nhận cho dịch vụ, có ngày tiêm và đủ bằng chứng về hiệu lực tại ngày tiếp nhận. Không suy đoán hiệu lực nếu giấy thiếu thông tin: yêu cầu làm rõ trước check-in. Tiệm cung cấp danh sách vaccine/mốc chấp nhận; phần mềm không tự đặt chỉ định y khoa. Lưu tiêu chí snapshot và người xác minh.
 
@@ -383,6 +384,7 @@ erDiagram
     HE_SO_CAN_NANG ||--o{ BANG_GIA_SIZE : xac_dinh_size
     KHUNG_GIO_DAT_LICH ||--o{ DICH_VU_TRONG_DON : ca_thuc_hien
     KHUNG_GIO_DAT_LICH ||--o{ DON_DAT_LICH : ca_hen
+    KHUNG_GIO_DAT_LICH o|--o{ DON_DAT_LICH : ca_tra
     DON_DAT_LICH ||--o| DANH_GIA : nhan_danh_gia
     KHACH_HANG ||--o{ DANH_GIA : gui_danh_gia
     NHAN_VIEN o|--o{ AUDIT_LOG : thuc_hien

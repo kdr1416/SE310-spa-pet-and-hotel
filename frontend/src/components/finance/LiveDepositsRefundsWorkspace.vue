@@ -27,24 +27,31 @@
         <p class="font-bold">Cọc #{{ dep.maTienCoc }} · Đơn #{{ dep.maDon }} · {{ formatEnumLabel("DepositRequestState", dep.trangThaiYeuCau) }}</p>
         <p>Yêu cầu: {{ money(dep.soTienYeuCau) }} · Thực nhận: {{ money(dep.thucNhan) }} · Khấu trừ: {{ money(dep.khauTru) }} · Dành hoàn: {{ money(dep.danhHoan) }} · Đã hoàn: {{ money(dep.daHoan) }}</p>
         <p class="muted">Hạn cọc: {{ formatDateTime(dep.hetHanAt) }}</p>
+        <ul v-if="dep.hoanCoc?.length" class="space-y-1 text-xs muted" data-testid="deposit-refund-orders">
+          <li v-for="r in dep.hoanCoc" :key="r.maHoanCoc">
+            Lệnh hoàn #{{ r.maHoanCoc }} · {{ money(r.soTien) }} · {{ formatEnumLabel("RefundState", r.trangThai) }}<span v-if="r.thamChieu"> · {{ r.thamChieu }}</span>
+          </li>
+        </ul>
         <div class="flex flex-wrap gap-2">
           <button v-if="dep.trangThaiYeuCau === 'CHO_THU'" type="button" class="btn" :data-testid="`open-receipt-${dep.maTienCoc}`" @click="openReceipt(dep)">Ghi nhận thu cọc</button>
+          <button v-else-if="dep.choPhepGhiNhanTienMuon && auth.can('DEPOSIT_CONFIRM')" type="button" class="btn" :data-testid="`open-receipt-${dep.maTienCoc}`" @click="openReceipt(dep)">Ghi nhận tiền muộn</button>
           <button v-if="auth.can('DEPOSIT_REFUND') && refundable(dep) > 0" type="button" class="btn" :data-testid="`open-create-refund-${dep.maTienCoc}`" @click="openCreateRefund(dep)">Tạo lệnh hoàn cọc</button>
         </div>
       </article>
       <p v-if="!loading && !deposits.length" class="muted">Không có yêu cầu cọc trong bộ lọc.</p>
 
       <form v-if="receiptTarget" data-testid="deposit-receipt-form" class="rounded-xl border border-primary-200 p-4 space-y-3" @submit.prevent="submitReceipt">
-        <h3>Ghi nhận thu cọc #{{ receiptTarget.maTienCoc }}</h3>
+        <h3>{{ receiptLate ? "Ghi nhận tiền muộn" : "Ghi nhận thu cọc" }} #{{ receiptTarget.maTienCoc }}</h3>
+        <p v-if="receiptLate" class="text-sm font-semibold text-amber-800">Tiền đến muộn, không khôi phục giữ chỗ, tạo lệnh chờ hoàn</p>
         <fieldset :disabled="receiptBusy" class="grid gap-3 sm:grid-cols-2">
           <label class="label">Số tiền thực nhận (VND) *<input v-model.number="receiptForm.soTien" type="number" min="1" step="1" class="field" required /></label>
           <label class="label">Phương thức *<select v-model="receiptForm.phuongThuc" class="field"><option value="BANK_TRANSFER">Chuyển khoản</option><option value="CASH">Tiền mặt</option></select></label>
-          <label class="label">Mã giao dịch<input v-model="receiptForm.maGiaoDich" class="field" maxlength="150" /></label>
-          <label class="label">Ngân hàng<input v-model="receiptForm.nganHang" class="field" maxlength="100" /></label>
+          <label class="label">Mã giao dịch<span v-if="receiptForm.phuongThuc === 'BANK_TRANSFER'"> *</span><input v-model="receiptForm.maGiaoDich" data-testid="receipt-tx-code" class="field" maxlength="150" :required="receiptForm.phuongThuc === 'BANK_TRANSFER'" /></label>
+          <label class="label">Ngân hàng<span v-if="receiptForm.phuongThuc === 'BANK_TRANSFER'"> *</span><input v-model="receiptForm.nganHang" data-testid="receipt-bank" class="field" maxlength="100" :required="receiptForm.phuongThuc === 'BANK_TRANSFER'" /></label>
           <label class="label sm:col-span-2">Ghi chú<input v-model="receiptForm.ghiChu" class="field" /></label>
         </fieldset>
         <div class="flex gap-2">
-          <button type="submit" class="btn-primary" :disabled="receiptBusy">{{ receiptUncertain ? "Thử lại ghi nhận" : "Xác nhận thu cọc" }}</button>
+          <button type="submit" class="btn-primary" :disabled="receiptBusy">{{ receiptUncertain ? "Thử lại ghi nhận" : receiptLate ? "Xác nhận tiền muộn" : "Xác nhận thu cọc" }}</button>
           <button type="button" class="btn" :disabled="receiptBusy" @click="receiptTarget = null">Đóng</button>
         </div>
       </form>
@@ -100,7 +107,7 @@
   </div>
 </template>
 <script setup>
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useAuthStore } from "@/stores/auth";
 import { financeService } from "@/services/api/financeService";
 import { useSpaCommand } from "@/composables/useSpaCommand";
@@ -119,6 +126,7 @@ const { busy: createRefundBusy, uncertain: createRefundUncertain } = createRefun
 const { busy: confirmRefundBusy, uncertain: confirmRefundUncertain } = confirmRefundCmd;
 
 const receiptTarget = ref(null), receiptForm = ref({ soTien: null, phuongThuc: "BANK_TRANSFER", maGiaoDich: "", nganHang: "", ghiChu: "" });
+const receiptLate = computed(() => !!receiptTarget.value && receiptTarget.value.trangThaiYeuCau !== "CHO_THU");
 const refundCreateTarget = ref(null), refundCreateForm = ref({ soTien: null, lyDo: "" });
 const confirmRefundTarget = ref(null), confirmRefundForm = ref({ phuongThuc: "BANK_TRANSFER", thamChieu: "", bangChung: null });
 
@@ -146,18 +154,31 @@ async function loadRefunds() {
 
 function openReceipt(dep) {
   receiptTarget.value = dep;
-  receiptForm.value = { soTien: dep.soTienYeuCau, phuongThuc: "BANK_TRANSFER", maGiaoDich: "", nganHang: "", ghiChu: "" };
+  // A late transfer rarely equals the original request, so staff must type what actually arrived.
+  receiptForm.value = { soTien: receiptLate.value ? null : dep.soTienYeuCau, phuongThuc: "BANK_TRANSFER", maGiaoDich: "", nganHang: "", ghiChu: "" };
 }
 async function submitReceipt() {
   if (!receiptTarget.value || receiptBusy.value) return;
   error.value = ""; message.value = "";
+  const bank = receiptForm.value.nganHang?.trim() ?? "";
+  const txCode = receiptForm.value.maGiaoDich?.trim() ?? "";
+  const note = receiptForm.value.ghiChu?.trim() ?? "";
+  if (receiptForm.value.phuongThuc === "BANK_TRANSFER" && (!bank || !txCode)) {
+    error.value = "Chuyển khoản bắt buộc nhập ngân hàng và mã giao dịch.";
+    return;
+  }
+  const payload = {
+    depositId: receiptTarget.value.maTienCoc,
+    soTien: receiptForm.value.soTien,
+    phuongThuc: receiptForm.value.phuongThuc,
+    giaoDichAt: new Date().toISOString(),
+    ...(receiptForm.value.phuongThuc === "BANK_TRANSFER" ? { nganHang: bank, maGiaoDich: txCode } : {}),
+    ...(note ? { ghiChu: note } : {}),
+  };
   try {
-    await receiptCmd.run(
-      { depositId: receiptTarget.value.maTienCoc, giaoDichAt: new Date().toISOString(), ...receiptForm.value },
-      financeService.confirmDepositReceipt,
-    );
+    await receiptCmd.run(payload, financeService.confirmDepositReceipt);
+    message.value = receiptLate.value ? "Đã ghi nhận tiền muộn và tạo lệnh chờ hoàn." : "Đã ghi nhận thu cọc.";
     receiptTarget.value = null;
-    message.value = "Đã ghi nhận thu cọc.";
     await loadDeposits();
   } catch (e) { error.value = e.message || "Không thể ghi nhận thu cọc."; }
 }

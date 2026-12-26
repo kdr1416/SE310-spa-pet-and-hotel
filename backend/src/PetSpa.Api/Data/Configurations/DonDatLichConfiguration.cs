@@ -45,11 +45,13 @@ public sealed class DonDatLichConfiguration : IEntityTypeConfiguration<DonDatLic
         builder.Property(e => e.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamp with time zone").IsRequired(true).HasDefaultValueSql("CURRENT_TIMESTAMP");
         builder.Property(e => e.KhachHangId).HasColumnName("khach_hang_id").HasColumnType("integer").IsRequired(true);
         builder.Property(e => e.KhungGioId).HasColumnName("khung_gio_id").HasColumnType("integer").IsRequired(true);
+        builder.Property(e => e.CaTraId).HasColumnName("ca_tra_id").HasColumnType("integer").IsRequired(false);
         builder.Property(e => e.TaoBoiId).HasColumnName("tao_boi_id").HasColumnType("integer").IsRequired(false);
         builder.Property(e => e.DuyetBoiId).HasColumnName("duyet_boi_id").HasColumnType("integer").IsRequired(false);
         builder.Property(e => e.HuyBoiId).HasColumnName("huy_boi_id").HasColumnType("integer").IsRequired(false);
         builder.HasOne(e => e.KhachHang).WithMany(e => e.DonDatLichKhachHangItems).HasForeignKey(e => e.KhachHangId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_don_dat_lich_khach_hang_id");
         builder.HasOne(e => e.KhungGio).WithMany(e => e.DonDatLichKhungGioItems).HasForeignKey(e => e.KhungGioId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_don_dat_lich_khung_gio_id");
+        builder.HasOne(e => e.CaTra).WithMany(e => e.DonDatLichCaTraItems).HasForeignKey(e => e.CaTraId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_don_dat_lich_ca_tra_id");
         builder.HasOne(e => e.TaoBoi).WithMany(e => e.DonDatLichTaoBoiItems).HasForeignKey(e => e.TaoBoiId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_don_dat_lich_tao_boi_id");
         builder.HasOne(e => e.DuyetBoi).WithMany(e => e.DonDatLichDuyetBoiItems).HasForeignKey(e => e.DuyetBoiId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_don_dat_lich_duyet_boi_id");
         builder.HasOne(e => e.HuyBoi).WithMany(e => e.DonDatLichHuyBoiItems).HasForeignKey(e => e.HuyBoiId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_don_dat_lich_huy_boi_id");

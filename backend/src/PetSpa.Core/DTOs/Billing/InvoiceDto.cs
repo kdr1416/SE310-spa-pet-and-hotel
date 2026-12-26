@@ -22,7 +22,7 @@ public sealed record InvoiceResponseDto(
     List<InvoiceLineItemDto> DongTien, decimal TongTien, decimal CocKhauTru, decimal ConPhaiTra,
     DateTimeOffset? PaidAt, DateTimeOffset? ThuHoiAt, InvoiceQr? Qr);
 
-public sealed class CheckoutRequestDto : IJsonOnDeserialized
+public sealed class CheckoutRequestDto
 {
     public Guid RequestId { get; init; }
     [JsonRequired]
@@ -41,13 +41,6 @@ public sealed class CheckoutRequestDto : IJsonOnDeserialized
     {
         get;
         init => field = value ?? throw new JsonException("NganHang không được null.");
-    }
-
-    // F0: reject unsupported intent until B3 persists it and includes it in replay.
-    void IJsonOnDeserialized.OnDeserialized()
-    {
-        if (NganHang is not null)
-            throw new JsonException("Phiên bản hiện tại chưa hỗ trợ NganHang.");
     }
 }
 
