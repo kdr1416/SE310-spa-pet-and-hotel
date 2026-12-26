@@ -149,10 +149,10 @@
               type="button"
               class="btn text-xs"
               :data-testid="`complete-extra-${svc.maDichVuTrongDon}`"
-              :disabled="locked"
+              :disabled="isItemButtonDisabled(`extra:${svc.maDichVuTrongDon}`)"
               @click="completeExtra(svc)"
             >
-              Hoàn tất dịch vụ
+              {{ itemUncertain && uncertainItemKey === `extra:${svc.maDichVuTrongDon}` ? "Thử lại hoàn tất dịch vụ" : "Hoàn tất dịch vụ" }}
             </button>
           </div>
           <ul v-if="svc.thanhPhan?.length" class="space-y-1.5 border-t border-stone-200 pt-2 text-sm">
@@ -170,10 +170,10 @@
                 type="button"
                 class="btn text-xs"
                 :data-testid="`complete-comp-${comp.maThanhPhan}`"
-                :disabled="locked"
+                :disabled="isItemButtonDisabled(`comp:${svc.maDichVuTrongDon}:${comp.maThanhPhan}`)"
                 @click="completeComponent(svc, comp)"
               >
-                Hoàn tất bước
+                {{ itemUncertain && uncertainItemKey === `comp:${svc.maDichVuTrongDon}:${comp.maThanhPhan}` ? "Thử lại hoàn tất bước" : "Hoàn tất bước" }}
               </button>
             </li>
           </ul>
@@ -232,7 +232,7 @@
         </p>
         <button
           class="btn-primary"
-          :disabled="actionBusy || logBusy || logUncertain || itemBusy || (action === 'READY' && !canMarkReady)"
+          :disabled="actionBusy || logBusy || logUncertain || itemBusy || itemUncertain || (action === 'READY' && !canMarkReady)"
         >
           {{ actionUncertain ? "Thử lại yêu cầu" : "Xác nhận hành động" }}
         </button>
@@ -256,7 +256,7 @@
             <input ref="logPhotoInput" data-testid="log-photo-input" type="file" accept="image/jpeg,image/png,image/webp" @change="setPhoto($event, true)" />
           </label>
           <label
-            v-if="auth.can('CARE_UPDATE') && selected.trangThai === 'IN_PROGRESS'"
+            v-if="auth.can('CARE_UPDATE') && selected.trangThai === 'IN_PROGRESS' && selected.maLoaiPhong != null"
             class="flex items-start gap-2 sm:col-span-2 text-sm"
           >
             <input v-model="earlyProof" data-testid="early-proof-toggle" type="checkbox" />
@@ -298,7 +298,7 @@
             </label>
           </template>
         </fieldset>
-        <button class="btn" :disabled="actionBusy || logBusy || actionUncertain || itemBusy">
+        <button class="btn" :disabled="actionBusy || logBusy || actionUncertain || itemBusy || itemUncertain">
           {{ logUncertain ? "Thử lại nhật ký" : (earlyProof ? "Gửi xác nhận đón sớm" : "Lưu nhật ký") }}
         </button>
       </form>
@@ -367,6 +367,7 @@ const logPhotoInput = ref(null);
 const earlyProof = ref(false);
 const doneServiceIds = ref([]);
 const earlyPhotoExceptionId = ref(null);
+const uncertainItemKey = ref(null);
 
 const actionCommand = useSpaCommand();
 const logCommand = useSpaCommand();
@@ -375,13 +376,29 @@ const { busy: actionBusy, uncertain: actionUncertain } = actionCommand;
 const { busy: logBusy, uncertain: logUncertain } = logCommand;
 const { busy: itemBusy, uncertain: itemUncertain } = itemCommand;
 
+function clearSelectedContext() {
+  selected.value = null;
+  uncertainItemKey.value = null;
+  actionCommand.reset();
+  logCommand.reset();
+  itemCommand.reset();
+  action.value = "";
+  note.value = "";
+  photo.value = null;
+  if (readyPhotoInput.value) readyPhotoInput.value.value = "";
+  photoExceptionId.value = null;
+  logNote.value = "";
+  logPhoto.value = null;
+  if (logPhotoInput.value) logPhotoInput.value.value = "";
+  earlyProof.value = false;
+  doneServiceIds.value = [];
+  earlyPhotoExceptionId.value = null;
+}
+
 watch(
   () => store.scopeEpoch,
   () => {
-    selected.value = null;
-    actionCommand.reset();
-    logCommand.reset();
-    itemCommand.reset();
+    clearSelectedContext();
     message.value = "";
     error.value = "";
   },
@@ -397,6 +414,13 @@ const locked = computed(
     logUncertain.value ||
     itemUncertain.value,
 );
+
+function isItemButtonDisabled(key) {
+  if (actionBusy.value || logBusy.value || itemBusy.value) return true;
+  if (actionUncertain.value || logUncertain.value) return true;
+  if (itemUncertain.value) return uncertainItemKey.value !== key;
+  return false;
+}
 
 const actions = computed(
   () => ({ WAITING: ["START"], PAUSED: ["RESUME"], IN_PROGRESS: ["PAUSE", "READY"] }[selected.value?.trangThai] ?? []),
@@ -472,10 +496,14 @@ async function load(query = {}) {
         selected.value = { ...current };
         action.value = actions.value[0] ?? "";
       } else {
-        selected.value = null;
+        clearSelectedContext();
       }
     }
   } catch (e) {
+    if (e?.status === 403 || ["FORBIDDEN", "UNAUTHENTICATED"].includes(e?.errorCode)) {
+      clearSelectedContext();
+      store.careTasks = [];
+    }
     await showError(e);
   } finally {
     loading.value = false;
@@ -483,42 +511,60 @@ async function load(query = {}) {
 }
 
 async function handleFailure(e) {
+  const isForbidden = e?.status === 403 || e?.errorCode === "FORBIDDEN";
+  if (isForbidden) {
+    const lostPetId = selected.value?.maChiTietDon;
+    clearSelectedContext();
+    if (lostPetId != null) {
+      store.careTasks = store.careTasks.filter((pet) => pet.maChiTietDon !== lostPetId);
+    }
+  }
   await showError(e);
-  if (["FORBIDDEN", "INVALID_TRANSITION", "NOT_FOUND"].includes(e.errorCode)) await load();
+  if (isForbidden || ["INVALID_TRANSITION", "NOT_FOUND"].includes(e?.errorCode)) {
+    await load();
+  }
 }
 
 async function completeComponent(svc, comp) {
-  if (!selected.value || locked.value) return;
+  const key = `comp:${svc.maDichVuTrongDon}:${comp.maThanhPhan}`;
+  if (!selected.value || isItemButtonDisabled(key)) return;
+  uncertainItemKey.value = key;
   try {
     await itemCommand.run(
       { maDichVuTrongDon: svc.maDichVuTrongDon, maThanhPhan: comp.maThanhPhan },
       bookingService.completeComboComponent,
     );
+    uncertainItemKey.value = null;
     message.value = `Đã hoàn tất bước ${comp.tenDichVu}.`;
     error.value = "";
     await load();
   } catch (e) {
+    if (!itemUncertain.value) uncertainItemKey.value = null;
     await handleFailure(e);
   }
 }
 
 async function completeExtra(svc) {
-  if (!selected.value || locked.value) return;
+  const key = `extra:${svc.maDichVuTrongDon}`;
+  if (!selected.value || isItemButtonDisabled(key)) return;
+  uncertainItemKey.value = key;
   try {
     await itemCommand.run(
       { maDichVuTrongDon: svc.maDichVuTrongDon, hanhDong: "COMPLETE" },
       bookingService.actExtraService,
     );
+    uncertainItemKey.value = null;
     message.value = `Đã hoàn tất ${svc.tenDichVu}.`;
     error.value = "";
     await load();
   } catch (e) {
+    if (!itemUncertain.value) uncertainItemKey.value = null;
     await handleFailure(e);
   }
 }
 
 async function perform() {
-  if (!selected.value || actionBusy.value || logBusy.value || itemBusy.value) return;
+  if (!selected.value || actionBusy.value || logBusy.value || itemBusy.value || logUncertain.value || itemUncertain.value) return;
   try {
     if (!actionUncertain.value && action.value === "PAUSE" && !note.value.trim()) {
       throw new Error("Nhập lý do tạm dừng.");
@@ -552,11 +598,11 @@ async function perform() {
 }
 
 async function addLog() {
-  if (!selected.value || actionBusy.value || logBusy.value || itemBusy.value) return;
+  if (!selected.value || actionBusy.value || logBusy.value || itemBusy.value || actionUncertain.value || itemUncertain.value) return;
   try {
     const hasPhoto = logPhoto.value instanceof File && logPhoto.value.size > 0;
     const hasException = Number.isInteger(earlyPhotoExceptionId.value) && earlyPhotoExceptionId.value > 0;
-    const isEarly = earlyProof.value;
+    const isEarly = earlyProof.value && selected.value.maLoaiPhong != null;
     if (!logUncertain.value && isEarly) {
       if (!hasPhoto && !hasException) {
         throw new Error("Cần ảnh mới hoặc mã miễn ảnh đã duyệt.");

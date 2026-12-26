@@ -2,7 +2,14 @@
 import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, expect, it, vi } from "vitest";
-const api = vi.hoisted(() => ({ listCareTasks: vi.fn(), getWorkspace: vi.fn(), performCareAction: vi.fn(), addCareLog: vi.fn() }));
+const api = vi.hoisted(() => ({
+  listCareTasks: vi.fn(),
+  getWorkspace: vi.fn(),
+  performCareAction: vi.fn(),
+  addCareLog: vi.fn(),
+  actExtraService: vi.fn(),
+  completeComboComponent: vi.fn(),
+}));
 vi.mock("../../src/services/api/bookingService", () => ({ bookingService: api }));
 import { useAuthStore } from "../../src/stores/auth";
 import View from "../../src/components/care/LiveSpaCareTasks.vue";
@@ -224,6 +231,7 @@ it("E18 earlyProof excludes laPhatSinh lines, requires CARE_EARLY_PROOF response
       items: [
         {
           ...pet("IN_PROGRESS"),
+          maLoaiPhong: 2,
           dichVu: [
             { maDichVuTrongDon: 401, tenDichVu: "Tắm gốc", trangThai: "CHO_THUC_HIEN", laPhatSinh: false, ngay: "2026-12-26", tenCa: "Ca sáng", thanhPhan: [] },
             { maDichVuTrongDon: 402, tenDichVu: "Cắt móng phát sinh", trangThai: "CHO_THUC_HIEN", laPhatSinh: true, ngay: "2026-12-26", tenCa: "Ca sáng", thanhPhan: [] },
@@ -264,5 +272,140 @@ it("E18 earlyProof excludes laPhatSinh lines, requires CARE_EARLY_PROOF response
   );
   expect(wrapper.text()).toContain("Đã gửi xác nhận đón sớm.");
   expect(input.element.value).toBe("");
+  wrapper.unmount();
+});
+
+it("P2 hides early-proof checkbox for Spa-only pet and shows it for Hotel pet", async () => {
+  const spaOnlyPet = { ...pet("IN_PROGRESS"), maChiTietDon: 301, tenThuCung: "Milo Spa", maLoaiPhong: null };
+  const hotelPet = { ...pet("IN_PROGRESS"), maChiTietDon: 302, tenThuCung: "Bông Hotel", maLoaiPhong: 4 };
+  api.listCareTasks.mockResolvedValue({
+    success: true,
+    data: { items: [spaOnlyPet, hotelPet], trang: 1, kichThuocTrang: 20, tongSo: 2 },
+  });
+
+  const wrapper = await open();
+  expect(wrapper.find('[data-testid="early-proof-toggle"]').exists()).toBe(false);
+
+  await wrapper.get('[data-testid="open-302"]').trigger("click");
+  expect(wrapper.find('[data-testid="early-proof-toggle"]').exists()).toBe(true);
+  wrapper.unmount();
+});
+
+it("P1 clears selected pet and sensitive health/allergy info immediately on 403 FORBIDDEN even when subsequent reload fails", async () => {
+  const sensitivePet = {
+    ...pet("IN_PROGRESS"),
+    ghiChuSucKhoe: "Tiền sử động kinh cần theo dõi sát",
+    ghiChuDiUng: "Dị ứng kháng sinh nhóm Beta",
+  };
+  api.listCareTasks
+    .mockResolvedValueOnce({ success: true, data: { items: [sensitivePet], trang: 1, kichThuocTrang: 20, tongSo: 1 } })
+    .mockRejectedValueOnce({ errorCode: "TEMPORARY_FAILURE", message: "Mất kết nối mạng khi tải lại" });
+  api.performCareAction.mockRejectedValueOnce({
+    status: 403,
+    errorCode: "FORBIDDEN",
+    message: "Bạn không còn phụ trách thú cưng này.",
+  });
+
+  const wrapper = await open();
+  expect(wrapper.text()).toContain("Tiền sử động kinh cần theo dõi sát");
+  expect(wrapper.text()).toContain("Dị ứng kháng sinh nhóm Beta");
+
+  await wrapper.get('[data-testid="action"]').setValue("PAUSE");
+  await wrapper.get('[data-testid="action-form"] textarea').setValue("Tạm nghỉ");
+  await wrapper.get('[data-testid="action-form"]').trigger("submit");
+  await flushPromises();
+
+  expect(api.performCareAction).toHaveBeenCalledTimes(1);
+  expect(wrapper.find('[data-testid="action-form"]').exists()).toBe(false);
+  expect(wrapper.text()).not.toContain("Tiền sử động kinh cần theo dõi sát");
+  expect(wrapper.text()).not.toContain("Dị ứng kháng sinh nhóm Beta");
+  wrapper.unmount();
+});
+
+it("P1 allows retrying timed-out E21 actExtraService with exact same requestId while locking other actions", async () => {
+  const multiSvcPet = {
+    ...pet("IN_PROGRESS"),
+    dichVu: [
+      { maDichVuTrongDon: 501, tenDichVu: "Tắm sấy", trangThai: "CHO_THUC_HIEN", laPhatSinh: false, thanhPhan: [] },
+      { maDichVuTrongDon: 502, tenDichVu: "Cắt móng", trangThai: "CHO_THUC_HIEN", laPhatSinh: true, thanhPhan: [] },
+    ],
+  };
+  api.listCareTasks.mockResolvedValue({
+    success: true,
+    data: { items: [multiSvcPet], trang: 1, kichThuocTrang: 20, tongSo: 1 },
+  });
+  api.actExtraService
+    .mockRejectedValueOnce({ errorCode: "TEMPORARY_FAILURE", message: "Timeout E21" })
+    .mockResolvedValueOnce({ success: true, data: {} });
+
+  const wrapper = await open();
+  await wrapper.get('[data-testid="complete-extra-501"]').trigger("click");
+  await flushPromises();
+
+  expect(api.actExtraService).toHaveBeenCalledTimes(1);
+  const firstPayload = api.actExtraService.mock.calls[0][0];
+  expect(firstPayload).toMatchObject({ maDichVuTrongDon: 501, hanhDong: "COMPLETE", requestId: expect.any(String) });
+
+  // Failed E21 button remains enabled for retry; sibling E21 & action/log submits are disabled
+  expect(wrapper.get('[data-testid="complete-extra-501"]').attributes("disabled")).toBeUndefined();
+  expect(wrapper.get('[data-testid="complete-extra-501"]').text()).toContain("Thử lại");
+  expect(wrapper.get('[data-testid="complete-extra-502"]').attributes("disabled")).toBeDefined();
+  expect(wrapper.get('[data-testid="action-form"] button').attributes("disabled")).toBeDefined();
+  expect(wrapper.get('[data-testid="log-form"] button').attributes("disabled")).toBeDefined();
+
+  // Retry reuses exact same requestId and payload
+  await wrapper.get('[data-testid="complete-extra-501"]').trigger("click");
+  await flushPromises();
+  expect(api.actExtraService).toHaveBeenCalledTimes(2);
+  expect(api.actExtraService.mock.calls[1][0]).toEqual(firstPayload);
+  expect(wrapper.text()).toContain("Đã hoàn tất Tắm sấy.");
+  wrapper.unmount();
+});
+
+it("P1 allows retrying timed-out E61 completeComboComponent with exact same requestId while locking other actions", async () => {
+  const comboPet = {
+    ...pet("IN_PROGRESS"),
+    dichVu: [
+      {
+        maDichVuTrongDon: 601,
+        maCombo: 3,
+        tenDichVu: "Combo Spa",
+        trangThai: "CHO_THUC_HIEN",
+        thanhPhan: [
+          { maThanhPhan: 701, tenDichVu: "Tắm", trangThai: "CHO_THUC_HIEN" },
+          { maThanhPhan: 702, tenDichVu: "Sấy", trangThai: "CHO_THUC_HIEN" },
+        ],
+      },
+    ],
+  };
+  api.listCareTasks.mockResolvedValue({
+    success: true,
+    data: { items: [comboPet], trang: 1, kichThuocTrang: 20, tongSo: 1 },
+  });
+  api.completeComboComponent
+    .mockRejectedValueOnce({ errorCode: "TEMPORARY_FAILURE", message: "Timeout E61" })
+    .mockResolvedValueOnce({ success: true, data: {} });
+
+  const wrapper = await open();
+  await wrapper.get('[data-testid="complete-comp-701"]').trigger("click");
+  await flushPromises();
+
+  expect(api.completeComboComponent).toHaveBeenCalledTimes(1);
+  const firstPayload = api.completeComboComponent.mock.calls[0][0];
+  expect(firstPayload).toMatchObject({ maDichVuTrongDon: 601, maThanhPhan: 701, requestId: expect.any(String) });
+
+  // Failed E61 button remains enabled for retry; sibling component & other actions are locked
+  expect(wrapper.get('[data-testid="complete-comp-701"]').attributes("disabled")).toBeUndefined();
+  expect(wrapper.get('[data-testid="complete-comp-701"]').text()).toContain("Thử lại");
+  expect(wrapper.get('[data-testid="complete-comp-702"]').attributes("disabled")).toBeDefined();
+  expect(wrapper.get('[data-testid="action-form"] button').attributes("disabled")).toBeDefined();
+  expect(wrapper.get('[data-testid="log-form"] button').attributes("disabled")).toBeDefined();
+
+  // Retry reuses exact same requestId and payload
+  await wrapper.get('[data-testid="complete-comp-701"]').trigger("click");
+  await flushPromises();
+  expect(api.completeComboComponent).toHaveBeenCalledTimes(2);
+  expect(api.completeComboComponent.mock.calls[1][0]).toEqual(firstPayload);
+  expect(wrapper.text()).toContain("Đã hoàn tất bước Tắm.");
   wrapper.unmount();
 });
