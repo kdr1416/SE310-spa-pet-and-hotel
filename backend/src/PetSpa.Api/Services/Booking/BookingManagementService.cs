@@ -19,7 +19,7 @@ using PetSpa.Core.Interfaces.Notification;
 namespace PetSpa.Api.Services.Booking;
 
 public sealed class BookingManagementService(
-    PetSpaDbContext db, SpaCapacityCalculator spaCalculator, IEmailOutbox emailOutbox,
+    PetSpaDbContext db, SpaCapacityCalculator spaCalculator, HotelCapacityCalculator hotelCalculator, IEmailOutbox emailOutbox,
     IConfiguration configuration, TimeProvider clock)
 {
     private const string ConfirmOperation = "BOOKING_CONFIRM";
@@ -58,7 +58,7 @@ public sealed class BookingManagementService(
             if (offset >= total)
                 return ApiResponse<InternalPageBooking>.Ok(new InternalPageBooking([], query.Trang, query.KichThuocTrang, total));
 
-            var page = await BookingProjection.IncludeDetails(matches)
+            var page = await BookingProjection.IncludeForRead(matches)
                 .OrderByDescending(booking => booking.CreatedAt).ThenByDescending(booking => booking.Id)
                 .Skip((int)offset).Take(query.KichThuocTrang).ToListAsync(cancellationToken);
             var badgesByPhone = await CustomerRiskService.ResolveBadgesByPhonesAsync(
@@ -135,6 +135,26 @@ public sealed class BookingManagementService(
         }
     }
 
+    public async Task<ApiResponse<IReadOnlyList<RoomCalendarCell>>> GetRoomCalendarAsync(
+        DateOnly from, DateOnly to, int actorId, CancellationToken cancellationToken)
+    {
+        // The calendar's first and last day cannot be converted to UTC or advanced by one day.
+        if (from > to || to.DayNumber - from.DayNumber >= 90 || from == DateOnly.MinValue || to == DateOnly.MaxValue)
+            return ApiResponse<IReadOnlyList<RoomCalendarCell>>.Fail("Khoảng ngày phải hợp lệ và không vượt quá 90 ngày.", "INVALID_DATE_RANGE");
+
+        try
+        {
+            if (await GetRoleAsync(actorId, cancellationToken) is null)
+                return Forbidden<IReadOnlyList<RoomCalendarCell>>();
+            return ApiResponse<IReadOnlyList<RoomCalendarCell>>.Ok(
+                await hotelCalculator.GetCalendarAsync(from, to, clock.GetUtcNow(), cancellationToken));
+        }
+        catch (NpgsqlException exception) when (exception.IsTransient)
+        {
+            return TemporaryFailure<IReadOnlyList<RoomCalendarCell>>();
+        }
+    }
+
     public async Task<ApiResponse<InternalBookingDetailResponse>> GetByIdAsync(
         int id, int actorId, CancellationToken cancellationToken)
     {
@@ -146,9 +166,7 @@ public sealed class BookingManagementService(
             if (await GetRoleAsync(actorId, cancellationToken) is null)
                 return Forbidden<InternalBookingDetailResponse>();
 
-            var booking = await BookingProjection.IncludeDetails(db.DonDatLichSet.AsNoTracking())
-                .Include(b => b.ChiTietDonDonDatLichItems).ThenInclude(pet => pet.DichVuTrongDonChiTietDonItems)
-                    .ThenInclude(line => line.KhungGio).ThenInclude(slot => slot.CaLamViec)
+            var booking = await BookingProjection.IncludeForRead(db.DonDatLichSet.AsNoTracking())
                 .SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
             if (booking is null)
                 return ApiResponse<InternalBookingDetailResponse>.Fail("Không tìm thấy lịch hẹn.", "NOT_FOUND");
@@ -539,6 +557,7 @@ public sealed class BookingManagementService(
             foreach (var service in activeServices.Where(s => s.KhungGioId == oldIntakeId))
             {
                 service.KhungGioId = newSlot.Id;
+                service.KhungGio = newSlot;
             }
 
             if (!string.IsNullOrWhiteSpace(booking.EmailSnapshot))

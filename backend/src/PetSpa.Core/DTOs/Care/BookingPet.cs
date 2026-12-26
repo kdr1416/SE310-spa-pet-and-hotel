@@ -19,7 +19,13 @@ public class BookingPet
     public bool NhanSom { get; set; }
     public DateTimeOffset? BanGiaoAt { get; set; }
     public DateTimeOffset? TraLaiAt { get; set; }
+    public PrivateCareInfo? ChamSocRieng { get; set; }
 }
+
+public sealed record PrivateCareInfo(IReadOnlyList<string> Viec, decimal PhiMoiDem);
+
+// The medicine note is internal, so no public type may use this record.
+public sealed record InternalPrivateCareInfo(IReadOnlyList<string> Viec, decimal PhiMoiDem, string? GhiChuThuoc);
 
 // E10b uses a distinct nested type so public bookings never acquire internal fields.
 public sealed class InternalBookingPet
@@ -42,13 +48,12 @@ public sealed class InternalBookingPet
     public int? SoDemChot { get; set; }
     public DateTimeOffset? CheckInAt { get; set; }
     public int? MaBangChungSanSang { get; set; }
+    public InternalPrivateCareInfo? ChamSocRieng { get; set; }
 }
 
 public sealed class InternalOrderService : OrderService
 {
     public required bool LaPhatSinh { get; init; }
-    public DateOnly? Ngay { get; init; }
-    public string? TenCa { get; init; }
 }
 
 public sealed class CareTaskBookingPet
@@ -82,6 +87,9 @@ public sealed class CareTaskBookingPet
     public string? GhiChuDiUng { get; set; }
     public string? GhiChuSucKhoe { get; set; }
     public DateOnly? NgayTraHotel { get; set; }
+    public int? MaKhungGioTra { get; set; }
+    public string? TenCaTra { get; set; }
+    public InternalPrivateCareInfo? ChamSocRieng { get; set; }
 }
 
 public class OrderService
@@ -94,6 +102,8 @@ public class OrderService
     public string TrangThai { get; set; } = string.Empty;
     public string? SizeChot { get; set; }
     public decimal? GiaChot { get; set; }
+    public DateOnly? Ngay { get; set; }
+    public string? TenCa { get; set; }
     public List<Component> ThanhPhan { get; set; } = new();
 }
 

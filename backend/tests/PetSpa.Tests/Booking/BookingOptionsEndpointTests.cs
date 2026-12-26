@@ -18,6 +18,7 @@ public class BookingOptionsEndpointTests
 {
     [Theory]
     [InlineData("/api/booking-options?ngay=2035-01-01")]
+    [InlineData("/api/stay-availability?tuNgay=2035-01-01&denNgay=2035-01-02")]
     [InlineData("/api/internal/fur-conditions")]
     [InlineData("/api/internal/care-tasks")]
     public async Task TransientDatabaseOutageReturnsPublic503(string route)

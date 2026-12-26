@@ -26,4 +26,9 @@ public sealed record HotelStay(
     bool ChoTraLai,
     bool QuaHan);
 
+public sealed record RoomHold(int MaDon, int MaChiTietDon, string TenThuCung);
+
+public sealed record RoomCalendarCell(
+    int MaLoaiPhong, string TenPhong, DateOnly Ngay, int TongSuat, int SuatConLai, IReadOnlyList<RoomHold> DangGiu);
+
 public sealed record PageHotelStay(IReadOnlyList<HotelStay> Items, int Trang, int KichThuocTrang, int TongSo);

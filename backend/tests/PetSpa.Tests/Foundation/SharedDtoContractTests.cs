@@ -45,7 +45,7 @@ public sealed class SharedDtoContractTests
     {
         const string fixture = """
             {"choPhepGhiNhanTienMuon":true,"thuCung":[{"maChiTietDon":41,"soDemChot":2,
-             "checkInAt":"2026-12-20T09:00:00+07:00","maBangChungSanSang":51,"dichVu":[{"laPhatSinh":true}]}]}
+             "checkInAt":"2026-12-20T09:00:00+07:00","maBangChungSanSang":51,"chamSocRieng":{"viec":["UONG_THUOC"],"phiMoiDem":50000,"ghiChuThuoc":"1 viên"},"dichVu":[{"laPhatSinh":true}]}]}
             """;
         JsonElement RoundTrip(string name) => JsonSerializer.SerializeToElement(Deserialize(name, fixture), Options);
         var detail = RoundTrip("Booking.InternalBookingDetailResponse");
@@ -54,14 +54,16 @@ public sealed class SharedDtoContractTests
         Assert.Equal(2, pet.GetProperty("soDemChot").GetInt32());
         Assert.Equal(51, pet.GetProperty("maBangChungSanSang").GetInt32());
         Assert.Equal(TimeSpan.FromHours(7), pet.GetProperty("checkInAt").GetDateTimeOffset().Offset);
+        Assert.Equal("1 viên", pet.GetProperty("chamSocRieng").GetProperty("ghiChuThuoc").GetString());
         Assert.True(pet.GetProperty("dichVu")[0].GetProperty("laPhatSinh").GetBoolean());
 
         foreach (var name in new[] { "Booking.BookingResponse", "Booking.InternalBookingResponse", "Booking.TrackingResponse" })
         {
             var legacy = RoundTrip(name);
-            foreach (var field in new[] { "choPhepGhiNhanTienMuon", "maBangChungSanSang", "checkInAt", "soDemChot", "laPhatSinh" })
+            foreach (var field in new[] { "choPhepGhiNhanTienMuon", "maBangChungSanSang", "checkInAt", "soDemChot", "laPhatSinh", "ghiChuThuoc" })
                 Assert.DoesNotContain(field, legacy.GetRawText());
             Assert.Equal(41, legacy.GetProperty("thuCung")[0].GetProperty("maChiTietDon").GetInt32());
+            Assert.Equal(50_000m, legacy.GetProperty("thuCung")[0].GetProperty("chamSocRieng").GetProperty("phiMoiDem").GetDecimal());
         }
     }
 

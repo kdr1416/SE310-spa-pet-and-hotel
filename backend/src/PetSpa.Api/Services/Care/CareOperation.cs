@@ -372,7 +372,8 @@ internal static class CareProjection
                 .ThenInclude(line => line.ThanhPhanDichVuTrongDonDichVuTrongDonItems)
                     .ThenInclude(component => component.DichVu)
             .Include(pet => pet.NhatKyChamSocChiTietDonItems)
-                .ThenInclude(log => log.NhanVien);
+                .ThenInclude(log => log.NhanVien)
+            .Include(pet => pet.DonDatLich).ThenInclude(booking => booking.CaTra).ThenInclude(slot => slot!.CaLamViec);
 
     public static BookingPet Pet(ChiTietDon pet, NhanVien actor, string? assigneeName = null) =>
         new()
@@ -392,7 +393,8 @@ internal static class CareProjection
                 .Select(log => Log(log, actor)).ToList(),
             NhanSom = pet.NhanSom,
             BanGiaoAt = pet.BanGiaoAt,
-            TraLaiAt = pet.TraLaiAt
+            TraLaiAt = pet.TraLaiAt,
+            ChamSocRieng = BookingProjection.PublicCare(pet)
         };
 
     public static CareTaskBookingPet TaskPet(ChiTietDon pet, NhanVien actor, CustomerRiskBadgeDto? canhBao = null, string? assigneeName = null)
@@ -432,7 +434,10 @@ internal static class CareProjection
             GhiChuSucKhoe = canSeeHealthNotes ? pet.GhiChuSucKhoe : null,
             NgayTraHotel = pet.LoaiPhongId.HasValue && pet.DonDatLich is not null
                 ? CareOperation.HcmDate(pet.DonDatLich.KetThucDuKien)
-                : null
+                : null,
+            MaKhungGioTra = pet.DonDatLich?.CaTraId,
+            TenCaTra = pet.DonDatLich?.CaTra?.CaLamViec?.TenCa,
+            ChamSocRieng = BookingProjection.InternalCare(pet, canSeeHealthNotes)
         };
     }
 
@@ -478,6 +483,8 @@ internal static class CareProjection
         TrangThai = line.TrangThai.ToString(),
         SizeChot = line.SizeChot?.ToString(),
         GiaChot = line.GiaChot,
+        Ngay = line.KhungGio?.Ngay,
+        TenCa = line.KhungGio?.CaLamViec?.TenCa,
         ThanhPhan = line.ThanhPhanDichVuTrongDonDichVuTrongDonItems.OrderBy(component => component.Id)
             .Select(component => new Component
             {

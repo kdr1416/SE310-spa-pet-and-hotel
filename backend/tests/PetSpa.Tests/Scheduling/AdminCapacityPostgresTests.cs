@@ -21,17 +21,17 @@ public sealed class AdminCapacityPostgresTests
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    [Fact]
-    public async Task E34b_BlocksShiftTimeChangeOrDeactivationForHotelOnlyBookingWithoutSpaCounters()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // The shift is only the return shift of the booking.
+    public async Task E34b_BlocksShiftTimeChangeOrDeactivationForHotelOnlyBookingWithoutSpaCounters(bool returnShift)
     {
         await using var fixture = await FoundationTestSupport.CreateAsync(BaseNow);
 
-        int shiftId;
+        CaLamViec shift;
         int roomTypeId;
         await using (var db = fixture.Database.CreateContext())
         {
-            var shift = await db.CaLamViecSet.OrderBy(s => s.Id).FirstAsync();
-            shiftId = shift.Id;
             roomTypeId = await db.LoaiPhongSet.OrderBy(r => r.Id).Select(r => r.Id).FirstAsync();
 
             var hotelOnly = await fixture.AddBookingAsync(db, spa: false, roomId: roomTypeId, deposit: false);
@@ -39,17 +39,20 @@ public sealed class AdminCapacityPostgresTests
             var slot = await db.KhungGioDatLichSet.SingleAsync(k => k.Id == hotelOnly.KhungGioId);
             slot.SlotDaDat.Should().Be(0);
             slot.PhutDaGiu.Should().Be(0);
+            shift = await db.CaLamViecSet.SingleAsync(s => returnShift ? s.Id != slot.CaLamViecId : s.Id == slot.CaLamViecId);
+            if (returnShift)
+                hotelOnly.CaTraId = await db.KhungGioDatLichSet.Where(k => k.CaLamViecId == shift.Id).Select(k => k.Id).SingleAsync();
             await db.SaveChangesAsync();
         }
 
         using var admin = await fixture.AdminClientAsync();
 
-        var changeTime = await admin.PutAsJsonAsync($"/api/admin/shifts/{shiftId}", new ShiftWriteRequest
+        var changeTime = await admin.PutAsJsonAsync($"/api/admin/shifts/{shift.Id}", new ShiftWriteRequest
         {
             RequestId = Guid.NewGuid(),
-            TenCa = "Ca Sáng",
-            GioBatDau = new TimeOnly(7, 30),
-            GioKetThuc = new TimeOnly(11, 30),
+            TenCa = shift.TenCa,
+            GioBatDau = shift.GioBatDau.AddMinutes(-30),
+            GioKetThuc = shift.GioKetThuc.AddMinutes(-30),
             SucChuaPet = 10,
             TranPhut = 480,
             DangHoatDong = true
@@ -58,12 +61,12 @@ public sealed class AdminCapacityPostgresTests
         (await changeTime.Content.ReadFromJsonAsync<ApiResponse<ShiftDto>>(JsonOptions))!
             .ErrorCode.Should().Be("CAPACITY_EXCEEDED");
 
-        var deactivate = await admin.PutAsJsonAsync($"/api/admin/shifts/{shiftId}", new ShiftWriteRequest
+        var deactivate = await admin.PutAsJsonAsync($"/api/admin/shifts/{shift.Id}", new ShiftWriteRequest
         {
             RequestId = Guid.NewGuid(),
-            TenCa = "Ca Sáng",
-            GioBatDau = new TimeOnly(8, 0),
-            GioKetThuc = new TimeOnly(12, 0),
+            TenCa = shift.TenCa,
+            GioBatDau = shift.GioBatDau,
+            GioKetThuc = shift.GioKetThuc,
             SucChuaPet = 10,
             TranPhut = 480,
             DangHoatDong = false
@@ -71,6 +74,36 @@ public sealed class AdminCapacityPostgresTests
         deactivate.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await deactivate.Content.ReadFromJsonAsync<ApiResponse<ShiftDto>>(JsonOptions))!
             .ErrorCode.Should().Be("CAPACITY_EXCEEDED");
+    }
+
+    [Fact]
+    public async Task E33_CountsSameDayStays_ButNotThePetReleasedOnItsIntakeDay()
+    {
+        await using var fixture = await FoundationTestSupport.CreateAsync(BaseNow);
+        int roomTypeId;
+        await using (var db = fixture.Database.CreateContext())
+        {
+            roomTypeId = await db.LoaiPhongSet.OrderBy(r => r.Id).Select(r => r.Id).FirstAsync();
+            for (var i = 0; i < 3; i++)
+            {
+                var booking = await fixture.AddBookingAsync(db, spa: false, roomId: roomTypeId, deposit: false);
+                booking.TrangThai = BookingState.IN_PROGRESS;
+                booking.KetThucDuKien = booking.MocCuoiCa;
+                var pet = booking.ChiTietDonDonDatLichItems.Single();
+                pet.SoDemChot = 0;
+                if (i > 0) continue;
+                pet.TrangThaiChamSoc = PetCareState.CANCELLED;
+                pet.CheckInAt = BaseNow;
+                pet.TraLaiAt = BaseNow;
+                pet.SoDemDaO = 0;
+            }
+            await db.SaveChangesAsync();
+        }
+
+        using var admin = await fixture.AdminClientAsync();
+        foreach (var (rooms, status) in new[] { (1, HttpStatusCode.Conflict), (2, HttpStatusCode.OK) })
+            (await admin.PatchAsJsonAsync($"/api/admin/room-types/{roomTypeId}",
+                new { requestId = Guid.NewGuid(), soLuongPhong = rooms }, JsonOptions)).StatusCode.Should().Be(status);
     }
 
     [Fact]
