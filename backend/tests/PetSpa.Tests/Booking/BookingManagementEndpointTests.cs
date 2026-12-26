@@ -236,6 +236,70 @@ public sealed class BookingManagementEndpointTests
         Assert.All(afterHandover["thuCung"]!.AsArray(), pet => Assert.Equal("DONE", (string?)pet!["trangThai"]));
     }
 
+    // N10: private care is part of the stay price, not a surcharge, so it must not block the customer's own cancellation.
+    [Fact]
+    public async Task TrackingCancel_AllowsAStayWithPrivateCare_AndStillBlocksASurcharge()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await using var db = fixture.Database.CreateContext();
+        await SeedPetOneStayAsync(db, "[\"DAO_CHOI\"]");
+        db.Add(new TienCoc
+        {
+            DonDatLichId = 1, CoSoTinhSnapshot = 625_000m, SoTienYeuCau = 187_500m, TyLe = .30m, HetHanAt = Now.AddMinutes(10),
+            TrangThaiYeuCau = DepositRequestState.DA_DAP_UNG, GiaoDichThuTienCocItems =
+            [
+                new GiaoDichThu { RequestId = Guid.NewGuid(), SoTien = 187_500m, PhuongThuc = PaymentMethod.CASH,
+                    GiaoDichAt = Now, XacNhanAt = Now, XacNhanBoiId = 1 }
+            ]
+        });
+        var fee = new PhuPhi { DonDatLichId = 1, TenPhuPhi = "Gỡ rối", SoTien = 50_000m, LyDo = "Lông rối", TaoBoiId = 1 };
+        db.Add(fee);
+        await db.SaveChangesAsync();
+        Task<HttpResponseMessage> CancelAsync() => fixture.Public.PostAsJsonAsync("/api/tracking/cancel",
+            new { requestId = Guid.NewGuid(), soDienThoai = Phone, trackingCode = TrackingCode, lyDo = "Khách bận" });
+
+        Assert.Empty((await DataAsync(await LookupAsync(fixture.Public, Phone, TrackingCode)))["hanhDongChoPhep"]!.AsArray());
+        await ErrorAsync(await CancelAsync(), HttpStatusCode.Conflict, "INVALID_TRANSITION");
+        fee.HuyAt = Now;
+        await db.SaveChangesAsync();
+        fixture.Clock.Now = Now.AddHours(1).AddMinutes(1);
+        await ErrorAsync(await CancelAsync(), HttpStatusCode.Conflict, "INVALID_TRANSITION");
+        fixture.Clock.Now = Now.AddHours(1);
+        var view = await DataAsync(await LookupAsync(fixture.Public, Phone, TrackingCode));
+        Assert.Equal(50_000m, (decimal?)view["thuCung"]![0]!["chamSocRieng"]!["phiMoiDem"]);
+        Assert.Equal(["CANCEL"], view["hanhDongChoPhep"]!.AsArray().Select(action => (string?)action));
+
+        var cancelled = await DataAsync(await CancelAsync());
+
+        Assert.Equal("CANCELLED", (string?)cancelled["trangThai"]);
+        var refund = Assert.Single(await db.HoanCocSet.AsNoTracking().ToListAsync());
+        Assert.Equal((187_500m, RefundState.CHO_HOAN), (refund.SoTien, refund.TrangThai));
+        var slots = await db.KhungGioDatLichSet.AsNoTracking().OrderBy(slot => slot.Id).ToListAsync();
+        Assert.Equal([(1, 15), (2, 50), (1, 30)], slots.Select(slot => (slot.SlotDaDat, slot.PhutDaGiu)));
+    }
+
+    // N14: a stay booked before return shifts and private care existed has null in all three new columns.
+    [Fact]
+    public async Task Views_ShowAStayFromBeforeTheChange_WithItsOldPriceAndNoNewFields()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await using (var db = fixture.Database.CreateContext())
+            await SeedPetOneStayAsync(db, privateCare: null);
+
+        var detail = await DataAsync(await fixture.Staff.GetAsync($"{Bookings}/1"));
+        var tracking = await DataAsync(await LookupAsync(fixture.Public, Phone, TrackingCode));
+
+        Assert.Equal(2, (int?)detail["thuCung"]![0]!["soDemChot"]);
+        foreach (var view in new[] { detail, tracking })
+        {
+            Assert.Equal(625_000m, (decimal?)view["tongTamTinh"]);
+            Assert.Equal(1, (int?)view["thuCung"]![0]!["maLoaiPhong"]);
+            Assert.Null(view["maKhungGioTra"]);
+            Assert.Null(view["tenCaTra"]);
+            Assert.Null(view["thuCung"]![0]!["chamSocRieng"]);
+        }
+    }
+
     [Fact]
     public async Task Cancel_ConcurrentReplayReleasesOriginalSeatAndMinutesOncePerSlot()
     {
@@ -735,6 +799,17 @@ public sealed class BookingManagementEndpointTests
         Assert.Equal(expected, StayIds(await StaysAsync(client, group)));
     private static int[] StayIds(JsonNode data) =>
         data["items"]!.AsArray().Select(row => (int)row!["maChiTietDon"]!).ToArray();
+
+    private static async Task SeedPetOneStayAsync(PetSpaDbContext db, string? privateCare)
+    {
+        db.Add(new LoaiPhong { Id = 1, TenPhong = "Phòng A", GiaMoiDem = 250_000m, SoLuongPhong = 5, IsActive = true });
+        var pet = await db.ChiTietDonSet.Include(row => row.DonDatLich).SingleAsync(row => row.Id == 1);
+        (pet.LoaiPhongId, pet.GiaPhongCamKet, pet.SoDemChot) = (1, 250_000m, 2);
+        pet.DonDatLich.TongTamTinh = 625_000m;
+        if (privateCare is not null)
+            (pet.PhiChamSocMoiDem, pet.ViecChamSoc) = (50_000m, $$"""{"viec":{{privateCare}}}""");
+        await db.SaveChangesAsync();
+    }
 
     // Today is 2035-01-01 at the clinic. Each pet ID matches its booking ID, except 23, which shares booking 22.
     private static async Task SeedHotelStaysAsync(PostgresTestDatabase database)

@@ -10,6 +10,7 @@ using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Enums;
 using PetSpa.Core.Interfaces.Billing;
+using PetSpa.Core.Services;
 
 namespace PetSpa.Api.Services.Billing;
 
@@ -164,48 +165,24 @@ public class InvoiceService(
             // 2. Dòng lưu trú HOTEL (M2-L01) - không tạo dòng có SoLuong == 0 để bảo toàn ck_ct_hoa_don_so_luong
             if (pet.LoaiPhongId.HasValue)
             {
-                var roomPrice = pet.GiaPhongChot ?? pet.GiaPhongCamKet ?? pet.LoaiPhong?.GiaMoiDem ?? 0m;
-                if (!isCancelledPet)
-                {
-                    var nights = pet.SoDemChot ?? 0;
-                    if (nights <= 0 || roomPrice <= 0)
-                        return (Failure("Thông tin số đêm hoặc đơn giá phòng lưu trú chưa hợp lệ.", "INVALID_TRANSITION"), false);
+                var roomPrice = pet.GiaPhongChot ?? pet.GiaPhongCamKet ?? 0m;
+                int? nightsStayed = isCancelledPet ? pet.SoDemDaO ?? 0 : null;
+                if ((nightsStayed ?? pet.SoDemChot) is not { } nights || nights < 0 || roomPrice <= 0 && nightsStayed != 0)
+                    return (Failure("Thông tin số đêm hoặc đơn giá phòng lưu trú chưa hợp lệ.", "INVALID_TRANSITION"), false);
 
-                    var roomName = pet.LoaiPhong is not null ? $"Lưu trú {pet.LoaiPhong.TenPhong}" : "Lưu trú Hotel";
-                    lines.Add(new CtHoaDon
-                    {
-                        LoaiKhoan = "HOTEL",
-                        TenPetSnapshot = pet.TenPetSnapshot,
-                        TenKhoanMuc = roomName,
-                        SoLuong = nights,
-                        DonGiaSnapshot = roomPrice,
-                        ThanhTien = roomPrice * nights,
-                        ChiTietDonId = pet.Id,
-                        CreatedAt = now,
-                        UpdatedAt = now
-                    });
-                }
-                else if (pet.SoDemDaO is > 0)
-                {
-                    var nightsStayed = pet.SoDemDaO.Value;
-                    if (roomPrice <= 0)
-                        return (Failure("Đơn giá phòng lưu trú chưa hợp lệ.", "INVALID_TRANSITION"), false);
+                StayPriceBreakdown stay;
+                try { stay = BillingSettlementHelper.StayCharge(booking, pet, nightsStayed); }
+                catch (InvalidOperationException exception) { return (Failure(exception.Message, "INVALID_TRANSITION"), false); }
 
-                    var roomName = pet.LoaiPhong is not null ? $"Lưu trú {pet.LoaiPhong.TenPhong}" : "Lưu trú Hotel";
-                    lines.Add(new CtHoaDon
-                    {
-                        LoaiKhoan = "HOTEL",
-                        TenPetSnapshot = pet.TenPetSnapshot,
-                        TenKhoanMuc = roomName,
-                        SoLuong = nightsStayed,
-                        DonGiaSnapshot = roomPrice,
-                        ThanhTien = roomPrice * nightsStayed,
-                        DienGiai = $"Lưu trú thực tế {nightsStayed} đêm trước khi hủy",
-                        ChiTietDonId = pet.Id,
-                        CreatedAt = now,
-                        UpdatedAt = now
-                    });
-                }
+                var roomName = pet.LoaiPhong is not null ? $"Lưu trú {pet.LoaiPhong.TenPhong}" : "Lưu trú Hotel";
+                var note = nights == 0 ? "Gửi trong ngày" : isCancelledPet ? $"Lưu trú thực tế {nights} đêm trước khi hủy" : null;
+                var quantity = Math.Max(1, nights);
+                if (stay.RoomAmount > 0)
+                    lines.Add(HotelLine(pet, roomName, quantity, stay.RoomAmount, note, now));
+                if (stay.ReturnShiftSurcharge > 0)
+                    lines.Add(HotelLine(pet, "Phụ thu ca trả", 1, stay.ReturnShiftSurcharge, null, now));
+                if (stay.PrivateCareAmount > 0)
+                    lines.Add(HotelLine(pet, "Chăm sóc riêng", quantity, stay.PrivateCareAmount, null, now));
             }
         }
 
@@ -646,6 +623,20 @@ public class InvoiceService(
     private static string? UniqueIndex(DbUpdateException exception) =>
         exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } postgres
             ? postgres.ConstraintName : null;
+
+    private static CtHoaDon HotelLine(ChiTietDon pet, string name, int quantity, decimal amount, string? note, DateTimeOffset now) => new()
+    {
+        LoaiKhoan = "HOTEL",
+        TenPetSnapshot = pet.TenPetSnapshot,
+        TenKhoanMuc = name,
+        SoLuong = quantity,
+        DonGiaSnapshot = amount / quantity,
+        ThanhTien = amount,
+        DienGiai = note,
+        ChiTietDonId = pet.Id,
+        CreatedAt = now,
+        UpdatedAt = now
+    };
 
     private static ApiResponse<InvoiceResponseDto> Forbidden() =>
         Failure("Nhân viên không có quyền thực hiện thao tác hóa đơn.", "FORBIDDEN");

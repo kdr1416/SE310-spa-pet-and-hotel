@@ -84,6 +84,50 @@ public sealed class BillingSettlementTests
         Assert.Equal(price, booking.TongTamTinh);
     }
 
+    // 250.000 a night, private care 50.000 a night, 50% rate, return shift after noon.
+    [Theory]
+    [InlineData(3, 2, true, 600_000)]
+    [InlineData(3, 3, true, 900_000)] // No surcharge once the shop stops the stay, even after every booked night.
+    [InlineData(3, 0, true, 0)]
+    [InlineData(0, 0, true, 175_000)]
+    [InlineData(3, 0, false, 0)]
+    [InlineData(0, 0, false, 0)]
+    public void CancelledHotelPet_PaysOnlyForTheStayItHad(int booked, int stayed, bool checkedIn, int expected)
+    {
+        var pet = HotelPet(1, booked);
+        pet.CheckInAt = checkedIn ? Now : null;
+        var booking = HotelBooking(pet);
+        new BillingSettlementHelper().SettleCancelledPetInMemory(booking, pet, new HashSet<int>(), stayed, Now);
+        Assert.Equal(expected, booking.TongTamTinh);
+    }
+
+    [Fact]
+    public void CancellingOnePet_KeepsTheFullStayOfActivePets_AndTheStoppedStayOfCancelledOnes()
+    {
+        var pet = HotelPet(1, 3);
+        var stopped = HotelPet(3, 3);
+        (stopped.TrangThaiChamSoc, stopped.SoDemDaO) = (PetCareState.CANCELLED, 2);
+        var neverArrived = HotelPet(4, 3);
+        (neverArrived.TrangThaiChamSoc, neverArrived.SoDemDaO, neverArrived.CheckInAt) = (PetCareState.CANCELLED, 0, null);
+        var booking = HotelBooking(pet, HotelPet(2, 3), stopped, neverArrived);
+        new BillingSettlementHelper().SettleCancelledPetInMemory(booking, pet, new HashSet<int>(), 1, Now);
+        Assert.Equal(300_000m + 1_025_000m + 600_000m, booking.TongTamTinh);
+    }
+
+    [Theory]
+    [InlineData(0, "{}")] // A same-day stay must not fall back to 50%.
+    [InlineData(null, """{"tyLePhuThuCaTra":0.5}""")] // Unknown nights are not zero nights.
+    public void ActivePetWithoutFrozenStay_Throws_AndChangesNothing(int? booked, string policy)
+    {
+        var pet = HotelPet(1, 3);
+        var booking = HotelBooking(pet, HotelPet(2, booked));
+        booking.ChinhSachSnapshot = policy;
+        Assert.Throws<InvalidOperationException>(() =>
+            new BillingSettlementHelper().SettleCancelledPetInMemory(booking, pet, new HashSet<int>(), 1, Now));
+        Assert.Null(pet.SoDemDaO);
+        Assert.Equal(1m, booking.TongTamTinh);
+    }
+
     [Fact]
     public void SingleService_CompletedPriceKept_UnfinishedPriceZeroed()
     {
@@ -220,6 +264,12 @@ public sealed class BillingSettlementTests
         new BillingSettlementHelper().TryTransitionBookingTerminalState(booking, Now);
         Assert.Equal(expected, booking.TrangThai);
     }
+
+    private static ChiTietDon HotelPet(int id, int? booked) => new() { Id = id, DonDatLichId = 1, LoaiPhongId = 1, GiaPhongChot = 250_000m,
+        PhiChamSocMoiDem = 50_000m, SoDemChot = booked, CheckInAt = Now, TrangThaiChamSoc = PetCareState.IN_PROGRESS };
+
+    private static DonDatLich HotelBooking(params ChiTietDon[] pets) => new() { Id = 1, TrangThai = BookingState.IN_PROGRESS, TongTamTinh = 1m,
+        ChiTietDonDonDatLichItems = [.. pets], ChinhSachSnapshot = """{"tyLePhuThuCaTra":0.5,"coPhuThuCaTra":true}""" };
 
     private static (DonDatLich Booking, ChiTietDon Pet, DichVuTrongDon Combo) PartialBooking()
     {

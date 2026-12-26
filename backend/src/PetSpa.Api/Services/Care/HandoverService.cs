@@ -318,6 +318,9 @@ public class HandoverService(
             {
                 if (!slots.TryGetValue(group.Key, out var slot))
                     continue;
+                // The slot was tracked before the lock was acquired; EF keeps those stale counters otherwise.
+                if (dbContext.Database.IsRelational())
+                    await dbContext.Entry(slot).ReloadAsync(cancellationToken);
 
                 var unperformedMinutes = 0;
                 var hasCompletedInSlot = false;
@@ -368,7 +371,14 @@ public class HandoverService(
             }
         }
 
-        billingSettlement.SettleCancelledPetInMemory(booking, pet, serverCompletedIds, request.SoDemDaO, now);
+        try
+        {
+            billingSettlement.SettleCancelledPetInMemory(booking, pet, serverCompletedIds, request.SoDemDaO, now);
+        }
+        catch (InvalidOperationException)
+        {
+            return CareResult<BookingPet>.InvalidTransition("Đơn thiếu dữ liệu giá đã chốt nên chưa thể tính lại tiền.");
+        }
 
         pet.TrangThaiChamSoc = PetCareState.CANCELLED;
         pet.HuyBoiId = actor.Id;
