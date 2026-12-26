@@ -43,6 +43,9 @@ export const bookingService = service(
     "createTrackingReview",
     "listAdminReviews",
     "approvePhotoException",
+    "earlyHandoverPet",
+    "earlyReadyPet",
+    "returnCancelledPet",
   ],
   ["lookupBooking", "cancelTrackingBooking", "customerRequest", "resendTracking", "createTrackingReview"],
 );

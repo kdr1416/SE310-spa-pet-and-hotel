@@ -13,6 +13,7 @@ beforeEach(() => {
   vi.resetAllMocks(); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2035-01-01T02:00:00Z"));
   pinia = createPinia(); setActivePinia(pinia);
   useAuthStore().user = { maNhanVien: 72, vaiTro: "STAFF", isActive: true, quyen: ["CHECKIN_PERFORM"] };
+  useAuthStore().sessionStatus = "ready";
   api.getBookingOptions.mockResolvedValue({ success: true, data: { ca: [{ maCa: 7, tenCa: "Ca hiện tại", gioBatDau: "08:00", gioKetThuc: "12:00", maKhungGio: null, moNhanKhach: false }] } });
   api.getFurConditions.mockResolvedValue({ success: true, data: [{ ma: "NORMAL", ten: "Bình thường", dangHoatDong: true }] });
   api.getAssignmentCandidates.mockResolvedValue({ success: true, data: [{ maNhanVien: 44, tenNhanVien: "Spa A" }] });
@@ -207,4 +208,45 @@ it("W1-E server ASSIGNMENT_UNAVAILABLE keeps per-pet error after references relo
   await wrapper.setProps({ booking: { ...wrapper.props("booking") } });
   await flushPromises();
   expect(wrapper.get('[data-testid="checkin-error-301"]').text()).toContain("không còn được phân công");
+});
+
+it("E1 sends lyDoXacMinh with xacNhanGiayHopLe when verifying vaccination without expiry", async () => {
+  const wrapper = await open();
+  await fill(wrapper);
+  await wrapper.get('[data-testid="vaccine-valid"]').setValue(true);
+  await wrapper.get('[data-testid="vaccine-verify-reason"]').setValue("Khách mang sổ giấy thiếu ngày hết hạn, đã đối chiếu");
+  await wrapper.get('[data-testid="checkin-form"]').trigger("submit");
+  await flushPromises();
+  expect(api.checkInPet).toHaveBeenCalledWith(expect.objectContaining({
+    maChiTietDon: 301,
+    xacNhanGiayHopLe: true,
+    lyDoXacMinh: "Khách mang sổ giấy thiếu ngày hết hạn, đã đối chiếu",
+  }));
+});
+
+it("E1 omits lyDoXacMinh when vaccination checkbox is unchecked", async () => {
+  const wrapper = await open();
+  await fill(wrapper);
+  await wrapper.get('[data-testid="checkin-form"]').trigger("submit");
+  await flushPromises();
+  const payload = api.checkInPet.mock.calls[0][0];
+  expect(payload.xacNhanGiayHopLe).toBeUndefined();
+  expect("lyDoXacMinh" in payload).toBe(false);
+});
+
+it("E1 displays server error message when vaccination is expired or rejected", async () => {
+  const wrapper = await open();
+  await fill(wrapper);
+  await wrapper.get('[data-testid="vaccine-valid"]').setValue(true);
+  await wrapper.get('[data-testid="vaccine-verify-reason"]').setValue("Đã xem sổ");
+  api.checkInPet.mockRejectedValueOnce({
+    errorCode: "VALIDATION_FAILED",
+    message: "Giấy tiêm chủng đã hết hạn.",
+    errors: [{ field: "maHoSoTiemChung", message: "Giấy tiêm chủng đã hết hạn." }],
+  });
+  await wrapper.get('[data-testid="checkin-form"]').trigger("submit");
+  await flushPromises();
+  expect(wrapper.get('[role="alert"]').text()).toContain("Giấy tiêm chủng đã hết hạn.");
+  expect(wrapper.get('[data-testid="checkin-error-301"]').text()).toContain("Giấy tiêm chủng đã hết hạn.");
+  expect(wrapper.get('[data-testid="vaccine-verify-reason"]').element.value).toBe("Đã xem sổ");
 });

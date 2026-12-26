@@ -128,7 +128,8 @@
         <label v-if="form.quyetDinhGia === 'THU_GON'" class="label">Nội dung thu gọn *<textarea v-model="form.noiDungThuGon" class="field" required maxlength="1000" /></label>
         <label class="label">Ảnh tiếp nhận *<input data-testid="intake-photo" type="file" accept="image/jpeg,image/png,image/webp" required @change="setPhoto" /></label>
         <label class="label">Mã hồ sơ tiêm chủng (nếu có)<input v-model.number="form.maHoSoTiemChung" class="field" type="number" min="1" /></label>
-        <label class="flex items-start gap-2"><input v-model="form.xacNhanGiayHopLe" type="checkbox" />Đã kiểm tra giấy tiêm chủng hợp lệ</label>
+        <label class="flex items-start gap-2"><input v-model="form.xacNhanGiayHopLe" data-testid="vaccine-valid" type="checkbox" />Đã kiểm tra giấy tiêm chủng hợp lệ</label>
+        <label v-if="form.xacNhanGiayHopLe" class="label sm:col-span-2">Lý do xác minh giấy tiêm (bắt buộc nếu giấy thiếu hạn)<textarea v-model="form.lyDoXacMinh" data-testid="vaccine-verify-reason" class="field" rows="2" maxlength="1000" placeholder="Ghi rõ khi giấy tiêm thiếu ngày hết hạn..." /></label>
         <label class="flex items-start gap-2"><input v-model="form.xacNhanKhach" data-testid="consent" type="checkbox" required />Khách đã đồng thuận với dịch vụ và quyết định giá</label>
       </fieldset>
       <button type="submit" class="btn-primary" :disabled="busy || loading || reviewUncertain">{{ intakeUncertain ? 'Thử lại yêu cầu tiếp nhận' : 'Xác nhận tiếp nhận' }}</button>
@@ -477,7 +478,7 @@ const reviewDecision = ref(null);
 const intakePet = ref(null), shifts = ref([]), fur = ref([]), employees = ref([]), maCa = ref(""), loading = ref(false);
 const selectedShift = computed(() => shifts.value.find(shift => shift.maCa === maCa.value));
 let day = "", employeeSequence = 0, referencesSequence = 0;
-const blank = () => ({ canNangThucTe: null, tinhTrangLong: "", maNhanVien: "", ghiChuSucKhoe: "", quyetDinhGia: "", noiDungThuGon: "", xacNhanKhach: false, xacNhanGiayHopLe: false, maHoSoTiemChung: "", anhTiepNhan: null });
+const blank = () => ({ canNangThucTe: null, tinhTrangLong: "", maNhanVien: "", ghiChuSucKhoe: "", quyetDinhGia: "", noiDungThuGon: "", xacNhanKhach: false, xacNhanGiayHopLe: false, lyDoXacMinh: "", maHoSoTiemChung: "", anhTiepNhan: null });
 const form = ref(blank());
 function setPhoto(event) {
   const file = event.target.files?.[0];
@@ -570,9 +571,18 @@ async function checkIn() {
     }
     emit("busy", true);
     const f = form.value;
-    const response = await intake.run({ ...f, tinhTrangLong: [f.tinhTrangLong], maChiTietDon: petId,
-      maHoSoTiemChung: f.maHoSoTiemChung || undefined, xacNhanGiayHopLe: f.xacNhanGiayHopLe || undefined,
-      noiDungThuGon: f.quyetDinhGia === "THU_GON" ? f.noiDungThuGon : undefined }, bookingService.checkInPet);
+    const verifyReason = f.xacNhanGiayHopLe && typeof f.lyDoXacMinh === "string" ? f.lyDoXacMinh.trim() : "";
+    const payload = {
+      ...f,
+      tinhTrangLong: [f.tinhTrangLong],
+      maChiTietDon: petId,
+      maHoSoTiemChung: f.maHoSoTiemChung || undefined,
+      xacNhanGiayHopLe: f.xacNhanGiayHopLe || undefined,
+      noiDungThuGon: f.quyetDinhGia === "THU_GON" ? f.noiDungThuGon : undefined,
+    };
+    if (verifyReason) payload.lyDoXacMinh = verifyReason;
+    else delete payload.lyDoXacMinh;
+    const response = await intake.run(payload, bookingService.checkInPet);
     intakePet.value = null;
     const { [petId]: _, ...rest } = checkinErrors.value;
     checkinErrors.value = rest;

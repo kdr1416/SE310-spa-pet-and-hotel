@@ -395,6 +395,31 @@ function returnCancelledPet(payload) {
   });
 }
 
+function earlyReadyPet(payload) {
+  const petDetailId = requirePositiveInt(
+    payload.maChiTietDon ?? payload.id,
+    "maChiTietDon",
+    "Cần mã chi tiết thú cưng hợp lệ.",
+  );
+  if (!hasText(payload.lyDo)) {
+    throw validationError("lyDo", "Cần lý do chốt đón sớm.");
+  }
+  const maNhatKy = requirePositiveInt(
+    payload.maNhatKy,
+    "maNhatKy",
+    "Cần mã nhật ký bằng chứng đón sớm hợp lệ.",
+  );
+  if (!Array.isArray(payload.maDichVuBo)) {
+    throw validationError("maDichVuBo", "Cần danh sách mã dịch vụ sẽ bỏ.");
+  }
+  return httpClient.post(`/internal/booking-pets/${petDetailId}/early-ready`, {
+    requestId: ensureRequestId(payload),
+    lyDo: payload.lyDo.trim(),
+    maNhatKy,
+    maDichVuBo: payload.maDichVuBo,
+  });
+}
+
 // =========================================================================
 // Cụm 4: Phụ phí (E22a, E22b, E22c) & Thu hồi hóa đơn (E25)
 // =========================================================================
@@ -654,6 +679,7 @@ const operations = new Map([
   ["createTrackingReview", { mutation: true, call: createTrackingReview }],
   ["listAdminReviews", { mutation: false, call: listAdminReviews }],
   ["approvePhotoException", { mutation: true, call: approvePhotoException }],
+  ["earlyReadyPet", { mutation: true, call: earlyReadyPet }],
 ]);
 
 export function supportsSprint2Action(action) {
@@ -667,3 +693,4 @@ export function isSprint2Mutation(action) {
 export async function callSprint2Operation(action, payload = {}) {
   return operations.get(action).call(payload);
 }
+

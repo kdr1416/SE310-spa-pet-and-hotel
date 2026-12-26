@@ -331,7 +331,7 @@ function toCheckinDto(payload) {
   const tinhTrangLong = typeof furInput === "string" && /^[A-Za-z0-9_-]+$/.test(furInput)
     ? [furInput]
     : furInput;
-  const { ghiChuSucKhoe, quyetDinhGia, xacNhanKhach, noiDungThuGon, maHoSoTiemChung, xacNhanGiayHopLe } = payload;
+  const { ghiChuSucKhoe, quyetDinhGia, xacNhanKhach, noiDungThuGon, maHoSoTiemChung, xacNhanGiayHopLe, lyDoXacMinh } = payload;
 
   if (!Number.isFinite(canNangThucTe) || canNangThucTe <= 0) {
     throw validationError("canNangThucTe", "Cần cân nặng thực tế hợp lệ.");
@@ -354,11 +354,16 @@ function toCheckinDto(payload) {
   if (xacNhanKhach !== true) {
     throw validationError("xacNhanKhach", "Cần xác nhận đồng thuận của khách.");
   }
+  const trimmedVerifyReason = typeof lyDoXacMinh === "string" ? lyDoXacMinh.trim() : "";
+  if (trimmedVerifyReason.length > 1000) {
+    throw validationError("lyDoXacMinh", "Lý do xác minh tối đa 1000 ký tự.");
+  }
 
   return {
     requestId: ensureRequestId(payload),
     canNangThucTe, tinhTrangLong, maNhanVien, ghiChuSucKhoe, quyetDinhGia,
     xacNhanKhach, noiDungThuGon, maHoSoTiemChung, xacNhanGiayHopLe,
+    ...(trimmedVerifyReason ? { lyDoXacMinh: trimmedVerifyReason } : {}),
   };
 }
 
@@ -420,11 +425,32 @@ function performCareAction(payload, isUiAlias = false) {
 
 function addCareLog(payload) {
   const petId = requirePetDetailId(payload);
-  const { anh, ghiChu, canNangTheoDoi } = payload;
+  const { anh, ghiChu, canNangTheoDoi, xacNhanHoanTatSom, maNgoaiLeAnh, maDichVuDaLam } = payload;
   if (anh != null && !(anh instanceof File)) {
     throw validationError("anh", "Cần tệp ảnh nhật ký hợp lệ.");
   }
   const hasNote = hasText(ghiChu);
+  const isEarlyProof = xacNhanHoanTatSom === true;
+
+  if (isEarlyProof) {
+    const hasException = Number.isInteger(maNgoaiLeAnh) && maNgoaiLeAnh > 0;
+    if (anh == null && !hasException) {
+      throw validationError("anh", "Cần ảnh mới hoặc mã miễn ảnh đã duyệt.");
+    }
+    if (!Array.isArray(maDichVuDaLam)) {
+      throw validationError("maDichVuDaLam", "Cần danh sách mã dịch vụ đã làm (có thể rỗng).");
+    }
+    const dto = {
+      requestId: ensureRequestId(payload),
+      ghiChu: hasNote ? ghiChu : undefined,
+      canNangTheoDoi,
+      xacNhanHoanTatSom: true,
+      maDichVuDaLam,
+      ...(hasException ? { maNgoaiLeAnh } : {}),
+    };
+    return postCareMultipart(`/internal/booking-pets/${petId}/care-logs`, dto, "anh", anh);
+  }
+
   if (!hasNote && anh == null) {
     throw validationError("ghiChu", "Cần ghi chú hoặc ảnh nhật ký.");
   }

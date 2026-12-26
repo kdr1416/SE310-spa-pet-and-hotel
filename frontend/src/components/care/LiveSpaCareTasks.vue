@@ -137,12 +137,15 @@
           class="rounded-xl border border-primary-100 bg-stone-50/50 p-3 space-y-2"
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <strong class="text-sm text-slate-900">{{ svc.tenDichVu }}</strong>
+              <span v-if="svc.ngay || svc.tenCa" class="text-xs text-stone-500">
+                ({{ [svc.ngay, svc.tenCa].filter(Boolean).join(" · ") }})
+              </span>
               <StatusBadge domain="OrderServiceState" :value="svc.trangThai" />
             </div>
             <button
-              v-if="auth.can('CARE_UPDATE') && svc.laPhatSinh && !svc.thanhPhan?.length && svc.trangThai === 'CHO_THUC_HIEN' && selected.trangThai === 'IN_PROGRESS'"
+              v-if="auth.can('CARE_UPDATE') && !svc.thanhPhan?.length && svc.trangThai === 'CHO_THUC_HIEN' && selected.trangThai === 'IN_PROGRESS'"
               type="button"
               class="btn text-xs"
               :data-testid="`complete-extra-${svc.maDichVuTrongDon}`"
@@ -235,7 +238,7 @@
         </button>
       </form>
 
-      <!-- Form thêm nhật ký -->
+      <!-- Form thêm nhật ký & xác nhận đón sớm (E18) -->
       <form
         v-if="auth.can('PHOTO_UPLOAD')"
         data-testid="log-form"
@@ -252,9 +255,46 @@
             Ảnh nhật ký
             <input type="file" accept="image/jpeg,image/png,image/webp" @change="setPhoto($event, true)" />
           </label>
+          <label
+            v-if="auth.can('CARE_UPDATE') && selected.trangThai === 'IN_PROGRESS'"
+            class="flex items-start gap-2 sm:col-span-2 text-sm"
+          >
+            <input v-model="earlyProof" data-testid="early-proof-toggle" type="checkbox" />
+            <span>Xác nhận hoàn tất sớm (để quầy chốt đón sớm)</span>
+          </label>
+          <template v-if="earlyProof">
+            <div class="space-y-1 sm:col-span-2">
+              <p class="text-xs font-medium text-stone-700">Chọn các buổi lẻ đã làm (có thể để trống):</p>
+              <label
+                v-for="svc in pendingSingleServices"
+                :key="svc.maDichVuTrongDon"
+                class="flex items-center gap-2 text-sm"
+              >
+                <input
+                  v-model="doneServiceIds"
+                  type="checkbox"
+                  :value="svc.maDichVuTrongDon"
+                  :data-testid="`early-done-${svc.maDichVuTrongDon}`"
+                />
+                <span>{{ svc.tenDichVu }}</span>
+              </label>
+            </div>
+            <label class="label sm:col-span-2">
+              Mã miễn ảnh Admin duyệt (nếu không có ảnh mới)
+              <input
+                v-model.number="earlyPhotoExceptionId"
+                data-testid="early-photo-exception-id"
+                type="number"
+                min="1"
+                step="1"
+                class="field"
+                placeholder="VD: 61"
+              />
+            </label>
+          </template>
         </fieldset>
         <button class="btn" :disabled="actionBusy || logBusy || actionUncertain || itemBusy">
-          {{ logUncertain ? "Thử lại nhật ký" : "Lưu nhật ký" }}
+          {{ logUncertain ? "Thử lại nhật ký" : (earlyProof ? "Gửi xác nhận đón sớm" : "Lưu nhật ký") }}
         </button>
       </form>
 
@@ -309,6 +349,9 @@ const photo = ref(null);
 const photoExceptionId = ref(null);
 const logNote = ref("");
 const logPhoto = ref(null);
+const earlyProof = ref(false);
+const doneServiceIds = ref([]);
+const earlyPhotoExceptionId = ref(null);
 
 const actionCommand = useSpaCommand();
 const logCommand = useSpaCommand();
@@ -344,6 +387,12 @@ const actions = computed(
   () => ({ WAITING: ["START"], PAUSED: ["RESUME"], IN_PROGRESS: ["PAUSE", "READY"] }[selected.value?.trangThai] ?? []),
 );
 
+const pendingSingleServices = computed(() =>
+  (selected.value?.dichVu ?? []).filter(
+    (svc) => !svc.thanhPhan?.length && svc.trangThai === "CHO_THUC_HIEN",
+  ),
+);
+
 const canMarkReady = computed(() => {
   const services = selected.value?.dichVu ?? [];
   for (const svc of services) {
@@ -355,6 +404,7 @@ const canMarkReady = computed(() => {
   }
   return true;
 });
+
 function actionLabel(code) {
   return (
     {
@@ -393,8 +443,12 @@ function select(pet) {
   photoExceptionId.value = null;
   logNote.value = "";
   logPhoto.value = null;
+  earlyProof.value = false;
+  doneServiceIds.value = [];
+  earlyPhotoExceptionId.value = null;
   error.value = "";
 }
+
 async function load(query = {}) {
   loading.value = true;
   try {
@@ -486,21 +540,34 @@ async function perform() {
 async function addLog() {
   if (!selected.value || actionBusy.value || logBusy.value || itemBusy.value) return;
   try {
-    if (!logUncertain.value && !logNote.value.trim() && !logPhoto.value) {
+    const hasPhoto = logPhoto.value instanceof File && logPhoto.value.size > 0;
+    const hasException = Number.isInteger(earlyPhotoExceptionId.value) && earlyPhotoExceptionId.value > 0;
+    const isEarly = earlyProof.value;
+    if (!logUncertain.value && isEarly) {
+      if (!hasPhoto && !hasException) {
+        throw new Error("Cần ảnh mới hoặc mã miễn ảnh đã duyệt.");
+      }
+    } else if (!logUncertain.value && !logNote.value.trim() && !logPhoto.value) {
       throw new Error("Nhập ghi chú hoặc chọn ảnh nhật ký.");
     }
-    await logCommand.run(
-      {
-        maChiTietDon: selected.value.maChiTietDon,
-        ghiChu: logNote.value || undefined,
-        anh: logPhoto.value ?? undefined,
-      },
-      bookingService.addCareLog,
-    );
+    const payload = {
+      maChiTietDon: selected.value.maChiTietDon,
+      ghiChu: logNote.value || undefined,
+      anh: logPhoto.value ?? undefined,
+    };
+    if (isEarly) {
+      payload.xacNhanHoanTatSom = true;
+      payload.maDichVuDaLam = [...doneServiceIds.value];
+      if (!hasPhoto && hasException) payload.maNgoaiLeAnh = earlyPhotoExceptionId.value;
+    }
+    await logCommand.run(payload, bookingService.addCareLog);
     logNote.value = "";
     logPhoto.value = null;
+    earlyProof.value = false;
+    doneServiceIds.value = [];
+    earlyPhotoExceptionId.value = null;
     error.value = "";
-    message.value = "Đã lưu nhật ký.";
+    message.value = isEarly ? "Đã gửi xác nhận đón sớm." : "Đã lưu nhật ký.";
     await load();
   } catch (e) {
     await handleFailure(e);
