@@ -1140,6 +1140,10 @@ namespace PetSpa.Api.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("nhan_vien_id");
 
+                    b.Property<decimal?>("PhiChamSocMoiDem")
+                        .HasColumnType("numeric(14,0)")
+                        .HasColumnName("phi_cham_soc_moi_dem");
+
                     b.Property<DateTimeOffset?>("ReadyAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ready_at");
@@ -1195,6 +1199,10 @@ namespace PetSpa.Api.Migrations
                         .HasColumnName("updated_at")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<string>("ViecChamSoc")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("viec_cham_soc");
+
                     b.Property<DateTimeOffset?>("XacMinhTiemAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("xac_minh_tiem_at");
@@ -1239,6 +1247,8 @@ namespace PetSpa.Api.Migrations
 
                             t.HasCheckConstraint("ck_chi_tiet_don_gia_phong_chot_nonnegative", "gia_phong_chot >= 0");
 
+                            t.HasCheckConstraint("ck_chi_tiet_don_phi_cham_soc_moi_dem_nonnegative", "phi_cham_soc_moi_dem >= 0");
+
                             t.HasCheckConstraint("ck_chi_tiet_don_size_chot_values", "size_chot IN ('S', 'M', 'L', 'XL')");
 
                             t.HasCheckConstraint("ck_chi_tiet_don_size_thuc_te_values", "size_thuc_te IN ('S', 'M', 'L', 'XL')");
@@ -1259,6 +1269,10 @@ namespace PetSpa.Api.Migrations
                     b.Property<DateTimeOffset>("BatDauDuKien")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("bat_dau_du_kien");
+
+                    b.Property<int?>("CaTraId")
+                        .HasColumnType("integer")
+                        .HasColumnName("ca_tra_id");
 
                     b.Property<string>("ChinhSachSnapshot")
                         .IsRequired()
@@ -1378,6 +1392,8 @@ namespace PetSpa.Api.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_don_dat_lich");
+
+                    b.HasIndex("CaTraId");
 
                     b.HasIndex("DuyetBoiId");
 
@@ -2957,6 +2973,12 @@ namespace PetSpa.Api.Migrations
 
             modelBuilder.Entity("PetSpa.Core.Entities.Booking.DonDatLich", b =>
                 {
+                    b.HasOne("PetSpa.Core.Entities.Scheduling.KhungGioDatLich", "CaTra")
+                        .WithMany("DonDatLichCaTraItems")
+                        .HasForeignKey("CaTraId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_don_dat_lich_ca_tra_id");
+
                     b.HasOne("PetSpa.Core.Entities.Identity.NhanVien", "DuyetBoi")
                         .WithMany("DonDatLichDuyetBoiItems")
                         .HasForeignKey("DuyetBoiId")
@@ -2988,6 +3010,8 @@ namespace PetSpa.Api.Migrations
                         .HasForeignKey("TaoBoiId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_don_dat_lich_tao_boi_id");
+
+                    b.Navigation("CaTra");
 
                     b.Navigation("DuyetBoi");
 
@@ -3441,6 +3465,8 @@ namespace PetSpa.Api.Migrations
             modelBuilder.Entity("PetSpa.Core.Entities.Scheduling.KhungGioDatLich", b =>
                 {
                     b.Navigation("DichVuTrongDonKhungGioItems");
+
+                    b.Navigation("DonDatLichCaTraItems");
 
                     b.Navigation("DonDatLichKhungGioItems");
                 });

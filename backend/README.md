@@ -4,7 +4,7 @@ Task 12 / Issue #25 bổ sung [Staging runbook](#staging-runbook--issue-25) bên
 
 - Core: 17 enums, 34 entities after S3-00; no EF dependency.
 - Api/Data: one configuration per entity, PetSpaDbContext and a connectionless design-time factory.
-- Migrations: InitialCoreSchema, AmendTinhTrangLongToJsonb, Sprint3EnterpriseReadiness and snapshot; S3-00 verification applies migrations only to isolated local test databases.
+- Migrations: InitialCoreSchema, AmendTinhTrangLongToJsonb, Sprint3EnterpriseReadiness, AmendHotelDayStay and snapshot; S3-00 verification applies migrations only to isolated local test databases.
 
 ## Local verification
 

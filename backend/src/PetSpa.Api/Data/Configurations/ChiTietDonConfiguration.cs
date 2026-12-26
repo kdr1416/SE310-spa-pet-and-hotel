@@ -21,6 +21,7 @@ public sealed class ChiTietDonConfiguration : IEntityTypeConfiguration<ChiTietDo
             table.HasCheckConstraint("ck_chi_tiet_don_size_chot_values", "size_chot IN ('S', 'M', 'L', 'XL')");
             table.HasCheckConstraint("ck_chi_tiet_don_gia_phong_cam_ket_nonnegative", "gia_phong_cam_ket >= 0");
             table.HasCheckConstraint("ck_chi_tiet_don_gia_phong_chot_nonnegative", "gia_phong_chot >= 0");
+            table.HasCheckConstraint("ck_chi_tiet_don_phi_cham_soc_moi_dem_nonnegative", "phi_cham_soc_moi_dem >= 0");
             table.HasCheckConstraint("ck_chi_tiet_don_can_nang_khai_bao_positive", "can_nang_khai_bao > 0");
         });
         builder.HasKey(e => e.Id).HasName("pk_chi_tiet_don");
@@ -34,6 +35,8 @@ public sealed class ChiTietDonConfiguration : IEntityTypeConfiguration<ChiTietDo
         builder.Property(e => e.GiaPhongCamKet).HasColumnName("gia_phong_cam_ket").HasColumnType("numeric(14,0)").IsRequired(false);
         builder.Property(e => e.GiaPhongChot).HasColumnName("gia_phong_chot").HasColumnType("numeric(14,0)").IsRequired(false);
         builder.Property(e => e.SoDemChot).HasColumnName("so_dem_chot").HasColumnType("integer").IsRequired(false);
+        builder.Property(e => e.PhiChamSocMoiDem).HasColumnName("phi_cham_soc_moi_dem").HasColumnType("numeric(14,0)").IsRequired(false);
+        builder.Property(e => e.ViecChamSoc).HasColumnName("viec_cham_soc").HasColumnType("jsonb").IsRequired(false);
         builder.Property(e => e.CheckInAt).HasColumnName("check_in_at").HasColumnType("timestamp with time zone").IsRequired(false);
         builder.Property(e => e.BanGiaoAt).HasColumnName("ban_giao_at").HasColumnType("timestamp with time zone").IsRequired(false);
         builder.Property(e => e.TraLaiAt).HasColumnName("tra_lai_at").HasColumnType("timestamp with time zone").IsRequired(false);
