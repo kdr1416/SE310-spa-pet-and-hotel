@@ -278,6 +278,15 @@ it("renders no h1 of its own and keeps a heading hierarchy under the layout titl
 });
 
 // QA-W3-01: key facts stay visible without a separate narrow column.
+it("does not say Chưa thử for a sent email with zero attempts", async () => {
+  api.list.mockResolvedValue(page([{ ...sent, soLanThu: 0 }]));
+  const wrapper = await openView();
+  const row = wrapper.get("tbody tr");
+  expect(row.text()).toContain("Đã gửi");
+  expect(row.text()).not.toMatch(/Chưa thử|Đã thử 0 lần/);
+  wrapper.unmount();
+});
+
 it("shows the email type with its order, a Vietnamese error message with the technical code, and the attempts", async () => {
   api.list.mockResolvedValue(page([dead, { ...dead, id: 13, maDon: null, loiCuoi: "SMTP_X", soLanThu: 0, trangThai: "PENDING", choPhepGuiLai: false }, sent]));
   const wrapper = await openView();

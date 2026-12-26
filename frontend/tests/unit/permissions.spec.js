@@ -69,5 +69,6 @@ describe("permissions (Cụm 6 — Sprint 2 live guards)", () => {
     expect(resolveHomeRoute({ maNhanVien: 3, vaiTro: "STAFF", dangHoatDong: true, quyen: ["CARE_UPDATE"] })).toBe("/staff/care-tasks");
     expect(resolveHomeRoute({ maNhanVien: 4, vaiTro: "STAFF", dangHoatDong: true, quyen: ["SCHEDULE_REGISTER"] })).toBe("/staff/dashboard");
     expect(resolveHomeRoute({ maNhanVien: 5, vaiTro: "STAFF", dangHoatDong: true, quyen: [] })).toBe("/staff/settings");
+    expect(resolveHomeRoute({ maNhanVien: 5, vaiTro: "STAFF", dangHoatDong: true, quyen: ["REPORT_READ"] })).toBe("/staff/reports");
   });
 });

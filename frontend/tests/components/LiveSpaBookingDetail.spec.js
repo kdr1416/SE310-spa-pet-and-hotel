@@ -371,6 +371,7 @@ describe("E1 LiveSpaBookingDetail — cancel-extra, E42 bank/late receipt, Hotel
 
     const admin = mountDetail(booking, "ADMIN", ["EARLY_HANDOVER_APPROVE", "PET_HANDOVER", "PET_CANCEL_LINE"]);
     await admin.get('[data-testid="early-handover-101"]').trigger("click");
+    expect(admin.get('[data-testid="dialog-stub"]').text()).toContain("sẵn sàng bàn giao");
     await admin.get('[data-testid="dialog-stub"] textarea').setValue("Nhận sớm Milo");
     await admin.get('[data-testid="dialog-stub"] form').trigger("submit");
     await flushPromises();

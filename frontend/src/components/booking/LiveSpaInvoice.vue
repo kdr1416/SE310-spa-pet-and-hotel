@@ -44,7 +44,7 @@
       <p>Tổng: {{ money(invoice.tongTien) }} · Cọc khấu trừ: {{ money(invoice.cocKhauTru) }} · Còn phải trả: {{ money(invoice.conPhaiTra) }}</p>
 
       <p v-if="isZeroDuePaid" data-testid="zero-due-notice" role="status" class="text-sm font-semibold text-emerald-800">
-        Cọc đã khấu trừ đủ — hóa đơn tự động xác nhận PAID, không cần thu thêm.
+        Tiền cọc đã đủ để thanh toán hóa đơn. Không cần thu thêm.
       </p>
 
       <template v-if="invoice.trangThai !== 'REVOKED' && !isZeroDuePaid">

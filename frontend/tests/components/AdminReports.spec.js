@@ -208,6 +208,7 @@ describe("AdminReportsView (AC7.7 & AC7.8)", () => {
     await flushPromises();
 
     const tab = wrapper.get('[data-testid="revenue-report-tab"]');
+    expect(tab.html()).not.toMatch(/\b(?:PAID|UNPAID)\b|paid_at/);
     expect(tab.html()).not.toMatch(/[−-]\s*hoàn cọc/i);
     expect(tab.text()).toMatch(/thu cọc \+ thu hóa đơn/i);
     expect(tab.html()).toContain("Thu cọc + Thu hóa đơn");
@@ -505,7 +506,8 @@ describe("Wave 3 reports", () => {
     expect(getCustomers).toHaveBeenLastCalledWith({ tuNgay: "2026-12-06", denNgay: "2026-12-12" });
     expect(wrapper.find('[data-testid="filter-nhom"]').exists()).toBe(false);
     expect(wrapper.get('[aria-label="Số khách mới và khách quay lại"]').exists()).toBe(true);
-    expect(wrapper.get('[data-testid="customers-tooltip-khachMoi"]').attributes("title")).toContain("PAID");
+    expect(wrapper.get('[data-testid="customers-tooltip-khachMoi"]').attributes("title")).toContain("đã thanh toán");
+    expect(wrapper.html()).not.toMatch(/\b(?:PAID|UNPAID)\b|paid_at/);
     const suggestionTooltip = wrapper.get('[data-testid="customers-tooltip-datNguongDeXuat"]').attributes("aria-label");
     expect(suggestionTooltip).toContain("no-show + số lần khách hủy");
     expect(suggestionTooltip).toContain("< 24 giờ");

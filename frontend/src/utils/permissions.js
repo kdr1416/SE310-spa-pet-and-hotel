@@ -102,6 +102,7 @@ export function resolveHomeRoute(user) {
   if (canAccess(user, "BOOKING_READ")) return "/staff/overview";
   if (canAccess(user, "CARE_UPDATE")) return "/staff/care-tasks";
   if (canAccess(user, "SCHEDULE_SELF")) return "/staff/dashboard";
+  if (canAccess(user, "REPORT_VIEW")) return "/staff/reports";
   return "/staff/settings";
 }
 
