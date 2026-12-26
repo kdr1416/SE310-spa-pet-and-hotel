@@ -76,10 +76,10 @@
     @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-stone-200 bg-white px-4 py-2 text-sm font-bold text-slate-700 transition-colors hover:bg-stone-50;
   }
   .btn-primary {
-    @apply btn border-transparent bg-sunset text-white shadow-warm-md hover:shadow-warm-lg hover:scale-[1.01] active:scale-[0.99] font-extrabold;
+    @apply btn border-transparent bg-primary-600 hover:bg-primary-700 text-white shadow-warm-md hover:shadow-warm-lg hover:scale-[1.01] active:scale-[0.99] font-extrabold;
   }
   .btn-accent {
-    @apply btn border-transparent bg-sunset text-white shadow-warm-md hover:shadow-warm-lg hover:scale-[1.01] active:scale-[0.99] font-extrabold;
+    @apply btn border-transparent bg-primary-600 hover:bg-primary-700 text-white shadow-warm-md hover:shadow-warm-lg hover:scale-[1.01] active:scale-[0.99] font-extrabold;
   }
   .btn-danger {
     @apply btn border-red-200 bg-red-50 text-red-700 hover:bg-red-100;
