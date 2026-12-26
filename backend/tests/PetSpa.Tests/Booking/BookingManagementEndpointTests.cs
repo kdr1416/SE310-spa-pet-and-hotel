@@ -237,6 +237,33 @@ public sealed class BookingManagementEndpointTests
     }
 
     // N10: private care is part of the stay price, not a surcharge, so it must not block the customer's own cancellation.
+    private static async Task AssertTrackingBlockedAsync(HttpClient client, string expected)
+    {
+        var view = await DataAsync(await LookupAsync(client, Phone, TrackingCode));
+        Assert.Empty(view["hanhDongChoPhep"]!.AsArray());
+        var error = await ErrorAsync(await client.PostAsJsonAsync("/api/tracking/cancel",
+            new { requestId = Guid.NewGuid(), soDienThoai = Phone, trackingCode = TrackingCode, lyDo = "Khách bận" }),
+            HttpStatusCode.Conflict, "INVALID_TRANSITION");
+        Assert.Equal(expected, (string?)error["message"]);
+        Assert.Equal(expected, (string?)view["lyDoKhongTheHuy"]);
+    }
+
+    [Fact]
+    public async Task Tracking_ExplainsCheckIn_WhenOneOfTwoPetsWasReceived()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await using var db = fixture.Database.CreateContext();
+        var booking = await db.DonDatLichSet.Include(b => b.ChiTietDonDonDatLichItems).SingleAsync(b => b.Id == 1);
+        booking.TrangThai = BookingState.CONFIRMED;
+        booking.ChiTietDonDonDatLichItems.Single(p => p.Id == 1).CheckInAt = Now;
+        await db.SaveChangesAsync();
+        await AssertTrackingBlockedAsync(fixture.Public, "Chỉ có thể hủy lịch hẹn trước khi tiếp nhận thú cưng.");
+
+        booking.TrangThai = BookingState.IN_PROGRESS;
+        await db.SaveChangesAsync();
+        await AssertTrackingBlockedAsync(fixture.Public, "Chỉ có thể hủy lịch hẹn đang chờ duyệt hoặc đã xác nhận.");
+    }
+
     [Fact]
     public async Task TrackingCancel_AllowsAStayWithPrivateCare_AndStillBlocksASurcharge()
     {
@@ -258,14 +285,15 @@ public sealed class BookingManagementEndpointTests
         Task<HttpResponseMessage> CancelAsync() => fixture.Public.PostAsJsonAsync("/api/tracking/cancel",
             new { requestId = Guid.NewGuid(), soDienThoai = Phone, trackingCode = TrackingCode, lyDo = "Khách bận" });
 
-        Assert.Empty((await DataAsync(await LookupAsync(fixture.Public, Phone, TrackingCode)))["hanhDongChoPhep"]!.AsArray());
-        await ErrorAsync(await CancelAsync(), HttpStatusCode.Conflict, "INVALID_TRANSITION");
+        await AssertTrackingBlockedAsync(fixture.Public, "Lịch hẹn còn phụ phí hiệu lực. Vui lòng liên hệ PetSpa để được hỗ trợ.");
         fee.HuyAt = Now;
         await db.SaveChangesAsync();
         fixture.Clock.Now = Now.AddHours(1).AddMinutes(1);
-        await ErrorAsync(await CancelAsync(), HttpStatusCode.Conflict, "INVALID_TRANSITION");
+        await AssertTrackingBlockedAsync(fixture.Public, "Khách hàng chỉ có thể tự hủy lịch hẹn trước giờ hẹn ít nhất 2 giờ.");
         fixture.Clock.Now = Now.AddHours(1);
         var view = await DataAsync(await LookupAsync(fixture.Public, Phone, TrackingCode));
+        Assert.True(view.AsObject().ContainsKey("lyDoKhongTheHuy"));
+        Assert.Null(view["lyDoKhongTheHuy"]);
         Assert.Equal(50_000m, (decimal?)view["thuCung"]![0]!["chamSocRieng"]!["phiMoiDem"]);
         Assert.Equal(["CANCEL"], view["hanhDongChoPhep"]!.AsArray().Select(action => (string?)action));
 

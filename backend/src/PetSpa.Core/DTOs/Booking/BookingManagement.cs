@@ -50,4 +50,5 @@ public sealed record TrackingResponse(
     DepositDto? TienCoc,
     IReadOnlyList<string> HanhDongChoPhep,
     int? MaKhungGioTra = null,
-    string? TenCaTra = null);
+    string? TenCaTra = null,
+    string? LyDoKhongTheHuy = null);

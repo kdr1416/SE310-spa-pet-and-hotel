@@ -75,18 +75,14 @@ public sealed class TrackingService(
                 log.AnhUrl = url;
             }
 
-            var now = clock.GetUtcNow();
+            var blockReason = CancelBlockReason(booking, clock.GetUtcNow());
             var actions = new List<string>();
-            var canCancel = booking.TrangThai is (BookingState.PENDING or BookingState.CONFIRMED) &&
-                            booking.BatDauDuKien - now >= TimeSpan.FromHours(2) &&
-                            booking.PhuPhiDonDatLichItems.All(fee => fee.HuyAt is not null) &&
-                            !booking.ChiTietDonDonDatLichItems.Any(pet => pet.CheckInAt.HasValue || pet.CheckInBoiId.HasValue);
-            if (canCancel)
+            if (blockReason is null)
                 actions.Add("CANCEL");
 
             var response = new TrackingResponse(display.MaDon, display.TrackingCode, display.TrangThai,
                 display.BatDauDuKien, display.KetThucDuKien, display.TongTamTinh, display.ThuCung,
-                display.HoaDon, display.TienCoc, actions, display.MaKhungGioTra, display.TenCaTra);
+                display.HoaDon, display.TienCoc, actions, display.MaKhungGioTra, display.TenCaTra, blockReason);
             return (ApiResponse<TrackingResponse>.Ok(response), null);
         }
         catch (NpgsqlException exception) when (exception.IsTransient)
@@ -97,6 +93,19 @@ public sealed class TrackingService(
         {
             return (TemporaryFailure(), null);
         }
+    }
+
+    private static string? CancelBlockReason(DonDatLich booking, DateTimeOffset now)
+    {
+        if (booking.TrangThai is not (BookingState.PENDING or BookingState.CONFIRMED))
+            return "Chỉ có thể hủy lịch hẹn đang chờ duyệt hoặc đã xác nhận.";
+        if (booking.ChiTietDonDonDatLichItems.Any(p => p.CheckInAt.HasValue || p.CheckInBoiId.HasValue))
+            return "Chỉ có thể hủy lịch hẹn trước khi tiếp nhận thú cưng.";
+        if (booking.BatDauDuKien - now < TimeSpan.FromHours(2))
+            return "Khách hàng chỉ có thể tự hủy lịch hẹn trước giờ hẹn ít nhất 2 giờ.";
+        if (booking.PhuPhiDonDatLichItems.Any(fee => fee.HuyAt is null))
+            return "Lịch hẹn còn phụ phí hiệu lực. Vui lòng liên hệ PetSpa để được hỗ trợ.";
+        return null;
     }
 
     public async Task<(ApiResponse<BookingResponse> Response, int? RetryAfterSeconds)> CancelAsync(
@@ -141,17 +150,11 @@ public sealed class TrackingService(
                 return (ApiResponse<BookingResponse>.Fail("Không tìm thấy lịch hẹn với thông tin đã nhập.", "TRACKING_NOT_FOUND"), null);
 
             var now = clock.GetUtcNow();
-            if (booking.TrangThai is not (BookingState.PENDING or BookingState.CONFIRMED))
-                return (ApiResponse<BookingResponse>.Fail("Chỉ có thể hủy lịch hẹn đang chờ duyệt hoặc đã xác nhận.", "INVALID_TRANSITION"), null);
+            var blockReason = CancelBlockReason(booking, now);
+            if (blockReason is not null)
+                return (ApiResponse<BookingResponse>.Fail(blockReason, "INVALID_TRANSITION"), null);
 
             var pets = booking.ChiTietDonDonDatLichItems;
-            if (pets.Any(p => p.CheckInAt.HasValue || p.CheckInBoiId.HasValue))
-                return (ApiResponse<BookingResponse>.Fail("Chỉ có thể hủy lịch hẹn trước khi tiếp nhận thú cưng.", "INVALID_TRANSITION"), null);
-
-            if (booking.BatDauDuKien - now < TimeSpan.FromHours(2))
-                return (ApiResponse<BookingResponse>.Fail("Khách hàng chỉ có thể tự hủy lịch hẹn trước giờ hẹn ít nhất 2 giờ.", "INVALID_TRANSITION"), null);
-            if (booking.PhuPhiDonDatLichItems.Any(fee => fee.HuyAt is null))
-                return (ApiResponse<BookingResponse>.Fail("Lịch hẹn còn phụ phí hiệu lực. Vui lòng liên hệ PetSpa để được hỗ trợ.", "INVALID_TRANSITION"), null);
 
             var allocations = pets.SelectMany(pet => pet.DichVuTrongDonChiTietDonItems)
                 .Where(service => service.TrangThai != OrderServiceState.HUY)
