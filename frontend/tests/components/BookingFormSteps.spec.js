@@ -454,24 +454,78 @@ describe("private care", () => {
     await by(wrapper, "care-UONG_THUOC").setValue(true);
     await next(wrapper);
     expect(currentStep(wrapper)).toContain("Bé");
-    expect(wrapper.get('[role="alert"]').text()).toContain("Milo: Ghi tên thuốc, liều và giờ uống");
+    const name = by(wrapper, "medicine-name");
+    const dose = by(wrapper, "medicine-dose");
     const note = by(wrapper, "medicine-note");
     expect(note.attributes("maxlength")).toBe("500");
-    expect(note.attributes("aria-invalid")).toBe("true");
-    await note.setValue(" Amoxicillin 1 viên sau ăn ");
+    for (const [field, message] of [[name, "Nhập tên thuốc."], [dose, "Nhập liều và giờ uống."]]) {
+      expect(field.attributes("required")).toBeDefined();
+      expect(field.attributes("aria-invalid")).toBe("true");
+      expect(wrapper.get("#" + field.attributes("aria-describedby")).text()).toBe(message);
+    }
+    await name.setValue(" Amoxicillin ");
+    await dose.setValue("   ");
+    await next(wrapper);
+    expect(name.attributes("aria-invalid")).toBeUndefined();
+    expect(dose.attributes("aria-invalid")).toBe("true");
+    await dose.setValue(" 1 viên sau ăn ");
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    await settle();
+    expect(sentPets()[0].chamSocRieng.ghiChuThuoc).toBe("Amoxicillin · 1 viên sau ăn");
+    await note.setValue(" Trộn vào pate ");
     await next(wrapper);
     await settle();
     for (const [field, value] of Object.entries({ name: "Lan", phone: "0912345678", email: "lan@example.test" })) await by(wrapper, field).setValue(value);
     await next(wrapper);
     expect(api.createCustomerBooking.mock.calls[0][0].thuCung[0].chamSocRieng)
-      .toEqual({ viec: ["DAO_CHOI", "UONG_THUOC"], ghiChuThuoc: "Amoxicillin 1 viên sau ăn" });
+      .toEqual({ viec: ["DAO_CHOI", "UONG_THUOC"], ghiChuThuoc: "Amoxicillin · 1 viên sau ăn · Trộn vào pate" });
+  });
+
+  it("requires a nonblank medicine name on the correct pet", async () => {
+    const wrapper = await open();
+    await chooseHotel(wrapper, week);
+    await click(wrapper, "room-more-2");
+    await next(wrapper);
+    const fields = id => wrapper.findAll(`[data-testid="${id}"]`);
+    for (const [i, name] of ["Milo", "Nâu"].entries()) {
+      await fields("pet-name")[i].setValue(name);
+      await fields("weight")[i].setValue("4");
+      await fields("care-UONG_THUOC")[i].setValue(true);
+      await fields("medicine-name")[i].setValue(i ? "   " : "Thuốc A");
+      await fields("medicine-dose")[i].setValue("Theo đơn buổi sáng");
+    }
+    await next(wrapper);
+    expect(fields("medicine-name")[0].attributes("aria-invalid")).toBeUndefined();
+    expect(fields("medicine-name")[1].attributes("aria-invalid")).toBe("true");
+    expect(wrapper.get('[role="alert"]').text()).toContain("Nâu: Nhập tên thuốc.");
+    await wrapper.get('[role="alert"] a').trigger("click");
+    await flushPromises();
+    expect(document.activeElement).toBe(fields("medicine-name")[1].element);
+  });
+
+  it("counts separators in the combined 500 character limit without truncating", async () => {
+    const wrapper = await openPets(week);
+    await by(wrapper, "care-UONG_THUOC").setValue(true);
+    await by(wrapper, "medicine-name").setValue("A");
+    await by(wrapper, "medicine-dose").setValue("B");
+    const note = by(wrapper, "medicine-note");
+    await note.setValue("x".repeat(493));
+    await next(wrapper);
+    expect(note.attributes("aria-invalid")).toBe("true");
+    expect(wrapper.get("#" + note.attributes("aria-describedby")).text()).toContain("500");
+    await note.setValue("x".repeat(492));
+    await settle();
+    expect(sentPets()[0].chamSocRieng.ghiChuThuoc).toBe("A · B · " + "x".repeat(492));
+    await next(wrapper);
+    expect(currentStep(wrapper)).not.toContain("Bé");
   });
 
   it("counts one fee for several tasks and keeps the note as instructions without medicine", async () => {
     const wrapper = await openPets({ from: "2035-01-01-1", to: "2035-01-03" });
     expect(by(wrapper, "estimate-total").text()).toContain("500.000");
     await by(wrapper, "care-UONG_THUOC").setValue(true);
+    await by(wrapper, "medicine-name").setValue("Thuốc A");
+    await by(wrapper, "medicine-dose").setValue("Theo đơn");
     await by(wrapper, "medicine-note").setValue("Hạt cho bé dạ dày");
     await by(wrapper, "care-UONG_THUOC").setValue(false);
     expect(by(wrapper, "medicine-note").exists()).toBe(false);
@@ -480,6 +534,9 @@ describe("private care", () => {
     expect(by(wrapper, "estimate-total").text()).toContain("600.000");
     await settle();
     expect(sentPets()[0].chamSocRieng).toEqual({ viec: ["AN_RIENG", "THEO_DOI_SAT"], ghiChuThuoc: "Hạt cho bé dạ dày" });
+    await by(wrapper, "medicine-note").setValue("x".repeat(500));
+    await settle();
+    expect(sentPets()[0].chamSocRieng.ghiChuThuoc).toHaveLength(500);
     await by(wrapper, "medicine-note").setValue(" ");
     await settle();
     expect(sentPets()[0].chamSocRieng).toEqual({ viec: ["AN_RIENG", "THEO_DOI_SAT"] });
@@ -502,13 +559,14 @@ describe("parts of a pet", () => {
     expect(spaOnly.get('[id$="-services"]').element.tagName).toBe("FIELDSET");
   });
 
-  it("moves to the medicine note from the error link", async () => {
+  it("moves to the missing dose from the error link", async () => {
     const wrapper = await openPets(week);
     await by(wrapper, "care-UONG_THUOC").setValue(true);
+    await by(wrapper, "medicine-name").setValue("Thuốc A");
     await next(wrapper);
     await wrapper.get('[role="alert"] a').trigger("click");
     await flushPromises();
-    expect(document.activeElement).toBe(by(wrapper, "medicine-note").element);
+    expect(document.activeElement).toBe(by(wrapper, "medicine-dose").element);
   });
 
   it("offers the allergy note and the vaccination photo", async () => {

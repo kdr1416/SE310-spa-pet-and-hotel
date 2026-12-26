@@ -137,10 +137,22 @@
                   <div class="chips">
                     <label v-for="(name, task) in CARE_TASKS" :key="task"><input v-model="pet.care.viec" type="checkbox" :value="task" :data-testid="`care-${task}`" /><span>{{ name }}</span></label>
                   </div>
+                  <template v-if="needsMedicine(pet)">
+                    <label class="f">
+                      <span>Tên thuốc *</span>
+                      <input :id="`pet-${pet.key}-medicine-name`" v-model="pet.care.tenThuoc" data-testid="medicine-name" class="field" maxlength="500" required v-bind="invalid(`pet-${pet.key}-medicine-name`)" />
+                      <span v-if="fieldErrors[`pet-${pet.key}-medicine-name`]" :id="`pet-${pet.key}-medicine-name-error`" class="fe">{{ fieldErrors[`pet-${pet.key}-medicine-name`] }}</span>
+                    </label>
+                    <label class="f">
+                      <span>Liều và giờ uống *</span>
+                      <input :id="`pet-${pet.key}-medicine-dose`" v-model="pet.care.lieuThuoc" data-testid="medicine-dose" class="field" maxlength="500" required v-bind="invalid(`pet-${pet.key}-medicine-dose`)" />
+                      <span v-if="fieldErrors[`pet-${pet.key}-medicine-dose`]" :id="`pet-${pet.key}-medicine-dose-error`" class="fe">{{ fieldErrors[`pet-${pet.key}-medicine-dose`] }}</span>
+                    </label>
+                  </template>
                   <label v-if="pet.care.viec.length" class="f">
-                    <span>{{ needsMedicine(pet) ? "Tên thuốc, liều và giờ uống *" : "Dặn dò cho người chăm" }}</span>
-                    <input :id="`pet-${pet.key}-medicine`" v-model="pet.care.ghiChuThuoc" data-testid="medicine-note" class="field" maxlength="500" :placeholder="needsMedicine(pet) ? 'Ví dụ: thuốc nhỏ tai, 2 giọt sau bữa tối' : undefined" :required="needsMedicine(pet)" v-bind="invalid(`pet-${pet.key}-medicine`)" />
-                    <span v-if="fieldErrors[`pet-${pet.key}-medicine`]" :id="`pet-${pet.key}-medicine-error`" class="fe">{{ fieldErrors[`pet-${pet.key}-medicine`] }}</span>
+                    <span>Dặn dò cho người chăm</span>
+                    <input :id="`pet-${pet.key}-medicine-note`" v-model="pet.care.ghiChuThuoc" data-testid="medicine-note" class="field" maxlength="500" v-bind="invalid(`pet-${pet.key}-medicine-note`)" />
+                    <span v-if="fieldErrors[`pet-${pet.key}-medicine-note`]" :id="`pet-${pet.key}-medicine-note-error`" class="fe">{{ fieldErrors[`pet-${pet.key}-medicine-note`] }}</span>
                   </label>
                 </fieldset>
 
@@ -346,7 +358,7 @@ const newPet = (preset = null) => ({
   roomId: "",
   hadRoom: false, // its room was taken back in step 1, so it gets the next one first
   plans: {}, // itemKey -> { gap, slots: [{ ngay, maCa } | null] }, Hotel orders only
-  care: { viec: [], ghiChuThuoc: "" },
+  care: { viec: [], tenThuoc: "", lieuThuoc: "", ghiChuThuoc: "" },
   ghiChuDiUng: preset?.ghiChuDiUng ?? "",
   savedAllergyNote: preset?.ghiChuDiUng ?? "",
   vaccinationFile: null,
@@ -404,7 +416,7 @@ const sessionIssues = computed(() => (stay.value ? planIssues(allSessions.value,
 const stepNames = computed(() => (hotelMode.value ? ["Ngày và phòng", "Bé và chăm sóc", "Liên hệ"] : ["Ngày gửi", "Bé và dịch vụ", "Liên hệ"]));
 const minutesInsufficient = computed(() => availabilityInfo.value?.phutConLai != null && intakeMinutes.value > availabilityInfo.value.phutConLai);
 const canCheck = computed(() => !intakeProblem.value && !returnProblem.value && !sessionIssues.value.length && (!hotelMode.value || hasHotel.value)
-  && pets.value.every(pet => pet.canNangKhaiBao > 0 && (petRoom(pet) || petSessions(pet).length)));
+  && pets.value.every(pet => pet.canNangKhaiBao > 0 && (petRoom(pet) || petSessions(pet).length) && !careErrors(pet).length));
 const submitDisabled = computed(() => {
   if (busy.value) return true;
   if (uncertain.value || step.value < 3) return false;
@@ -768,10 +780,30 @@ function capacityProblem({ field = "", message }) {
   const id = field === "maKhungGioTra" ? "checkout-section" : field.endsWith(".maLoaiPhong") ? "room-section" : "date-slot-section";
   return { step: 1, id, message };
 }
-const needsMedicine = pet => pet.care.viec.includes("UONG_THUOC");
+function needsMedicine(pet) {
+  return pet.care.viec.includes("UONG_THUOC");
+}
+function careNote(pet) {
+  const { tenThuoc, lieuThuoc, ghiChuThuoc } = pet.care;
+  const parts = needsMedicine(pet) ? [tenThuoc, lieuThuoc, ghiChuThuoc] : [ghiChuThuoc];
+  return parts.map(part => part.trim()).filter(Boolean).join(" · ");
+}
+function careErrors(pet) {
+  const issues = [];
+  if (!petRoom(pet) || !pet.care.viec.length) return issues;
+  if (needsMedicine(pet)) {
+    if (!pet.care.tenThuoc.trim()) issues.push(["name", "Nhập tên thuốc."]);
+    if (!pet.care.lieuThuoc.trim()) issues.push(["dose", "Nhập liều và giờ uống."]);
+  }
+  if (!issues.length && careNote(pet).length > 500) {
+    const field = pet.care.ghiChuThuoc.trim() ? "note" : "dose";
+    issues.push([field, "Tên thuốc, liều và dặn dò sau khi ghép không được vượt quá 500 ký tự."]);
+  }
+  return issues;
+}
 function privateCare(pet) {
   if (!petRoom(pet) || !pet.care.viec.length) return undefined;
-  const ghiChuThuoc = pet.care.ghiChuThuoc.trim();
+  const ghiChuThuoc = careNote(pet);
   return { viec: [...pet.care.viec], ...(ghiChuThuoc ? { ghiChuThuoc } : {}) };
 }
 
@@ -864,8 +896,10 @@ function validateForm() {
     else if (pet.canNangKhaiBao > 150) add(2, weightId, `${label}: Cân nặng tối đa 150 kg`, weightId, "Cân nặng tối đa 150 kg");
     if (!petSessions(pet).length && !petRoom(pet)) add(2, `pet-${pet.key}-services`, `${label}: Chọn ít nhất một dịch vụ.`, `pet-${pet.key}-services`, "Chọn ít nhất một dịch vụ.");
     for (const issue of sessionIssues.value.filter(({ petKey }) => petKey === pet.key)) add(2, issue.id, issue.text);
-    const medicineId = `pet-${pet.key}-medicine`;
-    if (petRoom(pet) && needsMedicine(pet) && !pet.care.ghiChuThuoc.trim()) add(2, medicineId, `${label}: Ghi tên thuốc, liều và giờ uống.`, medicineId, "Ghi tên thuốc, liều và giờ uống để KTV cho bé uống đúng.");
+    for (const [field, message] of careErrors(pet)) {
+      const id = `pet-${pet.key}-medicine-${field}`;
+      add(2, id, `${label}: ${message}`, id, message);
+    }
   });
   const contactStep = props.internalMode ? 1 : 3;
   if (!String(contact.value.hoTen ?? "").trim()) add(contactStep, "contact-name", "Nhập họ tên.", "contact-name", "Nhập họ tên.");
