@@ -44,6 +44,15 @@
         </span>
       </div>
 
+      <!-- Dị ứng hồ sơ (E38) -->
+      <p
+        data-testid="care-allergy-note"
+        class="rounded-xl border border-amber-200 bg-amber-50/60 px-2.5 py-1.5 text-xs text-amber-900"
+      >
+        <strong>Dị ứng:</strong> {{ allergyNote }}
+      </p>
+
+      <!-- Sức khỏe lúc tiếp nhận (E38) -->
       <p
         v-if="healthNote"
         data-testid="care-health-note"
@@ -72,11 +81,15 @@
         </span>
       </div>
 
-      <!-- Thông tin ca, người phụ trách và đếm ngược MocCuoiCa -->
+      <!-- Thông tin ca, người phụ trách, ngày trả Hotel và đếm ngược MocCuoiCa -->
       <div class="space-y-1 rounded-xl bg-stone-50 px-3 py-2 text-xs text-stone-600">
         <div v-if="shiftDisplay" class="flex items-center justify-between gap-2">
           <span class="font-medium text-stone-500">Ca thực hiện:</span>
           <span class="font-semibold text-slate-800">{{ shiftDisplay }}</span>
+        </div>
+        <div v-if="pet.ngayTraHotel" data-testid="care-hotel-checkout" class="flex items-center justify-between gap-2">
+          <span class="font-medium text-stone-500">Ngày trả phòng:</span>
+          <span class="font-semibold text-slate-800">{{ pet.ngayTraHotel }}</span>
         </div>
         <div class="flex items-center justify-between gap-2">
           <span class="font-medium text-stone-500">Phụ trách:</span>
@@ -146,8 +159,13 @@ const serviceChips = computed(() => {
     });
 });
 
-// The care-task DTO has no allergy field; the CHECK_IN log carries the intake health note.
-const healthNote = computed(() => props.pet.nhatKy?.find(log => log.loaiNhatKy === "CHECK_IN")?.ghiChu?.trim() || "");
+const allergyNote = computed(() => props.pet.ghiChuDiUng?.trim() || "Chưa ghi nhận");
+const healthNote = computed(
+  () =>
+    props.pet.ghiChuSucKhoe?.trim() ||
+    props.pet.nhatKy?.find((log) => log.loaiNhatKy === "CHECK_IN")?.ghiChu?.trim() ||
+    "",
+);
 const roomLabel = computed(() => {
   if (props.pet.tenLoaiPhong) return props.pet.tenLoaiPhong;
   if (props.pet.maLoaiPhong) return "Phòng lưu trú";

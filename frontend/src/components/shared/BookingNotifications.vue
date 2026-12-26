@@ -1,5 +1,5 @@
 <template>
-  <div v-if="auth.can('BOOKING_MANAGE')" class="relative">
+  <div v-if="!isCareRoute && auth.can('BOOKING_MANAGE')" class="relative">
     <button class="btn relative" type="button" :aria-expanded="open" aria-controls="new-bookings" @click="open = !open; refresh()">
       <Bell :size="17" aria-hidden="true" /> Đơn mới <span class="rounded-full bg-primary-100 px-2 font-bold">{{ total }}</span>
     </button>
@@ -14,53 +14,99 @@
   </div>
 </template>
 <script setup>
-import { ref, onMounted, onBeforeUnmount, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { Bell } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useWorkspaceStore } from '@/stores/workspace';
 import { bookingService } from '@/services/api/bookingService';
 import { weekdayLabel } from '@/utils/dates';
-const auth = useAuthStore(), router = useRouter(), bookings = ref([]), total = ref(0), open = ref(false), error = ref('');
+
+const auth = useAuthStore();
+const route = useRoute();
+const router = useRouter();
+const bookings = ref([]);
+const total = ref(0);
+const open = ref(false);
+const error = ref('');
 const workspace = useWorkspaceStore();
+
+const isCareRoute = computed(() =>
+  typeof route?.path === 'string' && route.path.startsWith('/staff/care-tasks'),
+);
+
 let timer, refreshTimeout, loading = false;
 let scopeEpoch = 0;
+
+function clearNotifications() {
+  scopeEpoch++;
+  bookings.value = [];
+  total.value = 0;
+  open.value = false;
+  error.value = '';
+}
+
+watch(isCareRoute, (onCare) => {
+  if (onCare) {
+    clearTimeout(refreshTimeout);
+    clearNotifications();
+  } else {
+    refresh();
+  }
+}, { flush: 'sync' });
+
 watch(() => JSON.stringify({
   id: auth.user?.maNhanVien ?? auth.user?.id, role: auth.user?.vaiTro,
   active: auth.user?.dangHoatDong ?? auth.user?.isActive, grants: [...(auth.user?.quyen ?? [])].sort(),
-}), () => { scopeEpoch++; bookings.value = []; total.value = 0; open.value = false; }, { flush: 'sync' });
+}), clearNotifications, { flush: 'sync' });
+
 async function refresh() {
-  if (loading || document.hidden) return;
+  if (isCareRoute.value || loading || document.hidden) return;
   loading = true;
   try {
     const role = auth.user?.vaiTro;
     await auth.initAuth();
-    // Verification only interrupted (network/503): keep the session; App shows the retry notice, never /login.
+    if (isCareRoute.value) { clearNotifications(); return; }
     if (auth.sessionStatus === 'unavailable') { bookings.value = []; total.value = 0; return; }
     if (!auth.isAuthenticated) { bookings.value = []; total.value = 0; await router.replace('/login'); return; }
     if (role !== auth.user.vaiTro) { open.value = false; await router.replace(auth.isAdmin ? '/admin/overview' : '/staff/overview'); }
     if (auth.can('BOOKING_MANAGE')) {
       const epoch = scopeEpoch;
       const { data } = await bookingService.getWorkspace();
-      if (epoch !== scopeEpoch) return;
+      if (epoch !== scopeEpoch || isCareRoute.value) return;
       bookings.value = data.bookings.filter((b) => b.trangThai === 'PENDING');
       total.value = data.tongSo ?? bookings.value.length;
     } else { bookings.value = []; total.value = 0; }
     error.value = '';
-  } catch (failure) { if (['FORBIDDEN', 'UNAUTHENTICATED'].includes(failure.errorCode)) { workspace.resetPrivate(); scopeEpoch++; bookings.value = []; total.value = 0; open.value = false; } error.value = 'Không tải được thông báo. Bấm để thử lại.'; }
-  finally { loading = false; }
+  } catch (failure) {
+    if (['FORBIDDEN', 'UNAUTHENTICATED'].includes(failure.errorCode)) {
+      workspace.resetPrivate();
+      clearNotifications();
+    }
+    error.value = 'Không tải được thông báo. Bấm để thử lại.';
+  } finally {
+    loading = false;
+  }
 }
+
 function debouncedRefresh() {
+  if (isCareRoute.value) return;
   clearTimeout(refreshTimeout);
   refreshTimeout = setTimeout(refresh, 300);
 }
-function storageChanged(e) { if (e.key === 'petspa_workspace_update') debouncedRefresh(); }
+
+function storageChanged(e) {
+  if (e.key === 'petspa_workspace_update') debouncedRefresh();
+}
+
 onMounted(() => {
-  refresh(); timer = setInterval(refresh, 30000);
+  if (!isCareRoute.value) refresh();
+  timer = setInterval(refresh, 30000);
   document.addEventListener('visibilitychange', refresh);
   window.addEventListener('petspa-workspace-updated', debouncedRefresh);
   window.addEventListener('storage', storageChanged);
 });
+
 onBeforeUnmount(() => {
   clearInterval(timer);
   clearTimeout(refreshTimeout);

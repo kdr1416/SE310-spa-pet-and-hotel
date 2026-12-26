@@ -150,6 +150,15 @@ function getWorkspace({ kichThuocTrang = 100, ...query }) {
   );
 }
 
+function getHotelStays({ nhom, trang = 1, kichThuocTrang = 20 } = {}) {
+  if (!["DANG_O", "NHAN_HOM_NAY", "TRA_HOM_NAY", "QUA_HAN"].includes(nhom)) {
+    throw validationError("nhom", "Nhóm lưu trú không hợp lệ.");
+  }
+  return httpClient.get("/internal/hotel-stays", {
+    params: { nhom, trang, kichThuocTrang },
+  });
+}
+
 function getInvoice({ invoiceId }) {
   if (!Number.isInteger(invoiceId) || invoiceId <= 0) {
     throw validationError("invoiceId", "Cần mã hóa đơn hợp lệ.");
@@ -464,13 +473,18 @@ function addCareLog(payload) {
 
 function handoverPet(payload) {
   const petId = requirePetDetailId(payload);
-  const { xacNhanDaNhan } = payload;
+  const { xacNhanDaNhan, traTruocQuyetToan, lyDo } = payload;
   if (xacNhanDaNhan !== true) {
     throw validationError("xacNhanDaNhan", "Cần xác nhận khách đã nhận thú cưng.");
+  }
+  const isAdvanceSettlement = traTruocQuyetToan === true;
+  if (isAdvanceSettlement && !hasText(lyDo)) {
+    throw validationError("lyDo", "Cần lý do khi trả trước quyết toán (1–1000 ký tự).");
   }
   return httpClient.post(`/internal/booking-pets/${petId}/handover`, {
     requestId: ensureRequestId(payload),
     xacNhanDaNhan,
+    ...(isAdvanceSettlement ? { traTruocQuyetToan: true, lyDo: lyDo.trim() } : {}),
   });
 }
 
@@ -534,6 +548,7 @@ const operations = new Map([
   ["createInvoice", { mutation: true, call: createInvoice }],
   ["checkoutInvoice", { mutation: true, call: checkoutInvoice }],
   ["confirmPayment", { mutation: true, call: confirmPayment }],
+  ["getHotelStays", { mutation: false, call: getHotelStays }],
 ]);
 
 export function supportsSprint1Action(action) {

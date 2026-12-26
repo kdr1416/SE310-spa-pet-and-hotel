@@ -4,7 +4,10 @@ import { createPinia, setActivePinia } from "pinia";
 import { expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({ getWorkspace: vi.fn() }));
 vi.mock("../../src/services/api/bookingService", () => ({ bookingService: api }));
-vi.mock("vue-router", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
+vi.mock("vue-router", () => ({
+  useRoute: () => ({ path: "/staff/bookings", query: {} }),
+  useRouter: () => ({ replace: vi.fn() }),
+}));
 import { useAuthStore } from "../../src/stores/auth";
 import { useWorkspaceStore } from "../../src/stores/workspace";
 import Notifications from "../../src/components/shared/BookingNotifications.vue";

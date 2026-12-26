@@ -222,6 +222,7 @@ const menuGroups = computed(() => {
         ...(auth.can("BOOKING_READ") ? [
           { to: "/staff/overview", label: "Tổng quan", icon: LayoutDashboard },
           { to: "/staff/bookings", label: "Danh sách lịch hẹn", icon: CalendarDays },
+          { to: "/staff/bookings?tab=stays", label: "Lưu trú", icon: CalendarDays },
         ] : []),
         ...(auth.can("CARE_UPDATE")
           ? [{ to: "/staff/care-tasks", label: "Thực hiện dịch vụ", icon: HeartHandshake }]
@@ -239,6 +240,12 @@ const menuGroups = computed(() => {
 });
 
 function isRouteActive(targetPath) {
+  if (targetPath === "/staff/bookings?tab=stays") {
+    return route.path === "/staff/bookings" && route.query.tab === "stays";
+  }
+  if (targetPath === "/staff/bookings") {
+    return route.path === "/staff/bookings" && route.query.tab !== "stays";
+  }
   if (route.path === targetPath) return true;
   if (targetPath !== "/" && route.path.startsWith(targetPath + "/")) return true;
   return false;

@@ -1,41 +1,70 @@
 <template>
   <div class="space-y-5" :aria-busy="loading">
     <h2>Lịch hẹn Spa</h2>
+    <div class="flex flex-wrap gap-2" role="tablist" aria-label="Chế độ xem quầy">
+      <button
+        type="button"
+        class="btn"
+        :class="{ 'btn-primary': viewMode === 'bookings' }"
+        data-testid="tab-bookings"
+        :disabled="detailBusy"
+        @click="switchTab('bookings')"
+      >
+        Lịch hẹn Spa
+      </button>
+      <button
+        type="button"
+        class="btn"
+        :class="{ 'btn-primary': viewMode === 'stays' }"
+        data-testid="tab-hotel-stays"
+        :disabled="detailBusy"
+        @click="switchTab('stays')"
+      >
+        Lưu trú
+      </button>
+    </div>
     <div v-if="error" role="alert" class="panel text-red-800">{{ error }}</div>
     <p v-if="message" role="status">{{ message }}</p>
-    <div class="flex flex-wrap items-end gap-3">
-      <label class="label">Trạng thái<select data-testid="status" :value="store.bookingsQuery.trangThai ?? ''" class="field" :disabled="loading || detailBusy" @change="load({ trangThai: $event.target.value || undefined })"><option value="">Tất cả</option><option v-for="state in states" :key="state" :value="state">{{ formatEnumLabel("BookingState", state) }}</option></select></label>
-      <label class="label">Từ ngày<input v-model="from" class="field" type="date" :disabled="detailBusy" /></label>
-      <label class="label">Đến ngày<input v-model="to" class="field" type="date" :disabled="detailBusy" /></label>
-      <button class="btn" :disabled="loading || detailBusy" @click="load({ tuNgay: from || undefined, denNgay: to || undefined })">Lọc ngày</button>
-      <label class="label">Tìm trong trang<input v-model="search" data-testid="booking-search" class="field" type="search" placeholder="Mã đơn, tên, SĐT, thú cưng" /></label>
-      <button class="btn" :disabled="loading || detailBusy" @click="load()">Tải lại</button>
-      <button class="btn" :aria-pressed="calendar" @click="calendar = !calendar">{{ calendar ? 'Xem danh sách' : 'Xem theo ngày' }}</button>
-      <button v-if="auth.can('BOOKING_CREATE')" class="btn-primary" data-testid="create-counter-booking" :disabled="detailBusy" @click="openCounterCreate">Tạo đơn tại quầy</button>
-    </div>
-    <div class="flex flex-wrap gap-2" role="group" aria-label="Lọc nhanh">
-      <button class="btn" data-testid="preset-today" :disabled="loading || detailBusy" @click="preset(0)">Hôm nay</button>
-      <button class="btn" data-testid="preset-tomorrow" :disabled="loading || detailBusy" @click="preset(1)">Ngày mai</button>
-      <button class="btn" data-testid="preset-pending" :disabled="loading || detailBusy" @click="presetPending">Chờ xác nhận</button>
-    </div>
-    <CustomerLookupPanel @select="applyCustomer" />
-    <p role="status">{{ store.bookingsPage.tongSo }} lịch hẹn · Trang {{ store.bookingsPage.trang }} · Đang hiển thị {{ store.bookings.length }} lịch trên trang này.</p>
-    <p v-if="calendar" class="muted">Các ngày dưới đây chỉ gồm dữ liệu của trang đã tải.</p>
-    <p v-if="loading" role="status">Đang tải lịch hẹn…</p>
-    <p v-else-if="!store.bookings.length" role="status">Không có lịch hẹn trong bộ lọc này.</p>
-    <div class="grid gap-4 md:grid-cols-2">
-      <article v-for="booking in displayed" :key="booking.maDon" class="panel space-y-3">
-        <h3>{{ booking.trackingCode }}</h3><p>{{ dateLabel(booking.date) }}<template v-if="booking.thoiGianBatDau"> · {{ localHourMinute(new Date(booking.thoiGianBatDau)) }}</template> · {{ formatEnumLabel("BookingState", booking.trangThai) }}</p>
-        <p class="break-words">{{ booking.khachHang?.tenKhachHang ?? booking.khachHang?.hoTen ?? 'Thông tin khách chưa khả dụng' }}<template v-if="booking.khachHang?.soDienThoai"> · {{ booking.khachHang.soDienThoai }}</template></p>
-        <CustomerRiskBadge :warning="booking.canhBao" :show-reason="false" />
-        <p class="break-words">{{ booking.thuCung.length }} thú cưng<template v-if="serviceNames(booking)"> · {{ serviceNames(booking) }}</template></p>
-        <button class="btn-primary" :data-testid="`open-${booking.maDon}`" :disabled="detailBusy" @click="openDetail(booking)">Chi tiết</button>
-      </article>
-    </div>
-    <div class="flex gap-3">
-      <button class="btn" :disabled="loading || detailBusy || store.bookingsPage.trang <= 1" @click="load({ trang: store.bookingsPage.trang - 1 })">Trang trước</button>
-      <button class="btn" data-testid="next-page" :disabled="loading || detailBusy || store.bookingsPage.trang * store.bookingsPage.kichThuocTrang >= store.bookingsPage.tongSo" @click="load({ trang: store.bookingsPage.trang + 1 })">Trang sau</button>
-    </div>
+    <template v-if="viewMode === 'bookings'">
+      <div class="flex flex-wrap items-end gap-3">
+        <label class="label">Trạng thái<select data-testid="status" :value="store.bookingsQuery.trangThai ?? ''" class="field" :disabled="loading || detailBusy" @change="load({ trangThai: $event.target.value || undefined })"><option value="">Tất cả</option><option v-for="state in states" :key="state" :value="state">{{ formatEnumLabel("BookingState", state) }}</option></select></label>
+        <label class="label">Từ ngày<input v-model="from" class="field" type="date" :disabled="detailBusy" /></label>
+        <label class="label">Đến ngày<input v-model="to" class="field" type="date" :disabled="detailBusy" /></label>
+        <button class="btn" :disabled="loading || detailBusy" @click="load({ tuNgay: from || undefined, denNgay: to || undefined })">Lọc ngày</button>
+        <label class="label">Tìm trong trang<input v-model="search" data-testid="booking-search" class="field" type="search" placeholder="Mã đơn, tên, SĐT, thú cưng" /></label>
+        <button class="btn" :disabled="loading || detailBusy" @click="load()">Tải lại</button>
+        <button class="btn" :aria-pressed="calendar" @click="calendar = !calendar">{{ calendar ? 'Xem danh sách' : 'Xem theo ngày' }}</button>
+        <button v-if="auth.can('BOOKING_CREATE')" class="btn-primary" data-testid="create-counter-booking" :disabled="detailBusy" @click="openCounterCreate">Tạo đơn tại quầy</button>
+      </div>
+      <div class="flex flex-wrap gap-2" role="group" aria-label="Lọc nhanh">
+        <button class="btn" data-testid="preset-today" :disabled="loading || detailBusy" @click="preset(0)">Hôm nay</button>
+        <button class="btn" data-testid="preset-tomorrow" :disabled="loading || detailBusy" @click="preset(1)">Ngày mai</button>
+        <button class="btn" data-testid="preset-pending" :disabled="loading || detailBusy" @click="presetPending">Chờ xác nhận</button>
+      </div>
+      <CustomerLookupPanel @select="applyCustomer" />
+      <p role="status">{{ store.bookingsPage.tongSo }} lịch hẹn · Trang {{ store.bookingsPage.trang }} · Đang hiển thị {{ store.bookings.length }} lịch trên trang này.</p>
+      <p v-if="calendar" class="muted">Các ngày dưới đây chỉ gồm dữ liệu của trang đã tải.</p>
+      <p v-if="loading" role="status">Đang tải lịch hẹn…</p>
+      <p v-else-if="!store.bookings.length" role="status">Không có lịch hẹn trong bộ lọc này.</p>
+      <div class="grid gap-4 md:grid-cols-2">
+        <article v-for="booking in displayed" :key="booking.maDon" class="panel space-y-3">
+          <h3>{{ booking.trackingCode }}</h3><p>{{ dateLabel(booking.date) }}<template v-if="booking.thoiGianBatDau"> · {{ localHourMinute(new Date(booking.thoiGianBatDau)) }}</template> · {{ formatEnumLabel("BookingState", booking.trangThai) }}</p>
+          <p class="break-words">{{ booking.khachHang?.tenKhachHang ?? booking.khachHang?.hoTen ?? 'Thông tin khách chưa khả dụng' }}<template v-if="booking.khachHang?.soDienThoai"> · {{ booking.khachHang.soDienThoai }}</template></p>
+          <CustomerRiskBadge :warning="booking.canhBao" :show-reason="false" />
+          <p class="break-words">{{ booking.thuCung.length }} thú cưng<template v-if="serviceNames(booking)"> · {{ serviceNames(booking) }}</template></p>
+          <button class="btn-primary" :data-testid="`open-${booking.maDon}`" :disabled="detailBusy" @click="openDetail(booking)">Chi tiết</button>
+        </article>
+      </div>
+      <div class="flex gap-3">
+        <button class="btn" :disabled="loading || detailBusy || store.bookingsPage.trang <= 1" @click="load({ trang: store.bookingsPage.trang - 1 })">Trang trước</button>
+        <button class="btn" data-testid="next-page" :disabled="loading || detailBusy || store.bookingsPage.trang * store.bookingsPage.kichThuocTrang >= store.bookingsPage.tongSo" @click="load({ trang: store.bookingsPage.trang + 1 })">Trang sau</button>
+      </div>
+    </template>
+    <HotelStayList
+      v-else
+      :initial-group="stayGroup"
+      @open-booking="openStayFromList"
+    />
     <Dialog :visible="!!selected" modal header="Chi tiết đơn" :closable="!detailBusy" :close-on-escape="!detailBusy" :style="{ width: '60rem', maxWidth: '96vw' }" @update:visible="close">
       <LiveSpaBookingDetail v-if="selected" :key="selected.maDon" :booking="selected" @changed="changed" @busy="detailBusy = $event" />
     </Dialog>
@@ -59,6 +88,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
 import { bookingService } from "@/services/api/bookingService";
 import LiveSpaBookingDetail from "./LiveSpaBookingDetail.vue";
+import HotelStayList from "./HotelStayList.vue";
 import LiveSpaBookingForm from "./LiveSpaBookingForm.vue";
 import CustomerLookupPanel from "./CustomerLookupPanel.vue";
 import CustomerRiskBadge from "./CustomerRiskBadge.vue";
@@ -66,12 +96,29 @@ import { formatEnumLabel } from "@/utils/formatters";
 import { addDays, dateLabel, localDate, localHourMinute } from "@/utils/dates";
 const store = useWorkspaceStore(), auth = useAuthStore(), route = useRoute(), router = useRouter();
 const states = ["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
+const STAY_GROUPS = ["DANG_O", "NHAN_HOM_NAY", "TRA_HOM_NAY", "QUA_HAN"];
 const loading = ref(false), error = ref(""), selected = ref(null), detailBusy = ref(false), from = ref(""), to = ref(""), calendar = ref(false), createOpen = ref(false);
 const initialPhone = ref("");
 const initialCustomerId = ref(undefined);
 const message = ref("");
+const stayGroup = computed(() =>
+  STAY_GROUPS.includes(route.query.group) ? route.query.group : "DANG_O",
+);
+const viewMode = computed(() => (route.query.tab === "stays" ? "stays" : "bookings"));
 let sequence = 0, lookupSequence = 0, detailSequence = 0;
 watch(() => store.scopeEpoch, () => { sequence++; lookupSequence++; detailSequence++; selected.value = null; createOpen.value = false; initialPhone.value = ""; initialCustomerId.value = undefined; detailBusy.value = false; loading.value = false; message.value = ""; }, { flush: "sync" });
+function switchTab(tab) {
+  if (detailBusy.value) return;
+  const query = { ...route.query };
+  if (tab === "stays") {
+    query.tab = "stays";
+    if (!STAY_GROUPS.includes(query.group)) query.group = "DANG_O";
+  } else {
+    delete query.tab;
+    delete query.group;
+  }
+  router.replace({ query });
+}
 function openCounterCreate() {
   initialPhone.value = "";
   initialCustomerId.value = undefined;
@@ -100,6 +147,13 @@ async function openDetail(booking) {
     }
   } catch (e) {
     if (current === detailSequence) error.value = e.message || "Không tải được chi tiết đơn.";
+  }
+}
+async function openStayFromList({ bookingId, petId }) {
+  if (!bookingId || detailBusy.value) return;
+  await openDetail({ maDon: bookingId, thuCung: [] });
+  if (petId && selected.value) {
+    selected.value = { ...selected.value, focusPetId: petId };
   }
 }
 async function counterCreated(created) {

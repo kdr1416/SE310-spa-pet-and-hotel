@@ -99,19 +99,16 @@
           <div class="flex flex-wrap items-center gap-3 text-xs text-stone-500">
             <span v-if="selected.canNangChot">Cân chốt: <strong>{{ selected.canNangChot }} kg</strong></span>
             <span v-if="selected.tenLoaiPhong">Phòng: <strong>{{ selected.tenLoaiPhong }}</strong></span>
-            <span v-if="selected.trackingCode" class="inline-flex items-center gap-1.5">
-              Mã tra cứu:
-              <code class="rounded bg-stone-100 px-1.5 py-0.5 font-mono font-bold text-slate-800">
-                {{ selected.trackingCode }}
-              </code>
-              <button
-                type="button"
-                class="btn !py-0.5 !px-2 text-[11px]"
-                data-testid="copy-tracking"
-                @click="copyTrackingCode(selected.trackingCode)"
-              >
-                {{ copied ? "Đã chép" : "Sao chép" }}
-              </button>
+            <span v-if="selected.ngayTraHotel" data-testid="care-selected-checkout">
+              Ngày trả phòng: <strong>{{ selected.ngayTraHotel }}</strong>
+            </span>
+          </div>
+          <div class="flex flex-wrap gap-2 pt-1 text-xs">
+            <span data-testid="care-selected-allergy" class="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">
+              <strong>Dị ứng:</strong> {{ selected.ghiChuDiUng?.trim() || "Chưa ghi nhận" }}
+            </span>
+            <span v-if="selected.ghiChuSucKhoe?.trim()" data-testid="care-selected-health" class="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-rose-900">
+              <strong>Sức khỏe lúc nhận:</strong> {{ selected.ghiChuSucKhoe.trim() }}
             </span>
           </div>
         </div>
@@ -208,7 +205,7 @@
           </label>
           <label v-if="action === 'READY'" class="label">
             Ảnh thành phẩm (bắt buộc nếu chưa có ngoại lệ ảnh)
-            <input type="file" accept="image/jpeg,image/png,image/webp" @change="setPhoto($event, false)" />
+            <input ref="readyPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" @change="setPhoto($event, false)" />
           </label>
           <label v-if="action === 'READY'" class="label">
             Mã ngoại lệ ảnh Admin duyệt (nếu không có ảnh)
@@ -253,7 +250,7 @@
           </label>
           <label class="label">
             Ảnh nhật ký
-            <input type="file" accept="image/jpeg,image/png,image/webp" @change="setPhoto($event, true)" />
+            <input ref="logPhotoInput" data-testid="log-photo-input" type="file" accept="image/jpeg,image/png,image/webp" @change="setPhoto($event, true)" />
           </label>
           <label
             v-if="auth.can('CARE_UPDATE') && selected.trangThai === 'IN_PROGRESS'"
@@ -306,7 +303,14 @@
           :key="log.maNhatKy"
           class="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-2 text-xs"
         >
-          <p class="text-slate-800">
+          <p class="flex flex-wrap items-center gap-2 text-slate-800">
+            <span
+              v-if="log.loaiNhatKy === 'CARE_EARLY_PROOF'"
+              data-testid="early-proof-badge"
+              class="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-800"
+            >
+              Bằng chứng đón sớm
+            </span>
             <strong>{{ log.ghiChu || "Cập nhật hình ảnh" }}</strong>
             <span class="text-stone-500"> · {{ formatDateTime(log.ghiNhanAt) }}</span>
           </p>
@@ -332,6 +336,7 @@ import ErrorState from "@/components/shared/ErrorState.vue";
 import LoadingState from "@/components/shared/LoadingState.vue";
 import StatusBadge from "@/components/shared/StatusBadge.vue";
 import StoredPhoto from "@/components/shared/StoredPhoto.vue";
+
 const store = useWorkspaceStore();
 const auth = useAuthStore();
 
@@ -341,14 +346,15 @@ const error = ref("");
 const errors = ref([]);
 const errorSummary = ref(null);
 const message = ref("");
-const copied = ref(false);
 
 const action = ref("");
 const note = ref("");
 const photo = ref(null);
+const readyPhotoInput = ref(null);
 const photoExceptionId = ref(null);
 const logNote = ref("");
 const logPhoto = ref(null);
+const logPhotoInput = ref(null);
 const earlyProof = ref(false);
 const doneServiceIds = ref([]);
 const earlyPhotoExceptionId = ref(null);
@@ -416,18 +422,6 @@ function actionLabel(code) {
   );
 }
 
-async function copyTrackingCode(code) {
-  try {
-    await navigator.clipboard?.writeText(code);
-    copied.value = true;
-    setTimeout(() => {
-      copied.value = false;
-    }, 2000);
-  } catch {
-    // Bỏ qua nếu môi trường test không cấp quyền clipboard
-  }
-}
-
 async function showError(e) {
   error.value = e.message || "Không thể xử lý yêu cầu.";
   errors.value = e.errors ?? [];
@@ -440,9 +434,11 @@ function select(pet) {
   action.value = ({ WAITING: "START", PAUSED: "RESUME", IN_PROGRESS: "PAUSE" })[pet.trangThai] ?? "";
   note.value = "";
   photo.value = null;
+  if (readyPhotoInput.value) readyPhotoInput.value.value = "";
   photoExceptionId.value = null;
   logNote.value = "";
   logPhoto.value = null;
+  if (logPhotoInput.value) logPhotoInput.value.value = "";
   earlyProof.value = false;
   doneServiceIds.value = [];
   earlyPhotoExceptionId.value = null;
@@ -529,6 +525,8 @@ async function perform() {
       },
       bookingService.performCareAction,
     );
+    photo.value = null;
+    if (readyPhotoInput.value) readyPhotoInput.value.value = "";
     message.value = "Đã cập nhật trạng thái.";
     error.value = "";
     await load();
@@ -563,6 +561,7 @@ async function addLog() {
     await logCommand.run(payload, bookingService.addCareLog);
     logNote.value = "";
     logPhoto.value = null;
+    if (logPhotoInput.value) logPhotoInput.value.value = "";
     earlyProof.value = false;
     doneServiceIds.value = [];
     earlyPhotoExceptionId.value = null;

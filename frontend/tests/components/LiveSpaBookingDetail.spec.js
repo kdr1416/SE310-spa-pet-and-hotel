@@ -120,6 +120,8 @@ describe("Wave2 2C receptionist detail", () => {
     financeService.confirmDepositReceipt.mockResolvedValue({ success: true, data: {} });
     bookingApi.reviewBooking.mockResolvedValue({ success: true, data: { trangThai: "CONFIRMED" } });
     const wrapper = mountDetail(makeBooking({ trangThai: "PENDING", tienCoc: { maTienCoc: 9, trangThaiYeuCau: "CHO_THU", soTienYeuCau: 100000 } }), "STAFF", ["BOOKING_APPROVE", "DEPOSIT_CONFIRM"]);
+    await wrapper.get('[data-testid="deposit-bank"]').setValue("VCB");
+    await wrapper.get('[data-testid="deposit-ref"]').setValue("TXN001");
     await wrapper.get('[data-testid="inline-deposit-form"]').trigger("submit"); await flushPromises();
     expect(wrapper.text()).toContain("Đã xác nhận thu cọc.");
     await wrapper.findAll("form").find(f => f.text().includes("Xác nhận đơn")).trigger("submit"); await flushPromises();
