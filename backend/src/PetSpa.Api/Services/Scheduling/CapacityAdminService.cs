@@ -23,7 +23,7 @@ public sealed record CapacityMutationResult<T>(
     string? ErrorCode = null,
     List<ApiErrorItem>? Errors = null);
 
-public sealed class CapacityAdminService(PetSpaDbContext db, TimeProvider clock)
+public sealed class CapacityAdminService(PetSpaDbContext db, TimeProvider clock, SpaCapacityCalculator capacity)
 {
     private const string SystemConfigPermission = "SYSTEM_CONFIG";
     private const string AuditIndex = "ix_audit_log_actor_id_hanh_dong_request_id";
@@ -92,12 +92,19 @@ public sealed class CapacityAdminService(PetSpaDbContext db, TimeProvider clock)
                     "Khoảng ngày phải từ 1 đến 31 ngày và denNgay không được trước tuNgay.");
 
             var slots = await db.KhungGioDatLichSet.AsNoTracking()
+                .Include(s => s.CaLamViec)
                 .Where(s => s.Ngay >= from && s.Ngay <= to)
                 .OrderBy(s => s.Ngay).ThenBy(s => s.CaLamViec.GioBatDau).ThenBy(s => s.CaLamViecId)
-                .Select(s => new SlotDto(s.Id, s.Ngay, s.CaLamViecId, s.MoNhanKhach, s.TongSlot, s.SlotDaDat, s.PhutDaGiu, s.TranPhut))
                 .ToListAsync(cancellationToken);
 
-            return new(200, slots, "Lấy danh sách khung giờ thành công.");
+            var capacities = await capacity.CheckAsync(slots.ConvertAll(s => new SpaSlotDemand(s, 0, 0)),
+                cancellationToken, readAsOfNow: clock.GetUtcNow());
+            var data = slots.ConvertAll(slot =>
+            {
+                var result = capacities[slot.Id];
+                return MapSlot(slot) with { PhutConLai = result.IsClosed ? 0 : result.MinutesLeft };
+            });
+            return new(200, data, "Lấy danh sách khung giờ thành công.");
         }
         catch (Exception error) when (IsTransient(error))
         {

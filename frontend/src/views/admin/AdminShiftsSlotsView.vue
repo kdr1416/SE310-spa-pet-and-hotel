@@ -1,7 +1,7 @@
 <template>
   <section class="space-y-6" :aria-busy="loading">
     <h2>Ca &amp; slot</h2>
-    <ActionFeedback :error="feedback.error" :message="feedback.message" />
+    <ActionFeedback :error="feedback.error" :message="feedback.message" :busy="slotCmd.busy.value" />
 
     <LoadingState v-if="loading" />
     <ErrorState v-else-if="loadError" :message="loadError" :retryable="true" @retry="loadAll" />
@@ -53,9 +53,11 @@
             Số ngày
             <input v-model.number="rangeInput.soNgay" name="soNgay" class="field w-24" type="number" min="1" max="31" required />
           </label>
-          <button type="submit" class="btn-primary" :disabled="slotsLoading">Xem slot</button>
+          <button type="submit" class="btn-primary" :disabled="rangeLocked">Xem slot</button>
           <p v-if="rangeError" role="alert" class="error w-full text-sm">{{ rangeError }}</p>
         </form>
+        <p v-if="slotsRefreshing" role="status" class="muted text-sm">Đang tải lại công suất ca…</p>
+        <ErrorState v-if="refreshError" :message="refreshError" :retryable="true" @retry="loadSlots({ quiet: true })" />
         <LoadingState v-if="slotsLoading" message="Đang tải slot…" />
         <ErrorState v-else-if="slotsError" :message="slotsError" :retryable="true" @retry="loadSlots" />
         <EmptyState v-else-if="!activeShifts.length" title="Chưa có ca đang hoạt động." />
@@ -65,7 +67,8 @@
           :shifts="activeShifts"
           :slots="slots"
           :holidays="holidayDays"
-          :busy="slotCmd.busy.value"
+          :busy="slotCmd.busy.value || slotsRefreshing || !!refreshError"
+          :verified="!slotsRefreshing && !refreshError && !capacityPending"
           :errors="slotErrors"
           :locked-key="lockedSlot"
           @save="requestSlotSave"
@@ -131,6 +134,9 @@ const loading = ref(true);
 const loadError = ref("");
 const slotsLoading = ref(false);
 const slotsError = ref("");
+const slotsRefreshing = ref(false);
+const refreshError = ref("");
+let slotsVersion = 0;
 const feedback = reactive({ error: "", message: "" });
 
 const today = localDate();
@@ -147,8 +153,10 @@ const displayDate = (day) => day.split("-").reverse().join("/");
 
 // Separate commands so a pending/uncertain write on one surface never resends another's payload.
 const slotCmd = useSpaCommand();
+const rangeLocked = computed(() => slotsLoading.value || slotsRefreshing.value || slotCmd.busy.value || slotCmd.uncertain.value);
 const shiftCmd = useSpaCommand();
 const holidayCmd = useSpaCommand();
+const capacityPending = computed(() => [shiftCmd, holidayCmd, slotCmd].some(cmd => cmd.busy.value || cmd.uncertain.value));
 
 function clearFeedback() {
   feedback.error = "";
@@ -178,6 +186,9 @@ async function loadSettings({ except = null } = {}) {
 
 // A quiet reload (after a save) keeps SlotGrid mounted so unsaved drafts in other cells survive.
 async function loadSlots({ quiet = false } = {}) {
+  const version = ++slotsVersion;
+  slotsRefreshing.value = quiet;
+  refreshError.value = "";
   if (!quiet) {
     slotsLoading.value = true;
     slotsError.value = "";
@@ -185,13 +196,17 @@ async function loadSlots({ quiet = false } = {}) {
   try {
     const { tuNgay, soNgay } = range.value;
     const response = await adminConfigService.getSlots({ tuNgay, denNgay: addDays(tuNgay, soNgay - 1) });
-    slots.value = response.data ?? [];
+    if (version === slotsVersion) slots.value = response.data ?? [];
   } catch (error) {
+    if (version !== slotsVersion) return;
     const message = error?.message || "Không tải được slot.";
-    if (quiet) feedback.error = message;
+    if (quiet) refreshError.value = message;
     else slotsError.value = message;
   } finally {
-    if (!quiet) slotsLoading.value = false;
+    if (version === slotsVersion) {
+      slotsLoading.value = false;
+      slotsRefreshing.value = false;
+    }
   }
 }
 
@@ -216,6 +231,7 @@ async function reloadQuietly(options) {
 }
 
 function applyRange() {
+  if (rangeLocked.value) return;
   const soNgay = rangeInput.soNgay;
   if (!Number.isFinite(dateNumber(rangeInput.tuNgay))) {
     rangeError.value = "Chọn ngày bắt đầu hợp lệ.";

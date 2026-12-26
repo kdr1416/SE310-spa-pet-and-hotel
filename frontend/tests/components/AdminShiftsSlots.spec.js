@@ -60,6 +60,60 @@ afterEach(() => {
 });
 
 describe("AdminShiftsSlotsView — slot", () => {
+  it.each([120, 0, null])("shows verified minutes independently of seats: %s", async (minutes) => {
+    const response = slots();
+    Object.assign(response.data[0], { phutConLai: minutes, slotDaDat: 10 });
+    svc.getSlots.mockResolvedValueOnce(response);
+    const wrapper = await mountView();
+    const target = cell(wrapper, "12/12/2026 – Ca sáng");
+    if (minutes === null) expect(target.text()).not.toContain("theo công suất ca");
+    else expect(target.text()).toContain(`Còn ${minutes} phút theo công suất ca`);
+  });
+
+  it("shows the saved values while a draft differs and handles a new slot", async () => {
+    const wrapper = await mountView();
+    const target = cell(wrapper, "12/12/2026 – Ca sáng");
+    const minutes = target.get('input[name="tranPhut"]');
+    await minutes.setValue("480");
+    expect(target.get('[role="status"]').text()).toContain("Chưa lưu. Đang áp dụng: 10 chỗ, 600 phút.");
+    await minutes.setValue("600");
+    expect(target.text()).not.toContain("Chưa lưu");
+    const empty = cell(wrapper, "13/12/2026 – Ca sáng");
+    await byText(empty, "button", "Tạo slot").trigger("click");
+    expect(empty.text()).toContain("Chưa tạo");
+  });
+
+  it("does not claim old values after PUT succeeds but GET fails", async () => {
+    const initial = slots();
+    initial.data[0].phutConLai = 120;
+    svc.getSlots.mockResolvedValueOnce(initial);
+    const wrapper = await mountView();
+    const target = cell(wrapper, "12/12/2026 – Ca sáng");
+    expect(target.text()).toContain("Còn 120 phút");
+    await target.get('input[name="tranPhut"]').setValue("700");
+    let finish;
+    svc.putSlot.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    svc.getSlots.mockRejectedValueOnce(new Error("Lỗi đọc ca"));
+    await byText(target, "button", "Lưu").trigger("click");
+    expect(wrapper.text()).toContain("Đang xử lý");
+    expect(target.text()).not.toContain("Đang áp dụng");
+    finish({ success: true });
+    await flushPromises();
+    expect(wrapper.text()).toContain("Lỗi đọc ca");
+    expect(target.text()).not.toContain("Đang áp dụng");
+    expect(target.text()).not.toContain("90/600");
+    expect(target.text()).not.toContain("Còn 120 phút");
+    const saved = slots();
+    saved.data[0].tranPhut = 700;
+    saved.data[0].phutConLai = 180;
+    svc.getSlots.mockResolvedValueOnce(saved);
+    await byText(wrapper, "button", "Thử lại").trigger("click");
+    await flushPromises();
+    expect(target.text()).toContain("90/700");
+    expect(target.text()).toContain("Còn 180 phút");
+    expect(target.text()).not.toContain("Chưa lưu");
+    expect(svc.putSlot).toHaveBeenCalledTimes(1);
+  });
   it("defaults to today in Vietnam and 7 days", async () => {
     await mountView();
     expect(svc.getSlots).toHaveBeenCalledWith({ tuNgay: "2026-12-12", denNgay: "2026-12-18" });
@@ -92,6 +146,24 @@ describe("AdminShiftsSlotsView — slot", () => {
     expect(target.text()).toContain("90/600");
     expect(target.get('input[name="tongSlot"]').attributes("min")).toBe("3");
     expect(target.get('input[name="tranPhut"]').attributes("min")).toBe("90");
+  });
+
+  it("keeps a new slot and its retry available when a range reload is requested after timeout", async () => {
+    svc.putSlot.mockRejectedValueOnce(new Error("Timeout")).mockResolvedValueOnce({ success: true });
+    const wrapper = await mountView();
+    const target = cell(wrapper, "13/12/2026 – Ca sáng");
+    await byText(target, "button", "Tạo slot").trigger("click");
+    await target.get('input[name="tongSlot"]').setValue("5");
+    await byText(target, "button", "Lưu").trigger("click");
+    await flushPromises();
+    await wrapper.get('form[aria-label="Chọn khoảng ngày"]').trigger("submit");
+    await flushPromises();
+    expect(svc.getSlots).toHaveBeenCalledTimes(1);
+    expect(byText(wrapper, "button", "Xem slot").attributes("disabled")).toBeDefined();
+    await byText(target, "button", "Thử lại").trigger("click");
+    await flushPromises();
+    expect(svc.putSlot.mock.calls.map(([, , body]) => [body.requestId, body.tongSlot])).toEqual([["id-1", 5], ["id-1", 5]]);
+    expect(byText(wrapper, "button", "Xem slot").attributes("disabled")).toBeUndefined();
   });
 
   it("empty cell can create slot", async () => {
@@ -140,6 +212,7 @@ describe("AdminShiftsSlotsView — slot", () => {
     await byText(target, "button", "Lưu").trigger("click");
     await flushPromises();
     const after = cell(wrapper, "12/12/2026 – Ca sáng");
+    expect(after.text()).not.toContain("Đang áp dụng");
     expect(after.get('input[name="tranPhut"]').attributes("disabled")).toBeDefined();
     expect(byText(cell(wrapper, "13/12/2026 – Ca chiều"), "button", "Tạo slot").attributes("disabled")).toBeDefined();
     await byText(after, "button", "Thử lại").trigger("click");
@@ -273,7 +346,9 @@ describe("AdminShiftsSlotsView — review nits", () => {
     await flushPromises();
     expect(svc.getSlots).toHaveBeenCalledTimes(2);
     expect(cell(wrapper, "12/12/2026 – Ca sáng").get('input[name="tranPhut"]').element.value).toBe("700");
+    expect(cell(wrapper, "12/12/2026 – Ca sáng").text()).toContain("Đang áp dụng: 10 chỗ, 600 phút.");
     expect(cell(wrapper, "13/12/2026 – Ca sáng").text()).toContain("0/10");
+    expect(cell(wrapper, "13/12/2026 – Ca sáng").text()).not.toContain("Chưa tạo");
   });
 
   it("holiday buttons stay locked while a holiday write is uncertain", async () => {

@@ -260,7 +260,7 @@ Các response scalar/object không có trường tùy ý ngoài bảng. Các ki�
 | Refund | maHoanCoc:id; maTienCoc:id; soTien:money; lyDo:text; trangThai:CHO_HOAN/DA_HOAN; hoanAt:instant hoặc null; thamChieu:text hoặc null |
 | Tracking | maDon:id; trackingCode:text; trangThai:BookingState; batDauDuKien:instant; ketThucDuKien:instant; tongTamTinh:money; thuCung:BookingPet[]; hoaDon:Invoice hoặc null; tienCoc:Deposit hoặc null; hanhDongChoPhep:text[]; lyDoKhongTheHuy:text hoặc null (null khi có CANCEL, nếu bị chặn thì cùng lý do với E09 tại thời điểm tra cứu) |
 | Shift | maCa:id; tenCa:text; gioBatDau:time; gioKetThuc:time; sucChuaPet:int; tranPhut:int; dangHoatDong:bool |
-| Slot | maKhungGio:id; ngay:date; maCa:id; moNhanKhach:bool; tongSlot:int; slotDaDat:int; phutDaGiu:int; tranPhut:int |
+| Slot | maKhungGio:id; ngay:date; maCa:id; moNhanKhach:bool; tongSlot:int; slotDaDat:int; phutDaGiu:int; tranPhut:int; phutConLai:int hoặc null. E34d trả số phút còn theo trần và KTV đủ điều kiện, loại giữ chỗ hết hạn, bằng 0 khi đóng, tắt ca hoặc nghỉ, độc lập với số chỗ. PUT E34c trả null. |
 | BookingOptions | ngay:date; ca:BookingShiftOption[] |
 | BookingShiftOption | maCa:id; tenCa:text; gioBatDau:time; gioKetThuc:time; maKhungGio:id hoặc null; moNhanKhach:bool |
 | PageBookingPet | items:CareTaskBookingPet[]; trang:int; kichThuocTrang:int; tongSo:int |

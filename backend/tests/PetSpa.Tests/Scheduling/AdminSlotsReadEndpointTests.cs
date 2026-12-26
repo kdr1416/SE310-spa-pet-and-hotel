@@ -11,6 +11,8 @@ using Microsoft.IdentityModel.Tokens;
 using PetSpa.Api.Data;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Scheduling;
+using PetSpa.Core.Entities.Billing;
+using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Entities.Scheduling;
 using PetSpa.Core.Enums;
@@ -90,6 +92,72 @@ public sealed class AdminSlotsReadEndpointTests
     }
 
     private static string Day(DateOnly day) => day.ToString("yyyy-MM-dd");
+
+    [Fact]
+    public async Task GetSlots_ReturnsMinutesLimitedByApprovedStaff()
+    {
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            SeedData(db);
+            db.QuyenSet.Add(new Quyen { MaQuyen = "CARE_UPDATE", TenQuyen = "Chăm sóc" });
+            foreach (var id in new[] { 3, 4, 5, 6 })
+            {
+                db.NhanVienSet.Add(new NhanVien { Id = id, TenDangNhap = $"ktv{id}", TenNhanVien = $"KTV {id}",
+                    VaiTro = Role.STAFF, IsActive = id != 6 });
+                db.NhanVienQuyenSet.Add(new NhanVienQuyen { NhanVienId = id, MaQuyen = "CARE_UPDATE" });
+            }
+            db.CaLamViecSet.Single(c => c.Id == 1).IsActive = false;
+            void AddSlot(int day, int shift, params int[] staff)
+            {
+                db.KhungGioDatLichSet.Add(new KhungGioDatLich
+                {
+                    Id = 100 + day, Ngay = D.AddDays(day), CaLamViecId = shift, MoNhanKhach = day != 4,
+                    TongSlot = 5, SlotDaDat = day == 7 ? 5 : 1, TranPhut = 600, PhutDaGiu = 120
+                });
+                foreach (var id in staff)
+                    db.DangKyCaSet.Add(new DangKyCa { Ngay = D.AddDays(day), CaLamViecId = shift,
+                        NhanVienId = id, TrangThai = ShiftRegistrationState.APPROVED });
+            }
+            AddSlot(1, 2, 3);
+            AddSlot(2, 2);
+            AddSlot(3, 2, 3, 4, 5);
+            AddSlot(4, 2, 3); // closed slot
+            AddSlot(5, 1, 3); // inactive shift
+            AddSlot(6, 2, 3);
+            db.NgayNghiSet.Add(new NgayNghi { Ngay = D.AddDays(6), LyDo = "Nghỉ", TaoBoiId = 1 });
+            AddSlot(7, 2, 3); // seats full
+            AddSlot(8, 2, 2, 6); // missing permission and inactive staff
+            AddSlot(9, 2, 3);
+            db.DonDatLichSet.Add(new DonDatLich
+            {
+                RequestId = Guid.NewGuid(), KhungGioId = 109, TrangThai = BookingState.PENDING,
+                TienCocDonDatLich = new TienCoc { HetHanAt = DateTimeOffset.UnixEpoch, TrangThaiYeuCau = DepositRequestState.CHO_THU },
+                ChiTietDonDonDatLichItems = [new ChiTietDon
+                {
+                    TenPetSnapshot = "Milo", DichVuTrongDonChiTietDonItems = [new DichVuTrongDon
+                    {
+                        RequestId = Guid.NewGuid(), KhungGioId = 109, TenSnapshot = "Tắm", ThoiLuongSnapshot = 60
+                    }]
+                }]
+            });
+            db.SaveChanges();
+        });
+        using var admin = CreateClient(factory, 1, Role.ADMIN);
+        var response = await admin.GetAsync($"/api/admin/slots?tuNgay={Day(D.AddDays(1))}&denNgay={Day(D.AddDays(9))}");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var slots = body.GetProperty("data").EnumerateArray().ToDictionary(s => s.GetProperty("maKhungGio").GetInt32());
+        int Minutes(int day) => slots[100 + day].GetProperty("phutConLai").GetInt32();
+        Minutes(1).Should().Be(120);
+        Minutes(2).Should().Be(0);
+        Minutes(3).Should().Be(480);
+        Minutes(4).Should().Be(0);
+        Minutes(5).Should().Be(0);
+        Minutes(6).Should().Be(0);
+        Minutes(7).Should().Be(120);
+        Minutes(8).Should().Be(0);
+        Minutes(9).Should().Be(180, "60 of the 120 held minutes have expired");
+    }
 
     [Fact]
     public async Task Anonymous_Returns401()

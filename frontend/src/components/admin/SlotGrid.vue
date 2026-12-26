@@ -20,9 +20,12 @@
             <template v-for="key in [cellKey(day, shift.maCa)]" :key="key">
               <p v-if="isHoliday(day)" class="mb-1 text-xs text-amber-900">Ngày nghỉ</p>
               <div v-if="drafts[key]" class="space-y-2">
-                <p v-if="slotOf(day, shift.maCa)" class="text-xs tabular-nums text-stone-700">
+                <p v-if="verified && slotOf(day, shift.maCa)" class="text-xs tabular-nums text-stone-700">
                   Đã đặt {{ slotOf(day, shift.maCa).slotDaDat }}/{{ slotOf(day, shift.maCa).tongSlot }} ·
                   Phút {{ slotOf(day, shift.maCa).phutDaGiu }}/{{ slotOf(day, shift.maCa).tranPhut }}
+                </p>
+                <p v-if="verified && slotOf(day, shift.maCa)?.phutConLai != null" class="muted text-xs tabular-nums">
+                  Còn {{ slotOf(day, shift.maCa).phutConLai }} phút theo công suất ca
                 </p>
                 <label class="flex items-center gap-2 text-xs">
                   <input
@@ -63,6 +66,11 @@
                   </div>
                 </div>
                 <p v-for="message in messagesOf(key)" :key="message" class="error text-xs">{{ message }}</p>
+                <p v-if="lockedKey === key" role="status" class="muted text-xs">Chưa rõ kết quả lưu.</p>
+                <p v-else-if="verified && !slotOf(day, shift.maCa)" role="status" class="muted text-xs">Chưa tạo khung giờ.</p>
+                <p v-else-if="verified && !sameDraft(drafts[key], slotToDraft(slotOf(day, shift.maCa)))" role="status" class="muted text-xs">
+                  Chưa lưu. Đang áp dụng: {{ slotOf(day, shift.maCa).tongSlot }} chỗ, {{ slotOf(day, shift.maCa).tranPhut }} phút.
+                </p>
                 <div class="flex gap-2">
                   <button v-if="lockedKey === key" type="button" class="btn-primary" :disabled="busy" @click="$emit('retry', key)">Thử lại</button>
                   <button v-else type="button" class="btn" :disabled="cellDisabled(key)" @click="save(day, shift)">Lưu</button>
@@ -88,6 +96,7 @@ const props = defineProps({
   slots: { type: Array, default: () => [] },
   holidays: { type: Array, default: () => [] },
   busy: { type: Boolean, default: false },
+  verified: { type: Boolean, default: true },
   // { [cellKey]: { [field]: message, _: message } } — server errors for a cell.
   errors: { type: Object, default: () => ({}) },
   // Cell whose save outcome is uncertain: only it may act, and only by retrying.
