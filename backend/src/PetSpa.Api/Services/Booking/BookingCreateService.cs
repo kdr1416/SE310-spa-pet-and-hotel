@@ -276,10 +276,11 @@ public sealed class BookingCreateService(
 
                 var soDemChot = (int)(request.NgayTra.DayNumber - intake.Ngay.DayNumber);
                 var returnSlot = request.MaKhungGioTra is { } maKhungGioTra ? slots[maKhungGioTra] : null;
+                var hasReturnSurcharge = soDemChot > 0 && returnSlot?.CaLamViec.GioBatDau >= LateReturnFrom;
                 var totalRooms = request.ThuCung
                     .Where(pet => pet.MaLoaiPhong.HasValue)
                     .Select(pet => StayPricing.Calculate(roomTypes[pet.MaLoaiPhong!.Value].GiaMoiDem, soDemChot,
-                        returnSlot?.CaLamViec.GioBatDau >= LateReturnFrom,
+                        hasReturnSurcharge,
                         pet.ChamSocRieng is null ? null : PrivateCareFeePerNight, SameDayAndLateReturnRate))
                     .Sum(price => price.RoomAmount + price.ReturnShiftSurcharge + price.PrivateCareAmount);
 
@@ -324,7 +325,7 @@ public sealed class BookingCreateService(
                         : combos[service.MaCombo!.Value].VaccinationRequired);
                     return new PetPolicy(pet.Id, selection.LoaiLong, selection.GhiChuDiUng, vaccinationRequired, objectPath, sizes[index]!.MaSize.ToString());
                 }).ToArray();
-                booking.ChinhSachSnapshot = JsonSerializer.Serialize(new BookingPolicy(request.GhiChu, petPolicies, response, hasHotel ? SameDayAndLateReturnRate : null), JsonOptions);
+                booking.ChinhSachSnapshot = JsonSerializer.Serialize(new BookingPolicy(request.GhiChu, petPolicies, response, hasHotel ? SameDayAndLateReturnRate : null, hasHotel ? hasReturnSurcharge : null), JsonOptions);
                 await db.SaveChangesAsync(cancellationToken);
 
                 if (proof.ChallengeIds.Length > 0)
@@ -776,7 +777,8 @@ public sealed class BookingCreateService(
     private sealed record ComponentSnapshot(int Id, string Name, int Duration, Dictionary<SizeBand, decimal> Prices);
     private sealed record RoomTypeSnapshot(int Id, string Name, decimal GiaMoiDem, int SoLuongPhong);
     private sealed record BookingPolicy(string? GhiChu, IReadOnlyList<PetPolicy> ThuCung, BookingResponse CreationResponse,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? TyLePhuThuCaTra);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? TyLePhuThuCaTra,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CoPhuThuCaTra);
     private sealed record PetPolicy(
         int MaChiTietDon, string? LoaiLong, string? GhiChuDiUng, bool YeuCauTiemChung, string? VaccinationObjectPath, string SizeCamKet);
 }

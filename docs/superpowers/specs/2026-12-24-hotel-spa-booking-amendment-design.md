@@ -123,7 +123,7 @@ Sau khi đã nhận bé, tiệm buộc dừng và Admin duyệt E47 trước ng�
 | `chi_tiet_don` | `phi_cham_soc_moi_dem` (null) | Giá chốt lúc đặt. Null là không chọn. |
 | `chi_tiet_don` | `viec_cham_soc` (null) | Danh sách việc và ghi chú thuốc. |
 
-Tỷ lệ 50% lưu vào `ChinhSachSnapshot` đã có. Dòng hóa đơn chăm sóc riêng dùng loại `HOTEL` với tên riêng, vì ràng buộc hiện tại không cần sửa và báo cáo doanh thu tự cộng vào Hotel.
+Tỷ lệ 50% (`tyLePhuThuCaTra`) và việc đơn có phụ thu ca trả hay không (`coPhuThuCaTra`) lưu vào `ChinhSachSnapshot` đã có. Hóa đơn và hủy đọc hai giá trị này, không xét lại giờ ca, vì Admin có thể sửa giờ ca sau khi khách đặt. Dòng hóa đơn chăm sóc riêng dùng loại `HOTEL` với tên riêng, vì ràng buộc hiện tại không cần sửa và báo cáo doanh thu tự cộng vào Hotel.
 
 Không lưu phí này thành phụ phí: phụ phí không được tính vào cọc, và theo FR-001 đơn còn phụ phí thì khách không tự hủy được. Cũng không lưu thành dịch vụ Spa, vì sẽ chiếm chỗ của ca Spa.
 
