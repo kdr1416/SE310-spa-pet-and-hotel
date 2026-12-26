@@ -551,3 +551,59 @@ it("Dialog hẹp khóa đóng kể cả Esc khi chưa rõ",async()=>{
   expect(w.getComponent({name:"Dialog"}).props()).toMatchObject({closable:false,closeOnEscape:false});
   expect(byId(w,"care-detail-close").element.disabled).toBe(true);
 });
+const hotel = (more={}) => row(3,{maLoaiPhong:1,ngayTraHotel:"2026-12-30",
+  dichVu:[{ngay:"2026-12-29",tenCa:"Ca chiều",maDichVuTrongDon:33,tenDichVu:"Tắm"}],...more});
+it("AC8 qua nửa đêm thẻ bị lọc vẫn thử lại được trong chi tiết",async()=>{
+  clock();
+  const w=await screen([row(1),row(2),hotel()]);
+  await click(w,"shift-Ca sáng");
+  await click(w,"open-3");
+  api.performCareAction.mockRejectedValueOnce(new Error());
+  await click(w,"act-start-3");
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(w.find("[data-testid=care-card-3]").exists()).toBe(false);
+  await click(w,"care-retry");
+  expect(api.performCareAction.mock.calls[1][0]).toEqual(api.performCareAction.mock.calls[0][0]);
+});
+it("không tích bước cuối làm mất nháp tạm dừng",async()=>{
+  clock();
+  const w=await screen([hotel({trangThai:"IN_PROGRESS",dichVu:[{...hotel().dichVu[0],ngay:"2026-12-28"}]})]);
+  await click(w,"act-pause-3");
+  await byId(w,"pause-note").setValue("chờ");
+  expect(byId(w,"complete-extra-33").element.disabled).toBe(true);
+  expect(byId(w,"pause-note").element.value).toBe("chờ");
+  await byId(w,"pause-note").trigger("keydown",{key:"Escape"});
+  expect(byId(w,"complete-extra-33").element.disabled).toBe(false);
+});
+it("AC13 Esc tìm lại nút mở khi bé đổi nhóm",async()=>{
+  clock();
+  const w=await screen([hotel()]);
+  await click(w,"open-3");
+  api.listCareTasks.mockResolvedValue(page([hotel({trangThai:"IN_PROGRESS"})]));
+  await click(w,"act-start-3");
+  await click(w,"act-pause-3");
+  await byId(w,"pause-note").setValue("chờ");
+  api.listCareTasks.mockResolvedValue(page([hotel({trangThai:"PAUSED"})]));
+  await byId(w,"action-form").trigger("submit"); await flushPromises();
+  await byId(w,"care-detail-close").trigger("keydown",{key:"Escape"});await flushPromises();
+  expect(document.activeElement).toBe(byId(w,"open-3").element);
+});
+it("AC6 AC13 trả focus về đúng nút đón sớm",async()=>{
+  clock();
+  const w=await screen([hotel({trangThai:"IN_PROGRESS",dichVu:[{...hotel().dichVu[0],ngay:"2026-12-28"}]})]);
+  byId(w,"early-open").element.focus();
+  await click(w,"early-open");
+  expect(w.get("details").element.open).toBe(true);
+  await byId(w,"early-proof-toggle").trigger("keydown",{key:"Escape"});await flushPromises();
+  expect(document.activeElement).toBe(byId(w,"early-open").element);
+});
+it("qua nửa đêm giữ lý do tạm dừng đang nhập trong chi tiết",async()=>{
+  clock();
+  const w=await screen([hotel({trangThai:"IN_PROGRESS"})]);
+  await click(w,"open-3");
+  await click(w,"act-pause-3");
+  await byId(w,"pause-note").setValue("giữ nháp");
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(w.findAll("textarea[data-testid=pause-note]")).toHaveLength(1);
+  expect(w.get("aside [data-testid=pause-note]").element.value).toBe("giữ nháp");
+});

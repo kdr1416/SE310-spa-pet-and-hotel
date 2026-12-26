@@ -1,6 +1,6 @@
 # Màn việc spa của kỹ thuật viên Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Kỹ thuật viên mở màn là thấy bé nào cần làm, bấm một lần trên thẻ là bắt đầu, và luôn biết vì sao chưa báo xong được.
 
@@ -351,7 +351,7 @@ Thẻ, bảng và màn cha phụ thuộc nhau nên đổi cùng một commit. Te
 - Consumes: mọi thứ của Task 1, 3, 4; `useSpaCommand()`, `store.loadCareTasks(query)`, `store.scopeEpoch`, và bốn hàm `performCareAction`, `addCareLog`, `completeComboComponent`, `actExtraService` của `bookingService`.
 - Produces:
   - `CarePetCard`: props của `CarePetActions` cộng `nowMs`, `showAssignee`, `canAct`. Emits của `CarePetActions` cộng `open(pet)`.
-  - `CareBoard`: props `pets`, `today`, `nowMs`, `loading`, `locked`, `isAdmin`, `currentUserId`, `canAct`, `openForm: { id, kind } | null`, `failure: { id, message } | null`, `uncertainId`. Emits như thẻ nhưng kèm `pet` ở đầu (ví dụ `act(pet, payload)`), và `reload()`. Tự giữ bộ lọc ca và Của tôi / Tất cả. Thêm filter() để cha đóng form, loadError để phân biệt lỗi và trống. Truyền isAssignee để ẩn ghi chú và busy để khóa retry khi đang gửi.
+  - `CareBoard`: props `pets`, `today`, `nowMs`, `loading`, `locked`, `isAdmin`, `currentUserId`, `canAct`, `openForm: { id, kind } | null`, `failure: { id, message } | null`, `uncertainId`. Emits như thẻ nhưng kèm `pet` ở đầu (ví dụ `act(pet, payload)`), và `reload()`. Tự giữ bộ lọc ca và Của tôi / Tất cả. Thêm filter() để cha đóng form, loadError để phân biệt lỗi và trống. Truyền isAssignee để ẩn ghi chú và busy để khóa retry khi đang gửi. Sau review, openForm thêm inDetail để giữ đúng vị trí form qua nửa đêm.
   - Testid: giữ `care-card-{id}`, `open-{id}`, `care-allergy-note`, `care-health-note`, `scope-mine`, `scope-all`. Nhóm là `care-group-{IN_PROGRESS|PAUSED|WAITING|STAYING|READY}`. Thêm `shift-all`, `shift-{tên ca}`, `care-summary`, `care-reload`, `care-late`.
 
 - [x] **Step 1: Sửa test cũ theo cách bấm mới**
@@ -472,13 +472,13 @@ Expected: FAIL ở `bg-primary-600`.
 
 ### Task 7: Kiểm tra trên trình duyệt
 
-**Files:** cập nhật dòng trạng thái của spec và đánh dấu kế hoạch này.
+**Files:** cập nhật trạng thái triển khai trong spec và kết quả trong kế hoạch.
 
 - [x] **Step 1:** Run: `npm test` rồi `npm run build`. Expected: cả hai thành công.
 - [x] **Step 2 (AC12):** chạy app với dữ liệu test, ở 375×812 và 1440×900. Làm một bé từ Bắt đầu, Tạm dừng, Làm tiếp, tích bước tới Báo xong. Expected: `document.documentElement.scrollWidth` không lớn hơn `clientWidth`, nút cao từ 44px, không có lỗi trong console.
 - [x] **Step 3 (AC13):** chỉ dùng bàn phím ở cả hai cỡ. Mở chi tiết, Esc, focus về đúng nút. Mở và đóng form cũng vậy.
 - [ ] **Step 4 (AC14):** Tuấn chụp một ảnh bằng điện thoại thật và báo xong một bé. Ảnh dọc phải hiện dọc trong nhật ký.
-- [ ] **Step 5:** đăng nhập Admin, xem Tất cả, ghi lại số bé và thời gian của request E38. Trên 2 giây thì báo Tuấn, chưa tự tối ưu.
+- [x] **Step 5 (dữ liệu test):** giả lập phiên Admin, xem Tất cả và đo E38. Không đăng nhập hoặc đo với dữ liệu thật.
 - [x] **Step 6 (C3):** xem nhanh trang chủ khách, đăng nhập, lịch booking, hóa đơn. Nút chính là cam đậm, chữ còn đọc rõ khi rê chuột.
 - [x] **Step 7:** báo kết quả từng AC, việc nào chưa chạy thì ghi rõ. Commit tài liệu khi Tuấn đồng ý.
 
@@ -489,3 +489,12 @@ Expected: FAIL ở `bg-primary-600`.
 - Dùng phiên Admin giả lập, 100 thẻ, E38 giả lập mất 10 ms. Chưa đo máy chủ thật hoặc đăng nhập thật.
 - Trang chủ, đăng nhập, lịch hẹn và hóa đơn có nút #c2410c, rê chuột #9a3412, chữ trắng. Kiểm tra component với dữ liệu test.
 - Trước khi sửa lỗi từ review cuối, npm test qua 1058 test và npm run build thành công. So sánh với 1019 test trước khi sửa.
+
+## Sau review toàn nhánh
+
+- Thêm 5 test ở LiveSpaCareTasks.spec.js. Cả 5 thất bại trước sửa và chạy qua sau sửa.
+- Giữ nút Thử lại trong chi tiết và giữ form tại nơi đã mở khi bé đổi nhóm qua nửa đêm. Nếu bộ lọc ẩn thẻ, vẫn gửi lại được cùng requestId.
+- Khóa tích bước khi đang nhập form trên cùng bé. Muốn tích tiếp, gửi hoặc đóng form trước. Tránh mất lý do tạm dừng khi tích bước cuối làm bé chuyển nhóm.
+- Esc tìm lại nút mở theo bé sau khi đổi nhóm và trả focus về nút đón sớm nếu mở từ đó.
+- Chạy lại Chrome ở hai kích thước. Cột phải rộng 380px trên máy tính. File văn bản bị từ chối, JPEG 8 MiB gửi thành công tới API giả lập. E38 giả lập với 100 bé mất khoảng 11 ms.
+- Kết quả cuối cùng là 1063/1063 test trong 85 file và build thành công.

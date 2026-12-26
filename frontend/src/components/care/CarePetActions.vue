@@ -4,7 +4,7 @@
       <button v-for="step in steps" :key="step.key" type="button" role="checkbox" :aria-checked="step.done"
         class="flex min-h-11 w-full items-center gap-3 border-t border-stone-200 text-left text-sm font-semibold disabled:text-stone-600"
         :data-testid="step.comp ? 'complete-comp-'+step.comp.maThanhPhan : 'complete-extra-'+step.svc.maDichVuTrongDon"
-        :disabled="locked || step.done || step.locked || pet.trangThai !== 'IN_PROGRESS'" @click="emit('step',step)">
+        :disabled="locked || !!form || step.done || step.locked || pet.trangThai !== 'IN_PROGRESS'" @click="emit('step',step)">
         <component :is="step.done ? CircleCheck : Square" class="shrink-0" :size="20" aria-hidden="true" />
         <span :class="{ 'line-through': step.done }">{{ step.name }} {{ step.date ? ' · ' + shortDate(step.date) : '' }}</span>
       </button>

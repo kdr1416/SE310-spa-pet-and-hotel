@@ -26,7 +26,7 @@
         <span v-for="part in svc.thanhPhan" :key="part.maThanhPhan" class="block pl-3">{{ part.tenDichVu }} · {{ formatEnumLabel('OrderServiceState',part.trangThai) }}</span>
       </p>
     </div>
-    <CarePetActions v-if="canAct && group==='STAYING'" :pet="pet" :today="today" :form="form" :locked="locked"
+    <CarePetActions v-if="canAct && (group==='STAYING' || form)" :pet="pet" :today="today" :form="form" :locked="locked"
       :busy="busy" :error="error" :uncertain="uncertain" :can-early="canLog" @act="emit('act',$event)"
       @step="emit('step',$event)" @form="emit('form',$event)" @early="showEarly" @retry="emit('retry')" />
     <div v-else-if="uncertain" role="alert">Chưa rõ máy chủ đã nhận chưa.

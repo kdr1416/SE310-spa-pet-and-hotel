@@ -6,21 +6,21 @@
       <CareBoard :key="store.scopeEpoch" :pets="store.careTasks" :today="today" :now-ms="nowMs" :loading="loading"
         :load-error="loadError" :locked="locked" :busy="busy" :is-admin="auth.isAdmin" :current-user-id="userId"
         :can-act="canAct" :can-log="canLog" :open-form="form" :selected-id="selectedId"
-        :failure="failure?.place==='actions' ? failure : null" :uncertain-id="pending?.place==='actions' ? pending.id : null"
+        :failure="failure?.place==='actions' ? failure : null" :uncertain-id="pending?.place==='actions' && !pending.inDetail ? pending.id : null"
         @act="act" @step="step" @form="setForm" @retry="retry" @open="open" @early="open($event,true)"
         @filter="clearSelection" @reload="load()" />
       <component :is="wide ? 'aside' : Dialog" v-if="selected" :key="store.scopeEpoch+'-'+selectedId"
         v-bind="wide ? {} : dialogProps" :class="wide ? 'side' : 'care-sheet'" @update:visible="!$event && close()"
         @keydown.esc="wide && close()">
         <CarePetDetail ref="detail" :pet="selected" :today="today" :locked="locked" :busy="busy"
-          :form="form?.id===selectedId ? form.kind : null" :can-act="canAct" :can-log="canLog" :open-early="early"
+          :form="form?.inDetail && form.id===selectedId ? form.kind : null" :can-act="canAct" :can-log="canLog" :open-early="early"
           :is-assignee="userId!=null && selected.maNhanVienPhuTrach===userId"
           :error="failure?.id===selectedId && failure.place==='actions' ? failure.message : ''"
           :log-error="failure?.id===selectedId && failure.place==='log' ? failure.message : ''"
-          :uncertain="pending?.id===selectedId && pending.place==='actions' && (!wide || careGroup(selected,today)==='STAYING')"
+          :uncertain="pending?.id===selectedId && pending.place==='actions' && pending.inDetail"
           :log-uncertain="pending?.id===selectedId && pending.place==='log'"
-          @close="close" @update:dirty="dirty=$event" @act="act(selected,$event)" @log="log" @step="step(selected,$event)"
-          @form="setForm(selected,$event)" @retry="retry" />
+          @close="close" @update:dirty="dirty=$event" @act="act(selected,$event,true)" @log="log" @step="step(selected,$event,true)"
+          @form="setForm(selected,$event,true)" @retry="retry" />
       </component>
     </div>
     <div v-if="page.tongSo>page.kichThuocTrang" class="flex flex-wrap items-center gap-2 text-sm">
@@ -39,7 +39,6 @@ import { useAuthStore } from "@/stores/auth";
 import { bookingService } from "@/services/api/bookingService";
 import { useSpaCommand } from "@/composables/useSpaCommand";
 import { localDate } from "@/utils/dates";
-import { careGroup } from "@/utils/careTasks";
 import CareBoard from "./CareBoard.vue";
 import CarePetDetail from "./CarePetDetail.vue";
 
@@ -64,8 +63,8 @@ const selected = computed(()=>store.careTasks.find(p=>p.maChiTietDon===selectedI
 const form = ref(null), dirty = ref(false);
 let opener, timer, read = 0;
 
-function setForm(pet,kind) {
-  if (!locked.value) form.value = kind ? {id:pet.maChiTietDon,kind} : null;
+function setForm(pet,kind,inDetail=false) {
+  if (!locked.value) form.value = kind ? {id:pet.maChiTietDon,kind,inDetail} : null;
 }
 function clearSelection() {
   selectedId.value = form.value = null;
@@ -75,15 +74,20 @@ function open(pet,showEarly=false) {
   if (locked.value) return;
   form.value = null;
   if (selectedId.value !== pet.maChiTietDon) dirty.value = false;
-  opener = document.querySelector(`[data-testid="open-${pet.maChiTietDon}"]`);
+  opener = showEarly ? document.querySelector(`[data-testid="care-card-${pet.maChiTietDon}"] [data-testid="early-open"]`) : null;
   selectedId.value = pet.maChiTietDon;
   early.value = showEarly;
   if (showEarly) nextTick(()=>detail.value?.showEarly());
 }
 function close() {
   if (locked.value) return;
+  const id = selectedId.value;
   clearSelection();
-  nextTick(()=>opener?.focus());
+  nextTick(()=>{
+    // Moving groups replaces the original card and its button.
+    const target = opener?.isConnected ? opener : document.querySelector(`[data-testid="open-${id}"]`);
+    target?.focus();
+  });
 }
 function reset() {
   read++;
@@ -170,17 +174,17 @@ async function send(request) {
 function retry() {
   if (pending.value) send(pending.value);
 }
-function act(pet,payload) {
+function act(pet,payload,inDetail=false) {
   const labels = {START:"Đã bắt đầu làm",RESUME:"Đã làm tiếp",PAUSE:"Đã tạm dừng",READY:"Đã báo xong"};
   const id = pet.maChiTietDon;
-  send({id,place:"actions",fields:{maChiTietDon:id,...payload},api:bookingService.performCareAction,
+  send({id,inDetail,place:"actions",fields:{maChiTietDon:id,...payload},api:bookingService.performCareAction,
     success:labels[payload.hanhDong]+" "+pet.tenThuCung});
 }
-function step(pet,{svc,comp,name}) {
+function step(pet,{svc,comp,name},inDetail=false) {
   const fields = {maDichVuTrongDon:svc.maDichVuTrongDon};
   if (comp) fields.maThanhPhan = comp.maThanhPhan;
   else fields.hanhDong = "COMPLETE";
-  send({id:pet.maChiTietDon,place:"actions",fields,
+  send({id:pet.maChiTietDon,inDetail,place:"actions",fields,
     api:comp ? bookingService.completeComboComponent : bookingService.actExtraService,
     success:`Đã hoàn tất ${comp ? "bước " : ""}${name}.`});
 }

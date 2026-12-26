@@ -36,7 +36,7 @@
             <button class="btn" :data-testid="'open-'+id" :aria-label="'Chi tiết '+pet.tenThuCung" :disabled="locked" @click="emit('open',pet)">Chi tiết</button>
           </div>
           <CarePetCard v-else :pet="pet" :today="today" :now-ms="nowMs" :selected="selectedId===id" :show-assignee="isAdmin && !mine"
-            :is-assignee="isMine(pet)" :locked="locked" :busy="busy" :can-act="canAct" :can-log="canLog"
+            :is-assignee="isMine(pet)" :locked="locked" :busy="busy" :can-act="canAct && !(openForm?.inDetail && openForm.id===id)" :can-log="canLog"
             :form="openForm?.id===id?openForm.kind:null" :error="failure?.id===id?failure.message:''" :uncertain="uncertainId===id"
             @open="emit('open',pet)" @act="emit('act',pet,$event)" @form="emit('form',pet,$event)" @early="emit('early',pet)"
             @step="emit('step',pet,$event)" @retry="emit('retry',pet)" />
