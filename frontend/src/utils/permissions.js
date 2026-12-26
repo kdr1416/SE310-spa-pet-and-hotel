@@ -88,6 +88,23 @@ export function canAccess(user, capability) {
       : user.workGroup || "BASE_STAFF";
   return !!grants[group]?.includes(capability);
 }
+export function hasExplicitGrant(user, grant) {
+  if (!["ADMIN", "STAFF"].includes(user?.vaiTro)) return false;
+  if (user.maNhanVien != null) {
+    if ((user.dangHoatDong ?? user.isActive) === false) return false;
+    return Array.isArray(user.quyen) && user.quyen.includes(grant);
+  }
+  return canAccess(user, grant);
+}
+
+export function resolveHomeRoute(user) {
+  if (user?.vaiTro === "ADMIN") return "/admin/overview";
+  if (canAccess(user, "BOOKING_READ")) return "/staff/overview";
+  if (canAccess(user, "CARE_UPDATE")) return "/staff/care-tasks";
+  if (canAccess(user, "SCHEDULE_SELF")) return "/staff/dashboard";
+  return "/staff/settings";
+}
+
 export function requireAccess(user, capability) {
   if (!canAccess(user, capability))
     throw new Error("Bạn không có quyền thực hiện thao tác này.");

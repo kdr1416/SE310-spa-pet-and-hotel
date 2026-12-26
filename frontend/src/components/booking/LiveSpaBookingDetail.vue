@@ -13,11 +13,11 @@
       <p class="text-sm">
         Yêu cầu: {{ money(booking.tienCoc.soTienYeuCau) }} · Thực nhận: {{ money(booking.tienCoc.thucNhan) }} · Khấu trừ: {{ money(booking.tienCoc.khauTru) }} · Đã hoàn: {{ money(booking.tienCoc.daHoan) }}
       </p>
-      <p v-if="booking.choPhepGhiNhanTienMuon" data-testid="late-deposit-warning" role="alert" class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+      <p v-if="canShowLateDeposit" data-testid="late-deposit-warning" role="alert" class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
         Tiền đến muộn, không khôi phục giữ chỗ, tạo lệnh chờ hoàn.
       </p>
       <form
-        v-if="(booking.tienCoc.trangThaiYeuCau === 'CHO_THU' || booking.choPhepGhiNhanTienMuon) && auth.can('DEPOSIT_CONFIRM')"
+        v-if="canShowInlineDeposit"
         data-testid="inline-deposit-form"
         class="grid gap-3 sm:grid-cols-2"
         @submit.prevent="confirmDeposit"
@@ -27,7 +27,7 @@
         <label class="label">Ngân hàng{{ depositForm.phuongThuc === 'BANK_TRANSFER' ? ' *' : '' }}<input v-model="depositForm.nganHang" data-testid="deposit-bank" class="field" maxlength="100" :required="depositForm.phuongThuc === 'BANK_TRANSFER'" :disabled="locked" /></label>
         <label class="label">Mã giao dịch{{ depositForm.phuongThuc === 'BANK_TRANSFER' ? ' *' : '' }}<input v-model="depositForm.maGiaoDich" data-testid="deposit-ref" class="field" maxlength="150" :required="depositForm.phuongThuc === 'BANK_TRANSFER'" :disabled="locked" /></label>
         <label class="label sm:col-span-2">Ghi chú<input v-model="depositForm.ghiChu" class="field" :disabled="locked" /></label>
-        <button type="submit" class="btn-primary sm:col-span-2 justify-self-start" :disabled="busy">{{ depositUncertain ? 'Thử lại thu cọc' : 'Xác nhận thu cọc' }}</button>
+        <button type="submit" class="btn-primary sm:col-span-2 justify-self-start" :disabled="busy">{{ depositUncertain ? 'Thử lại thu cọc' : canShowLateDeposit ? 'Xác nhận tiền muộn' : 'Xác nhận thu cọc' }}</button>
       </form>
     </section>
 
@@ -80,16 +80,19 @@
       @confirm="submitReasonDialog"
     />
 
-    <p v-if="reviewUncertain || intakeUncertain || rescheduleUncertain || cancelUncertain" role="status">
+    <p v-if="anyUncertain" role="status">
       Chưa rõ kết quả. Thử lại cùng yêu cầu trước khi thao tác khác.
     </p>
 
     <article
       v-for="pet in booking.thuCung"
       :key="pet.maChiTietDon"
+      :ref="el => setPetArticleRef(pet.maChiTietDon, el)"
       :data-pet-id="pet.maChiTietDon"
+      :data-testid="`pet-article-${pet.maChiTietDon}`"
+      :tabindex="resolvedFocusPetId === pet.maChiTietDon ? -1 : undefined"
       class="panel space-y-3"
-      :class="{ 'ring-2 ring-primary-400': booking.focusPetId === pet.maChiTietDon }"
+      :class="{ 'ring-2 ring-primary-400': resolvedFocusPetId === pet.maChiTietDon }"
     >
       <h3>{{ pet.tenThuCung }} · {{ formatEnumLabel("PetCareState", pet.trangThai) }}</h3>
       <p>{{ [pet.dichVu.map(service => service.tenDichVu).join(', '), pet.maLoaiPhong && (roomNames[pet.maLoaiPhong] ?? pet.tenLoaiPhong ?? "Phòng lưu trú")].filter(Boolean).join(" · ") }}</p>
@@ -97,7 +100,7 @@
         <li v-for="svc in pet.dichVu" :key="svc.maDichVuTrongDon" class="flex flex-wrap items-center justify-between gap-2">
           <span>
             {{ svc.tenDichVu }}
-            <span v-if="svc.ngay || svc.tenCa" class="text-xs text-stone-500">({{ [svc.ngay, svc.tenCa].filter(Boolean).join(' · ') }})</span>
+            <span v-if="svc.ngay || svc.tenCa" class="text-xs text-stone-500">({{ [svc.ngay ? dateLabel(svc.ngay) : '', svc.tenCa].filter(Boolean).join(' · ') }})</span>
             · {{ formatEnumLabel("OrderServiceState", svc.trangThai) }}
           </span>
           <button
@@ -144,16 +147,17 @@
           @click="openExtra(pet)"
         >Thêm dịch vụ phát sinh</button>
         <button
-          v-if="pet.trangThai === 'IN_PROGRESS' && pet.maBangChungSanSang && auth.can('CHECKIN_PERFORM') && auth.can('BOOKING_APPROVE')"
+          v-if="canShowEarlyReady(pet)"
           :ref="el => setActionBtnRef(`early-ready-${pet.maChiTietDon}`, el)"
           type="button"
           class="btn"
           :data-testid="`early-ready-${pet.maChiTietDon}`"
-          :disabled="locked"
+          :disabled="locked || !pet.maBangChungSanSang"
+          :title="!pet.maBangChungSanSang ? 'Cần KTV gửi nhật ký xác nhận hoàn tất sớm (E18) trước' : undefined"
           @click="openEarlyReady(pet)"
         >Chốt sẵn sàng đón sớm</button>
         <button
-          v-if="!['DONE','CANCELLED'].includes(pet.trangThai) && !hasActiveInvoice && auth.can('PET_CANCEL_LINE')"
+          v-if="!['DONE','CANCELLED'].includes(pet.trangThai) && !hasActiveInvoice && auth.isAdmin && hasExplicitGrant(auth.user, 'PET_CANCEL_LINE')"
           :ref="el => setActionBtnRef(`cancel-pet-${pet.maChiTietDon}`, el)"
           type="button"
           class="btn"
@@ -162,7 +166,7 @@
           @click="openCancelPet(pet)"
         >Hủy riêng thú cưng</button>
         <button
-          v-if="pet.trangThai === 'READY' && remainingActivePetsCount > 1 && auth.can('EARLY_HANDOVER_APPROVE')"
+          v-if="pet.trangThai === 'READY' && remainingActivePetsCount > 1 && auth.isAdmin && hasExplicitGrant(auth.user, 'EARLY_HANDOVER_APPROVE')"
           type="button"
           class="btn"
           :data-testid="`early-handover-${pet.maChiTietDon}`"
@@ -175,27 +179,48 @@
           class="btn"
           :data-testid="`return-cancelled-${pet.maChiTietDon}`"
           :disabled="locked"
-          @click="openReturnCancelled(pet)"
+          @click="submitReturnCancelled(pet)"
         >Trả thú cưng đã hủy</button>
+        <button
+          v-if="pet.trangThai === 'CANCELLED' && !pet.traLaiAt && auth.isAdmin && hasExplicitGrant(auth.user, 'PET_HANDOVER')"
+          type="button"
+          class="btn"
+          :data-testid="`return-cancelled-pre-settlement-${pet.maChiTietDon}`"
+          :disabled="locked"
+          @click="openReturnCancelledEarly(pet)"
+        >Trả trước quyết toán (Admin)</button>
       </div>
+      <p
+        v-if="canShowEarlyReady(pet) && !pet.maBangChungSanSang"
+        :data-testid="`early-ready-missing-proof-${pet.maChiTietDon}`"
+        class="text-xs text-amber-800"
+      >Chưa có bằng chứng hoàn tất sớm (E18) từ KTV — cần KTV gửi nhật ký xác nhận trước khi chốt đón sớm.</p>
 
       <!-- Form chốt đón sớm inline bên trong article đúng pet -->
-      <form v-if="earlyReadyTarget?.maChiTietDon === pet.maChiTietDon" data-testid="early-ready-form" class="space-y-3 rounded-xl border border-primary-200 bg-primary-50/40 p-4" @submit.prevent="submitEarlyReady">
-        <h4>Chốt sẵn sàng đón sớm · {{ pet.tenThuCung }}</h4>
-        <div class="space-y-1 text-sm">
-          <p class="font-medium">Các buổi còn chờ sẽ bỏ ({{ earlyReadyDropServices.length }}):</p>
-          <ul v-if="earlyReadyDropServices.length" class="list-disc pl-5">
-            <li v-for="svc in earlyReadyDropServices" :key="svc.maDichVuTrongDon">
-              {{ svc.tenDichVu }}<span v-if="svc.giaChot != null"> · -{{ money(svc.giaChot) }}</span>
+      <form v-if="earlyReadyTargetId === pet.maChiTietDon && canShowEarlyReady(pet)" data-testid="early-ready-form" class="space-y-3 rounded-xl border border-primary-200 bg-primary-50/40 p-4" @submit.prevent="submitEarlyReady">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h4>Chốt sẵn sàng đón sớm · {{ pet.tenThuCung }}</h4>
+          <span class="text-xs text-stone-600">Bằng chứng E18: #{{ pet.maBangChungSanSang }}</span>
+        </div>
+        <p v-if="earlyReadyStaleNotice" role="alert" data-testid="early-ready-stale-notice" class="text-sm font-medium text-rose-800">
+          {{ earlyReadyStaleNotice }}
+        </p>
+        <div class="space-y-1 text-sm" data-testid="early-ready-drop-summary">
+          <p class="font-medium">Các buổi còn chờ sẽ bỏ ({{ pendingServicesFor(pet).length }}):</p>
+          <ul v-if="pendingServicesFor(pet).length" class="list-disc pl-5">
+            <li v-for="svc in pendingServicesFor(pet)" :key="svc.maDichVuTrongDon">
+              {{ svc.tenDichVu }}
+              <span v-if="svc.ngay || svc.tenCa"> ({{ [svc.ngay ? dateLabel(svc.ngay) : '', svc.tenCa].filter(Boolean).join(' · ') }})</span>
+              <span v-if="svc.giaChot != null"> · -{{ money(svc.giaChot) }}</span>
             </li>
           </ul>
           <p v-else class="muted">Không còn buổi nào chờ thực hiện.</p>
-          <p class="font-semibold">Tổng số tiền giảm dự kiến: {{ money(earlyReadyDiscount) }}</p>
+          <p class="font-semibold">Tổng số tiền giảm dự kiến: {{ money(earlyReadyDropAmount(pet)) }}</p>
         </div>
-        <label class="label">Lý do chốt đón sớm *<input ref="earlyReadyReasonInput" v-model="earlyReadyForm.lyDo" data-testid="early-ready-reason" class="field" maxlength="1000" required :disabled="locked" /></label>
+        <label class="label">Lý do chốt đón sớm *<input v-model="earlyReadyForm.lyDo" data-testid="early-ready-reason" class="field" maxlength="1000" required :disabled="locked" /></label>
         <div class="flex gap-2">
-          <button type="submit" class="btn-primary" :disabled="busy">{{ earlyReadyUncertain ? 'Thử lại chốt đón sớm' : 'Xác nhận chốt đón sớm' }}</button>
-          <button type="button" class="btn" :disabled="busy" @click="closeEarlyReady">Đóng</button>
+          <button type="submit" class="btn-primary" :disabled="busy || !pet.maBangChungSanSang">{{ earlyReadyUncertain ? 'Thử lại chốt đón sớm' : 'Xác nhận chốt đón sớm' }}</button>
+          <button type="button" class="btn" :disabled="busy || earlyReadyUncertain" @click="closeEarlyReady">Đóng</button>
         </div>
       </form>
 
@@ -203,12 +228,12 @@
       <form v-if="cancelPetTarget?.maChiTietDon === pet.maChiTietDon" data-testid="cancel-pet-form" class="space-y-3 rounded-xl border border-rose-200 bg-rose-50/40 p-4" @submit.prevent="submitCancelPet">
         <h4>Hủy riêng {{ pet.tenThuCung }}</h4>
         <fieldset :disabled="locked" class="grid gap-3 sm:grid-cols-2">
-          <label class="label sm:col-span-2">Lý do hủy *<input ref="cancelPetReasonInput" v-model="cancelPetForm.lyDo" data-testid="cancel-pet-reason" class="field" maxlength="1000" required /></label>
+          <label class="label sm:col-span-2">Lý do hủy *<input v-model="cancelPetForm.lyDo" data-testid="cancel-pet-reason" class="field" maxlength="1000" required /></label>
           <label v-if="pet.maLoaiPhong" class="label">Số đêm đã ở<input v-model.number="cancelPetForm.soDemDaO" type="number" min="0" step="1" class="field" /></label>
         </fieldset>
         <div class="flex gap-2">
           <button type="submit" class="btn-danger" :disabled="busy">{{ cancelPetUncertain ? 'Thử lại hủy thú cưng' : 'Xác nhận hủy thú cưng' }}</button>
-          <button type="button" class="btn" :disabled="busy" @click="closeCancelPet">Đóng</button>
+          <button type="button" class="btn" :disabled="busy || cancelPetUncertain" @click="closeCancelPet">Đóng</button>
         </div>
       </form>
 
@@ -216,31 +241,38 @@
       <form v-if="reassignPetTarget?.maChiTietDon === pet.maChiTietDon" data-testid="reassign-form" class="space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4" @submit.prevent="submitReassign">
         <h4>Phân công lại KTV cho {{ pet.tenThuCung }}</h4>
         <fieldset :disabled="locked || loading" class="grid gap-3 sm:grid-cols-2">
-          <label class="label">Ca thao tác *<select ref="reassignShiftInput" v-model.number="maCa" class="field" required @change="loadEmployees"><option value="">Chọn ca</option><option v-for="shift in shifts" :key="shift.maCa" :value="shift.maCa">{{ shift.tenCa }}</option></select></label>
+          <label class="label">Ca thao tác *<select v-model.number="maCa" class="field" required @change="loadEmployees"><option value="">Chọn ca</option><option v-for="shift in shifts" :key="shift.maCa" :value="shift.maCa">{{ shift.tenCa }}</option></select></label>
           <AssigneeSelect v-model="reassignForm.maNhanVien" :candidates="employees" :shift="selectedShift" :loading="loading" label="Nhân viên mới" test-id="reassign-employee" />
           <label class="label sm:col-span-2">Lý do *<input v-model="reassignForm.lyDo" data-testid="reassign-reason" class="field" maxlength="1000" required /></label>
         </fieldset>
         <div class="flex gap-2">
           <button type="submit" class="btn-primary" :disabled="busy || loading">{{ reassignUncertain ? 'Thử lại đổi KTV' : 'Xác nhận đổi KTV' }}</button>
-          <button type="button" class="btn" :disabled="busy" @click="closeReassign">Đóng</button>
+          <button type="button" class="btn" :disabled="busy || reassignUncertain" @click="closeReassign">Đóng</button>
         </div>
       </form>
 
       <!-- Form thêm dịch vụ phát sinh inline -->
       <form v-if="extraPetTarget?.maChiTietDon === pet.maChiTietDon" data-testid="extra-service-form" class="space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4" @submit.prevent="submitExtra">
         <h4>Thêm dịch vụ phát sinh cho {{ pet.tenThuCung }}</h4>
-        <p v-if="petHasCombo" data-testid="extra-combo-warning" role="alert" class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+        <div v-if="extraComboDuplicateWarning" data-testid="extra-combo-warning" role="alert" class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 space-y-2">
+          <p>{{ extraComboDuplicateWarning }}</p>
+          <label class="flex items-center gap-2 font-medium">
+            <input v-model="extraForm.xacNhanTrungCombo" data-testid="extra-combo-confirm" type="checkbox" />
+            <span>Tôi xác nhận khách vẫn muốn mua thêm dịch vụ lẻ này ngoài combo</span>
+          </label>
+        </div>
+        <p v-else-if="petHasCombo" data-testid="extra-combo-hint" class="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs font-medium text-amber-900">
           Thú cưng đang có Combo: hãy xác nhận kỹ trước khi thêm dịch vụ phát sinh riêng.
         </p>
         <fieldset :disabled="locked" class="grid gap-3 sm:grid-cols-2">
-          <label class="label">Dịch vụ lẻ<select ref="extraServiceInput" v-model="extraForm.maDichVu" data-testid="extra-service" class="field" @change="extraForm.maDichVu && (extraForm.maCombo = '')"><option value="">Không chọn</option><option v-for="s in catalogServices" :key="s.id" :value="s.id">{{ s.tenDichVu }}</option></select></label>
-          <label class="label">Hoặc Combo<select v-model="extraForm.maCombo" data-testid="extra-combo" class="field" @change="extraForm.maCombo && (extraForm.maDichVu = '')"><option value="">Không chọn</option><option v-for="c in catalogCombos" :key="c.id" :value="c.id">{{ c.tenCombo }}</option></select></label>
+          <label class="label">Dịch vụ lẻ<select v-model="extraForm.maDichVu" data-testid="extra-service" class="field" @change="onExtraServiceChange"><option value="">Không chọn</option><option v-for="s in catalogServices" :key="s.id" :value="s.id">{{ s.tenDichVu }}</option></select></label>
+          <label class="label">Hoặc Combo<select v-model="extraForm.maCombo" data-testid="extra-combo" class="field" @change="onExtraComboChange"><option value="">Không chọn</option><option v-for="c in catalogCombos" :key="c.id" :value="c.id">{{ c.tenCombo }}</option></select></label>
           <label class="label">Khung giờ thực hiện *<select v-model.number="extraForm.maKhungGio" data-testid="extra-slot" class="field" required><option value="">Chọn ca</option><option v-for="s in extraShifts" :key="s.maCa" :value="s.maKhungGio" :disabled="!s.maKhungGio">{{ s.tenCa }}</option></select></label>
           <label class="label">Lý do phát sinh *<input v-model="extraForm.lyDo" data-testid="extra-reason" class="field" maxlength="1000" required /></label>
         </fieldset>
         <div class="flex gap-2">
-          <button type="submit" class="btn-primary" :disabled="busy">{{ extraUncertain ? 'Thử lại thêm dịch vụ' : 'Lưu dịch vụ phát sinh' }}</button>
-          <button type="button" class="btn" :disabled="busy" @click="closeExtra">Đóng</button>
+          <button type="submit" class="btn-primary" :disabled="busy || (Boolean(extraComboDuplicateWarning) && !extraForm.xacNhanTrungCombo)">{{ extraUncertain ? 'Thử lại thêm dịch vụ' : 'Lưu dịch vụ phát sinh' }}</button>
+          <button type="button" class="btn" :disabled="busy || extraUncertain" @click="closeExtra">Đóng</button>
         </div>
       </form>
 
@@ -249,13 +281,13 @@
         <h4>Tiếp nhận {{ pet.tenThuCung }}</h4>
         <div class="flex gap-2">
           <button type="button" class="btn" :disabled="locked || loading" @click="loadReferences">Tải lại ca và danh mục</button>
-          <button type="button" class="btn" :disabled="busy" @click="closeIntake">Đóng</button>
+          <button type="button" class="btn" :disabled="busy || intakeUncertain" @click="closeIntake">Đóng</button>
         </div>
         <p v-if="loading" role="status">Đang tải dữ liệu tiếp nhận…</p>
         <p v-if="!loading && !shifts.length" role="status">Không có ca thao tác hiện tại. Chưa thể tiếp nhận bình thường.</p>
         <fieldset :disabled="locked || loading" class="grid gap-4 sm:grid-cols-2">
           <legend>Thông tin thực tế, do người tiếp nhận xác nhận</legend>
-          <label class="label">Ca thao tác hiện tại *<select ref="checkinShiftInput" v-model.number="maCa" class="field" required @change="loadEmployees"><option value="">Chọn ca</option><option v-for="shift in shifts" :key="shift.maCa" :value="shift.maCa">{{ shift.tenCa }}</option></select></label>
+          <label class="label">Ca thao tác hiện tại *<select v-model.number="maCa" class="field" required @change="loadEmployees"><option value="">Chọn ca</option><option v-for="shift in shifts" :key="shift.maCa" :value="shift.maCa">{{ shift.tenCa }}</option></select></label>
           <AssigneeSelect v-model="form.maNhanVien" :candidates="employees" :shift="selectedShift" :loading="loading" label="Nhân viên phụ trách" test-id="employee" />
           <label class="label">Cân nặng thực tế (kg) *<input v-model.number="form.canNangThucTe" data-testid="weight" class="field" type="number" min="0.1" max="150" step="0.1" required /></label>
           <label class="label">Tình trạng lông *<select v-model="form.tinhTrangLong" data-testid="fur" class="field" required><option value="">Chọn tình trạng lông</option><option v-for="item in fur" :key="item.ma" :value="item.ma">{{ item.ten }}</option></select></label>
@@ -312,15 +344,36 @@ import { financeService } from "@/services/api/financeService";
 import { useSpaCommand } from "@/composables/useSpaCommand";
 import { validateImage } from "@/utils/bookingRules";
 import { formatCurrency as money, formatEnumLabel } from "@/utils/formatters";
-import { localDate, localHourMinute } from "@/utils/dates";
+import { dateLabel, localDate, localHourMinute } from "@/utils/dates";
+import { hasExplicitGrant } from "@/utils/permissions";
 import AssigneeSelect from "@/components/care/AssigneeSelect.vue";
 import ConfirmReasonDialog from "@/components/shared/ConfirmReasonDialog.vue";
 import CustomerRiskBadge from "./CustomerRiskBadge.vue";
 import LiveBookingFeesPanel from "./LiveBookingFeesPanel.vue";
 import LiveSpaInvoice from "./LiveSpaInvoice.vue";
 
-const props = defineProps({ booking: { type: Object, required: true } });
+const props = defineProps({
+  booking: { type: Object, required: true },
+  focusPetId: { type: Number, default: null },
+});
 const emit = defineEmits(["changed", "busy"]);
+const resolvedFocusPetId = computed(() => props.focusPetId ?? props.booking.focusPetId ?? null);
+const petArticleRefs = new Map();
+function setPetArticleRef(petId, el) {
+  if (el) petArticleRefs.set(petId, el);
+  else petArticleRefs.delete(petId);
+}
+watch(
+  [resolvedFocusPetId, () => props.booking.thuCung],
+  async ([petId]) => {
+    if (!petId) return;
+    await nextTick();
+    const el = petArticleRefs.get(petId);
+    el?.scrollIntoView?.({ block: "nearest" });
+    el?.focus?.();
+  },
+  { immediate: true },
+);
 
 const auth = useAuthStore();
 const intake = useSpaCommand();
@@ -365,11 +418,12 @@ watch(() => props.booking.thuCung?.some(pet => pet.maLoaiPhong), async hasRoom =
   } catch { /* keep generic label */ }
 }, { immediate: true });
 
-const locked = computed(() =>
-  busy.value || intakeUncertain.value || reviewUncertain.value || rescheduleUncertain.value ||
+const anyUncertain = computed(() =>
+  intakeUncertain.value || reviewUncertain.value || rescheduleUncertain.value ||
   cancelUncertain.value || reassignUncertain.value || extraUncertain.value || cancelExtraUncertain.value ||
   depositUncertain.value || cancelPetUncertain.value || earlyUncertain.value || earlyReadyUncertain.value || returnUncertain.value,
 );
+const locked = computed(() => busy.value || anyUncertain.value);
 
 const actionBtnRefs = new Map();
 function setActionBtnRef(key, el) {
@@ -379,6 +433,20 @@ function setActionBtnRef(key, el) {
 async function restoreFocus(key) {
   await nextTick();
   actionBtnRefs.get(key)?.focus?.();
+}
+async function focusFirstInputInPet(petId, formTestId) {
+  await nextTick();
+  const article = petArticleRefs.get(petId);
+  const el = article?.querySelector(`[data-testid="${formTestId}"] input:not([disabled]), [data-testid="${formTestId}"] select:not([disabled]), [data-testid="${formTestId}"] textarea:not([disabled])`);
+  el?.focus?.();
+}
+function clearOpenPetForms() {
+  intakePet.value = null;
+  reassignPetTarget.value = null;
+  extraPetTarget.value = null;
+  cancelPetTarget.value = null;
+  earlyReadyTargetId.value = null;
+  earlyReadyStaleNotice.value = "";
 }
 
 const error = ref(""), errors = ref([]), errorSummary = ref(null), message = ref(""), rejection = ref("");
@@ -526,24 +594,36 @@ function promptEarlyHandover(pet) {
     error: "",
   };
 }
-function openReturnCancelled(pet) {
-  const isAdmin = auth.user?.vaiTro === "ADMIN";
+function openReturnCancelledEarly(pet) {
+  if (locked.value) return;
   reasonDialog.value = {
     open: true,
-    kind: "returnCancelled",
+    kind: "returnCancelledEarly",
     target: pet,
-    title: `Trả thú cưng đã hủy · ${pet.tenThuCung}`,
-    description: isAdmin
-      ? "Ghi nhận trả thú cưng đã hủy (hỗ trợ E49 trả trước quyết toán nếu có lý do)."
-      : "Ghi nhận trả thú cưng đã hủy.",
-    reasonLabel: isAdmin ? "Lý do (bắt buộc nếu trả trước quyết toán)" : "Ghi chú (tùy chọn)",
-    placeholder: "Nhập lý do nếu áp dụng E49...",
-    confirmLabel: "Xác nhận trả thú cưng",
-    required: false,
+    title: `Trả trước quyết toán · ${pet.tenThuCung}`,
+    description: "Thao tác ngoại lệ Admin (E49): ghi nhận bàn giao thú cưng đã hủy trước khi quyết toán hóa đơn.",
+    reasonLabel: "Lý do trả trước quyết toán *",
+    placeholder: "Nhập lý do áp dụng E49...",
+    confirmLabel: "Xác nhận trả trước quyết toán",
+    required: true,
     busy: false,
     uncertain: false,
     error: "",
   };
+}
+async function submitReturnCancelled(pet) {
+  if (busy.value) return;
+  try {
+    emit("busy", true);
+    const res = await returnCancelledCmd.run(
+      { maChiTietDon: pet.maChiTietDon },
+      bookingService.returnCancelledPet,
+    );
+    message.value = `Đã ghi nhận trả ${pet.tenThuCung} đã hủy.`;
+    error.value = "";
+    emit("changed", { trangThai: props.booking.trangThai, pet: res.data });
+  } catch (e) { await showError(e); }
+  finally { emit("busy", locked.value); }
 }
 async function submitReasonDialog(rawReason) {
   const { kind, target } = reasonDialog.value;
@@ -554,7 +634,7 @@ async function submitReasonDialog(rawReason) {
     emit("busy", true);
     reasonDialog.value.busy = true;
     if (kind === "cancelExtra") {
-      if (!lyDo) throw new Error("Nhập lý do hủy dịch vụ phát sinh.");
+      if (!cancelExtraUncertain.value && !lyDo) throw new Error("Nhập lý do hủy dịch vụ phát sinh.");
       await cancelExtraCmd.run(
         { maDichVuTrongDon: target.maDichVuTrongDon, hanhDong: "CANCEL", lyDo },
         bookingService.actExtraService,
@@ -564,7 +644,7 @@ async function submitReasonDialog(rawReason) {
       reasonDialog.value.open = false;
       emit("changed", { trangThai: props.booking.trangThai });
     } else if (kind === "earlyHandover") {
-      if (!lyDo) throw new Error("Nhập lý do duyệt nhận sớm.");
+      if (!earlyUncertain.value && !lyDo) throw new Error("Nhập lý do duyệt nhận sớm.");
       const res = await earlyHandoverCmd.run(
         { maChiTietDon: target.maChiTietDon, lyDo },
         bookingService.earlyHandoverPet,
@@ -573,14 +653,13 @@ async function submitReasonDialog(rawReason) {
       error.value = "";
       reasonDialog.value.open = false;
       emit("changed", { trangThai: props.booking.trangThai, pet: res.data });
-    } else if (kind === "returnCancelled") {
-      const payload = { maChiTietDon: target.maChiTietDon };
-      if (lyDo) {
-        payload.traTruocQuyetToan = true;
-        payload.lyDo = lyDo;
-      }
-      const res = await returnCancelledCmd.run(payload, bookingService.returnCancelledPet);
-      message.value = `Đã ghi nhận trả ${target.tenThuCung} đã hủy.`;
+    } else if (kind === "returnCancelledEarly") {
+      if (!returnUncertain.value && !lyDo) throw new Error("Nhập lý do trả trước quyết toán.");
+      const res = await returnCancelledCmd.run(
+        { maChiTietDon: target.maChiTietDon, traTruocQuyetToan: true, lyDo },
+        bookingService.returnCancelledPet,
+      );
+      message.value = `Đã trả trước quyết toán ${target.tenThuCung}.`;
       error.value = "";
       reasonDialog.value.open = false;
       emit("changed", { trangThai: props.booking.trangThai, pet: res.data });
@@ -596,73 +675,107 @@ async function submitReasonDialog(rawReason) {
 
 const hasActiveInvoice = computed(() => Boolean(props.booking.hoaDon && props.booking.hoaDon.trangThai !== "REVOKED"));
 const remainingActivePetsCount = computed(() => props.booking.thuCung.filter(pet => !["DONE", "CANCELLED"].includes(pet.trangThai)).length);
+const canShowNormalDeposit = computed(() => props.booking.tienCoc?.trangThaiYeuCau === "CHO_THU" && auth.can("DEPOSIT_CONFIRM"));
+const canShowLateDeposit = computed(() =>
+  Boolean(props.booking.tienCoc) &&
+  props.booking.tienCoc.trangThaiYeuCau !== "CHO_THU" &&
+  props.booking.choPhepGhiNhanTienMuon === true &&
+  auth.can("DEPOSIT_CONFIRM"),
+);
+const canShowInlineDeposit = computed(() => canShowNormalDeposit.value || canShowLateDeposit.value);
 
 const depositForm = ref({
-  soTien: props.booking.tienCoc?.soTienYeuCau ?? null,
+  soTien: canShowLateDeposit.value ? null : (props.booking.tienCoc?.soTienYeuCau ?? null),
   phuongThuc: "BANK_TRANSFER",
   nganHang: "",
   maGiaoDich: "",
   ghiChu: "",
 });
+watch(
+  [() => props.booking.tienCoc?.maTienCoc, () => props.booking.tienCoc?.trangThaiYeuCau, canShowLateDeposit],
+  () => {
+    if (depositUncertain.value) return;
+    depositForm.value = {
+      soTien: canShowLateDeposit.value ? null : (props.booking.tienCoc?.soTienYeuCau ?? null),
+      phuongThuc: "BANK_TRANSFER",
+      nganHang: "",
+      maGiaoDich: "",
+      ghiChu: "",
+    };
+  },
+);
 async function confirmDeposit() {
-  if (!props.booking.tienCoc || busy.value) return;
+  if (!props.booking.tienCoc || !canShowInlineDeposit.value || busy.value) return;
   try {
-    if (!depositUncertain.value && depositForm.value.phuongThuc === "BANK_TRANSFER") {
-      if (!depositForm.value.nganHang?.trim() || !depositForm.value.maGiaoDich?.trim()) {
-        throw new Error("Ngân hàng và mã giao dịch là bắt buộc khi chuyển khoản.");
-      }
+    const bank = depositForm.value.nganHang?.trim() ?? "";
+    const txCode = depositForm.value.maGiaoDich?.trim() ?? "";
+    const note = depositForm.value.ghiChu?.trim() ?? "";
+    if (!depositUncertain.value && depositForm.value.phuongThuc === "BANK_TRANSFER" && (!bank || !txCode)) {
+      throw new Error("Ngân hàng và mã giao dịch là bắt buộc khi chuyển khoản.");
     }
     emit("busy", true);
-    await depositCmd.run(
-      {
-        depositId: props.booking.tienCoc.maTienCoc,
-        giaoDichAt: new Date().toISOString(),
-        ...depositForm.value,
-        nganHang: depositForm.value.nganHang?.trim() || undefined,
-        maGiaoDich: depositForm.value.maGiaoDich?.trim() || undefined,
-      },
-      financeService.confirmDepositReceipt,
-    );
-    message.value = "Đã xác nhận thu cọc.";
+    const payload = {
+      depositId: props.booking.tienCoc.maTienCoc,
+      soTien: depositForm.value.soTien,
+      phuongThuc: depositForm.value.phuongThuc,
+      giaoDichAt: new Date().toISOString(),
+      ...(depositForm.value.phuongThuc === "BANK_TRANSFER" ? { nganHang: bank, maGiaoDich: txCode } : {}),
+      ...(note ? { ghiChu: note } : {}),
+    };
+    await depositCmd.run(payload, financeService.confirmDepositReceipt);
+    message.value = canShowLateDeposit.value ? "Đã ghi nhận tiền muộn và tạo lệnh chờ hoàn." : "Đã xác nhận thu cọc.";
     error.value = "";
     emit("changed", { trangThai: props.booking.trangThai });
   } catch (e) { await showError(e); }
   finally { emit("busy", locked.value); }
 }
 
-const earlyReadyTarget = ref(null);
+const earlyReadyTargetId = ref(null);
 const earlyReadyForm = ref({ lyDo: "" });
-const earlyReadyReasonInput = ref(null);
-const earlyReadyDropServices = computed(() =>
-  (earlyReadyTarget.value?.dichVu ?? []).filter(svc => svc.trangThai === "CHO_THUC_HIEN"),
-);
-const earlyReadyDiscount = computed(() =>
-  earlyReadyDropServices.value.reduce((sum, svc) => sum + (Number(svc.giaChot) || 0), 0),
-);
+const earlyReadyStaleNotice = ref("");
+function canShowEarlyReady(pet) {
+  return (
+    props.booking.trangThai === "IN_PROGRESS" &&
+    pet.trangThai === "IN_PROGRESS" &&
+    pet.maLoaiPhong != null &&
+    !hasActiveInvoice.value &&
+    hasExplicitGrant(auth.user, "CHECKIN_PERFORM") &&
+    hasExplicitGrant(auth.user, "BOOKING_APPROVE")
+  );
+}
+function pendingServicesFor(pet) {
+  return (pet?.dichVu ?? []).filter(svc => svc.trangThai === "CHO_THUC_HIEN");
+}
+function earlyReadyDropAmount(pet) {
+  return pendingServicesFor(pet).reduce((sum, svc) => sum + (Number(svc.giaChot) || 0), 0);
+}
 async function openEarlyReady(pet) {
-  intakePet.value = null;
-  reassignPetTarget.value = null;
-  extraPetTarget.value = null;
-  cancelPetTarget.value = null;
-  earlyReadyTarget.value = { ...pet };
+  if (!pet.maBangChungSanSang || locked.value) return;
+  clearOpenPetForms();
+  earlyReadyTargetId.value = pet.maChiTietDon;
   earlyReadyForm.value = { lyDo: "" };
+  earlyReadyStaleNotice.value = "";
   error.value = "";
-  await nextTick();
-  earlyReadyReasonInput.value?.focus?.();
+  await focusFirstInputInPet(pet.maChiTietDon, "early-ready-form");
 }
 function closeEarlyReady() {
-  const id = earlyReadyTarget.value?.maChiTietDon;
-  earlyReadyTarget.value = null;
+  if (busy.value || earlyReadyUncertain.value) return;
+  const id = earlyReadyTargetId.value;
+  earlyReadyTargetId.value = null;
+  earlyReadyStaleNotice.value = "";
   if (id) restoreFocus(`early-ready-${id}`);
 }
 async function submitEarlyReady() {
-  if (!earlyReadyTarget.value || busy.value) return;
-  const pet = earlyReadyTarget.value;
+  if (!earlyReadyTargetId.value || busy.value) return;
+  const pet = props.booking.thuCung.find(p => p.maChiTietDon === earlyReadyTargetId.value);
+  if (!pet) return;
   const lyDo = earlyReadyForm.value.lyDo.trim();
   try {
     if (!earlyReadyUncertain.value && !lyDo) throw new Error("Nhập lý do chốt đón sớm.");
+    if (!pet.maBangChungSanSang) throw new Error("Thiếu bằng chứng hoàn tất sớm (E18) từ KTV.");
     emit("busy", true);
-    const maDichVuBo = earlyReadyDropServices.value.map(svc => svc.maDichVuTrongDon);
+    earlyReadyStaleNotice.value = "";
+    const maDichVuBo = pendingServicesFor(pet).map(svc => svc.maDichVuTrongDon);
     const res = await earlyReadyCmd.run(
       {
         maChiTietDon: pet.maChiTietDon,
@@ -672,16 +785,17 @@ async function submitEarlyReady() {
       },
       bookingService.earlyReadyPet,
     );
-    earlyReadyTarget.value = null;
+    earlyReadyTargetId.value = null;
+    earlyReadyForm.value = { lyDo: "" };
     message.value = `Đã chốt sẵn sàng đón sớm ${pet.tenThuCung}.`;
     error.value = "";
     emit("changed", { trangThai: props.booking.trangThai, pet: res.data });
   } catch (e) {
-    await showError(e);
-    if (e?.errorCode === "INVALID_TRANSITION") {
-      earlyReadyTarget.value = null;
+    if (e?.status === 409 || ["INVALID_TRANSITION", "CONFLICT"].includes(e?.errorCode)) {
+      earlyReadyStaleNotice.value = `${e.message || "Dữ liệu buổi chờ hoặc bằng chứng đã thay đổi."} Danh sách đã được tải lại — vui lòng kiểm tra và xác nhận lại.`;
       emit("changed", { trangThai: props.booking.trangThai });
     }
+    await showError(e);
   } finally {
     emit("busy", locked.value);
   }
@@ -689,16 +803,15 @@ async function submitEarlyReady() {
 
 const cancelPetTarget = ref(null);
 const cancelPetForm = ref({ lyDo: "", soDemDaO: 0, maThanhPhanDaLam: [] });
-const cancelPetReasonInput = ref(null);
 async function openCancelPet(pet) {
-  earlyReadyTarget.value = null;
+  clearOpenPetForms();
   cancelPetTarget.value = { ...pet };
   const completedCompIds = (pet.dichVu ?? []).flatMap(s => (s.thanhPhan ?? []).filter(c => c.trangThai === "HOAN_TAT").map(c => c.maThanhPhan));
   cancelPetForm.value = { lyDo: "", soDemDaO: 0, maThanhPhanDaLam: completedCompIds };
-  await nextTick();
-  cancelPetReasonInput.value?.focus?.();
+  await focusFirstInputInPet(pet.maChiTietDon, "cancel-pet-form");
 }
 function closeCancelPet() {
+  if (busy.value || cancelPetUncertain.value) return;
   const id = cancelPetTarget.value?.maChiTietDon;
   cancelPetTarget.value = null;
   if (id) restoreFocus(`cancel-pet-${id}`);
@@ -720,25 +833,39 @@ async function submitCancelPet() {
 }
 
 const reassignPetTarget = ref(null), reassignForm = ref({ maNhanVien: "", lyDo: "" });
-const reassignShiftInput = ref(null);
-const extraPetTarget = ref(null), extraForm = ref({ maDichVu: "", maCombo: "", maKhungGio: "", lyDo: "" });
-const extraServiceInput = ref(null);
+const extraPetTarget = ref(null), extraForm = ref({ maDichVu: "", maCombo: "", maKhungGio: "", lyDo: "", xacNhanTrungCombo: false });
 const catalogServices = ref([]), catalogCombos = ref([]), extraShifts = ref([]);
 const petHasCombo = computed(() =>
-  (extraPetTarget.value?.dichVu ?? []).some(svc => Boolean(svc.maCombo) || (Array.isArray(svc.thanhPhan) && svc.thanhPhan.length > 0)),
+  (extraPetTarget.value?.dichVu ?? []).some(svc => svc.trangThai !== "HUY" && (Boolean(svc.maCombo) || (Array.isArray(svc.thanhPhan) && svc.thanhPhan.length > 0))),
 );
+const extraComboDuplicateWarning = computed(() => {
+  if (!extraPetTarget.value || !extraForm.value.maDichVu) return "";
+  const svcId = Number(extraForm.value.maDichVu);
+  const matchingCombo = (extraPetTarget.value.dichVu ?? []).find(
+    (s) => s.trangThai !== "HUY" && (s.thanhPhan ?? []).some((c) => c.maDichVu === svcId && c.trangThai !== "HUY"),
+  );
+  if (!matchingCombo) return "";
+  return `Cảnh báo: dịch vụ lẻ này đã có trong combo "${matchingCombo.tenDichVu}" của ${extraPetTarget.value.tenThuCung}.`;
+});
+function onExtraServiceChange() {
+  if (extraForm.value.maDichVu) extraForm.value.maCombo = "";
+  extraForm.value.xacNhanTrungCombo = false;
+}
+function onExtraComboChange() {
+  if (extraForm.value.maCombo) extraForm.value.maDichVu = "";
+  extraForm.value.xacNhanTrungCombo = false;
+}
 
 async function openReassign(pet) {
-  intakePet.value = null;
-  earlyReadyTarget.value = null;
+  clearOpenPetForms();
   reassignPetTarget.value = { ...pet };
   reassignForm.value = { maNhanVien: "", lyDo: "" };
   error.value = "";
   await loadReferences();
-  await nextTick();
-  reassignShiftInput.value?.focus?.();
+  await focusFirstInputInPet(pet.maChiTietDon, "reassign-form");
 }
 function closeReassign() {
+  if (busy.value || reassignUncertain.value) return;
   const id = reassignPetTarget.value?.maChiTietDon;
   reassignPetTarget.value = null;
   if (id) restoreFocus(`reassign-${id}`);
@@ -762,9 +889,9 @@ async function submitReassign() {
 }
 
 async function openExtra(pet) {
-  earlyReadyTarget.value = null;
+  clearOpenPetForms();
   extraPetTarget.value = { ...pet };
-  extraForm.value = { maDichVu: "", maCombo: "", maKhungGio: "", lyDo: "" };
+  extraForm.value = { maDichVu: "", maCombo: "", maKhungGio: "", lyDo: "", xacNhanTrungCombo: false };
   error.value = "";
   try {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -775,10 +902,10 @@ async function openExtra(pet) {
     }
     if (opts.success) extraShifts.value = opts.data.ca ?? [];
   } catch (e) { await showError(e); }
-  await nextTick();
-  extraServiceInput.value?.focus?.();
+  await focusFirstInputInPet(pet.maChiTietDon, "extra-service-form");
 }
 function closeExtra() {
+  if (busy.value || extraUncertain.value) return;
   const id = extraPetTarget.value?.maChiTietDon;
   extraPetTarget.value = null;
   if (id) restoreFocus(`extra-${id}`);
@@ -786,6 +913,9 @@ function closeExtra() {
 async function submitExtra() {
   if (!extraPetTarget.value || busy.value) return;
   try {
+    if (!extraUncertain.value && extraComboDuplicateWarning.value && !extraForm.value.xacNhanTrungCombo) {
+      throw new Error("Vui lòng xác nhận trước khi thêm dịch vụ lẻ đã có trong combo.");
+    }
     emit("busy", true);
     const f = extraForm.value;
     await extraCmd.run(
@@ -842,7 +972,6 @@ async function reschedule() {
 }
 
 const intakePet = ref(null), shifts = ref([]), fur = ref([]), employees = ref([]), maCa = ref(""), loading = ref(false);
-const checkinShiftInput = ref(null);
 const selectedShift = computed(() => shifts.value.find(shift => shift.maCa === maCa.value));
 let day = "", employeeSequence = 0, referencesSequence = 0;
 const blank = () => ({ canNangThucTe: null, tinhTrangLong: "", maNhanVien: "", ghiChuSucKhoe: "", quyetDinhGia: "", noiDungThuGon: "", xacNhanKhach: false, xacNhanGiayHopLe: false, lyDoXacMinh: "", maHoSoTiemChung: "", anhTiepNhan: null });
@@ -909,8 +1038,7 @@ async function loadReferences() {
   }
 }
 async function openIntake(pet) {
-  reassignPetTarget.value = null;
-  earlyReadyTarget.value = null;
+  clearOpenPetForms();
   intakePet.value = { ...pet };
   form.value = blank();
   error.value = "";
@@ -919,10 +1047,10 @@ async function openIntake(pet) {
     checkinErrors.value = rest;
   }
   await loadReferences();
-  await nextTick();
-  checkinShiftInput.value?.focus?.();
+  await focusFirstInputInPet(pet.maChiTietDon, "checkin-form");
 }
 function closeIntake() {
+  if (busy.value || intakeUncertain.value) return;
   const id = intakePet.value?.maChiTietDon;
   intakePet.value = null;
   if (id) restoreFocus(`checkin-${id}`);

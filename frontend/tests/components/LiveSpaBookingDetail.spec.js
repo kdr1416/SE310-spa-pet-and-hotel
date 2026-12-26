@@ -9,6 +9,11 @@ const bookingApi = vi.hoisted(() => ({
   cancelBooking: vi.fn(),
   reviewBooking: vi.fn(),
   rescheduleBooking: vi.fn(),
+  earlyReadyPet: vi.fn(),
+  earlyHandoverPet: vi.fn(),
+  actExtraService: vi.fn(),
+  returnCancelledPet: vi.fn(),
+  addExtraService: vi.fn(),
 }));
 vi.mock("../../src/services/api/bookingService", () => ({ bookingService: bookingApi }));
 vi.mock("../../src/services/api/catalogService", () => ({ catalogService: { catalog: vi.fn(), getBookingOptions: vi.fn() } }));
@@ -147,5 +152,282 @@ describe("Wave2 2C receptionist detail", () => {
     const html = wrapper.html();
     expect(html.indexOf('data-testid="danger-zone"')).toBeGreaterThan(html.indexOf('data-testid="checkin-101"'));
     wrapper.unmount();
+  });
+});
+
+describe("E1 LiveSpaBookingDetail — cancel-extra, E42 bank/late receipt, Hotel reschedule lock, earlyReady, inline forms & E48/E49/E20", () => {
+  beforeEach(() => {
+    bookingApi.earlyReadyPet.mockReset();
+    bookingApi.earlyHandoverPet.mockReset();
+    bookingApi.actExtraService.mockReset();
+    bookingApi.returnCancelledPet.mockReset();
+    bookingApi.addExtraService.mockReset();
+  });
+
+  it("only allows cancelling extra services (laPhatSinh === true) and blocks Hotel reschedule", () => {
+    const wrapper = mountDetail(
+      makeBooking({
+        trangThai: "IN_PROGRESS",
+        thuCung: [
+          {
+            maChiTietDon: 101,
+            tenThuCung: "Milo",
+            trangThai: "IN_PROGRESS",
+            dichVu: [
+              { maDichVuTrongDon: 11, tenDichVu: "Tắm cơ bản", trangThai: "CHO_THUC_HIEN", laPhatSinh: false },
+              { maDichVuTrongDon: 12, tenDichVu: "Cắt móng phát sinh", trangThai: "CHO_THUC_HIEN", laPhatSinh: true },
+            ],
+          },
+        ],
+      }),
+      "STAFF",
+      ["PET_CANCEL_LINE"],
+    );
+    expect(wrapper.find('[data-testid="cancel-extra-11"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="cancel-extra-12"]').exists()).toBe(true);
+    wrapper.unmount();
+
+    const hotel = mountDetail(
+      makeBooking({
+        thuCung: [{ maChiTietDon: 101, tenThuCung: "Milo", trangThai: "NOT_ARRIVED", maLoaiPhong: 2, dichVu: [] }],
+      }),
+      "STAFF",
+      ["BOOKING_RESCHEDULE"],
+    );
+    expect(hotel.find('[data-testid="reschedule-form"]').exists()).toBe(false);
+    hotel.unmount();
+  });
+
+  it("requires nganHang + maGiaoDich on BANK_TRANSFER, supports late receipt only when choPhepGhiNhanTienMuon is true, and retains requestId on retry", async () => {
+    const { financeService } = await import("../../src/services/api/financeService");
+    financeService.confirmDepositReceipt.mockReset();
+
+    const hiddenFalse = mountDetail(
+      makeBooking({
+        trangThai: "CANCELLED",
+        choPhepGhiNhanTienMuon: false,
+        tienCoc: { maTienCoc: 20, trangThaiYeuCau: "HET_HAN", soTienYeuCau: 200000, thucNhan: 0, khauTru: 0, daHoan: 0 },
+      }),
+      "STAFF",
+      ["DEPOSIT_CONFIRM"],
+    );
+    expect(hiddenFalse.find('[data-testid="inline-deposit-form"]').exists()).toBe(false);
+    hiddenFalse.unmount();
+
+    financeService.confirmDepositReceipt
+      .mockRejectedValueOnce({ errorCode: "TEMPORARY_FAILURE", message: "Timeout" })
+      .mockResolvedValueOnce({ success: true, data: { maTienCoc: 22 } });
+
+    const late = mountDetail(
+      makeBooking({
+        trangThai: "CANCELLED",
+        choPhepGhiNhanTienMuon: true,
+        tienCoc: { maTienCoc: 22, trangThaiYeuCau: "HET_HAN", soTienYeuCau: 200000, thucNhan: 0, khauTru: 0, daHoan: 0 },
+      }),
+      "STAFF",
+      ["DEPOSIT_CONFIRM"],
+    );
+    expect(late.get('[data-testid="late-deposit-warning"]').text()).toContain("Tiền đến muộn, không khôi phục giữ chỗ");
+    expect(late.get('[data-testid="deposit-amount"]').element.value).toBe("");
+
+    await late.get('[data-testid="deposit-amount"]').setValue(180000);
+    await late.get('[data-testid="inline-deposit-form"]').trigger("submit");
+    await flushPromises();
+    expect(financeService.confirmDepositReceipt).not.toHaveBeenCalled();
+
+    await late.get('[data-testid="deposit-bank"]').setValue(" VCB ");
+    await late.get('[data-testid="deposit-ref"]').setValue(" LATE-22 ");
+    await late.get('[data-testid="inline-deposit-form"]').trigger("submit");
+    await flushPromises();
+    const firstCall = financeService.confirmDepositReceipt.mock.calls[0][0];
+    expect(firstCall).toMatchObject({
+      depositId: 22,
+      soTien: 180000,
+      phuongThuc: "BANK_TRANSFER",
+      nganHang: "VCB",
+      maGiaoDich: "LATE-22",
+    });
+    expect(late.text()).toContain("Chưa rõ kết quả");
+
+    await late.get('[data-testid="inline-deposit-form"]').trigger("submit");
+    await flushPromises();
+    expect(financeService.confirmDepositReceipt.mock.calls[1][0].requestId).toBe(firstCall.requestId);
+    expect(late.text()).toContain("Đã ghi nhận tiền muộn và tạo lệnh chờ hoàn.");
+    late.unmount();
+  });
+
+  it("handles earlyReadyPet missing proof, drop summary, 409 reload without auto-resubmit, and timeout retry", async () => {
+    const noProof = mountDetail(
+      makeBooking({
+        trangThai: "IN_PROGRESS",
+        thuCung: [
+          { maChiTietDon: 101, tenThuCung: "Milo", trangThai: "IN_PROGRESS", maLoaiPhong: 2, maBangChungSanSang: null, dichVu: [] },
+        ],
+      }),
+      "STAFF",
+      ["CHECKIN_PERFORM", "BOOKING_APPROVE"],
+    );
+    expect(noProof.get('[data-testid="early-ready-101"]').attributes("disabled")).toBeDefined();
+    expect(noProof.get('[data-testid="early-ready-missing-proof-101"]').text()).toContain("E18");
+    noProof.unmount();
+
+    bookingApi.earlyReadyPet
+      .mockRejectedValueOnce({ status: 409, errorCode: "INVALID_TRANSITION", message: "Danh sách buổi bỏ không khớp." })
+      .mockRejectedValueOnce({ errorCode: "TEMPORARY_FAILURE", message: "Mất mạng" })
+      .mockResolvedValueOnce({ success: true, data: { maChiTietDon: 101, trangThai: "READY" } });
+
+    const wrapper = mountDetail(
+      makeBooking({
+        trangThai: "IN_PROGRESS",
+        thuCung: [
+          {
+            maChiTietDon: 101,
+            tenThuCung: "Milo",
+            trangThai: "IN_PROGRESS",
+            maLoaiPhong: 2,
+            maBangChungSanSang: 88,
+            dichVu: [
+              { maDichVuTrongDon: 51, tenDichVu: "Tắm ngày 2", trangThai: "CHO_THUC_HIEN", ngay: "2026-12-27", tenCa: "Ca sáng", giaChot: 150000 },
+              { maDichVuTrongDon: 52, tenDichVu: "Cắt móng", trangThai: "CHO_THUC_HIEN", ngay: "2026-12-28", tenCa: "Ca chiều", giaChot: 50000 },
+            ],
+          },
+        ],
+      }),
+      "STAFF",
+      ["CHECKIN_PERFORM", "BOOKING_APPROVE"],
+    );
+
+    await wrapper.get('[data-testid="early-ready-101"]').trigger("click");
+    expect(wrapper.get('[data-testid="early-ready-drop-summary"]').text()).toContain("200.000");
+    await wrapper.get('[data-testid="early-ready-reason"]').setValue("Khách đón sớm");
+    await wrapper.get('[data-testid="early-ready-form"]').trigger("submit");
+    await flushPromises();
+
+    expect(bookingApi.earlyReadyPet).toHaveBeenCalledTimes(1);
+    expect(bookingApi.earlyReadyPet.mock.calls[0][0]).toMatchObject({ maChiTietDon: 101, maNhatKy: 88, maDichVuBo: [51, 52] });
+    expect(wrapper.get('[data-testid="early-ready-stale-notice"]').text()).toContain("Danh sách buổi bỏ không khớp");
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+
+    await wrapper.setProps({
+      booking: makeBooking({
+        trangThai: "IN_PROGRESS",
+        thuCung: [
+          {
+            maChiTietDon: 101,
+            tenThuCung: "Milo",
+            trangThai: "IN_PROGRESS",
+            maLoaiPhong: 2,
+            maBangChungSanSang: 88,
+            dichVu: [{ maDichVuTrongDon: 52, tenDichVu: "Cắt móng", trangThai: "CHO_THUC_HIEN", giaChot: 50000 }],
+          },
+        ],
+      }),
+    });
+    await wrapper.get('[data-testid="early-ready-form"]').trigger("submit");
+    await flushPromises();
+    const timeoutCall = bookingApi.earlyReadyPet.mock.calls[1][0];
+    expect(timeoutCall.maDichVuBo).toEqual([52]);
+
+    await wrapper.get('[data-testid="early-ready-form"]').trigger("submit");
+    await flushPromises();
+    expect(bookingApi.earlyReadyPet.mock.calls[2][0].requestId).toBe(timeoutCall.requestId);
+    expect(wrapper.text()).toContain("Đã chốt sẵn sàng đón sớm Milo.");
+    wrapper.unmount();
+  });
+
+  it("uses ConfirmReasonDialog for E48 and Admin E49 pre-settlement, enforces explicit grants, and confirms E20 combo duplicates", async () => {
+    bookingApi.earlyHandoverPet.mockResolvedValue({ success: true, data: { maChiTietDon: 101, trangThai: "DONE" } });
+    bookingApi.returnCancelledPet.mockResolvedValue({ success: true, data: { maChiTietDon: 103, trangThai: "CANCELLED", traLaiAt: "2026-12-26T10:00:00Z" } });
+
+    const booking = makeBooking({
+      trangThai: "IN_PROGRESS",
+      thuCung: [
+        {
+          maChiTietDon: 101,
+          tenThuCung: "Milo",
+          trangThai: "READY",
+          maLoaiPhong: 2,
+          maBangChungSanSang: 88,
+          dichVu: [{ maDichVuTrongDon: 12, tenDichVu: "Cắt móng", trangThai: "CHO_THUC_HIEN", laPhatSinh: true }],
+        },
+        { maChiTietDon: 102, tenThuCung: "Bông", trangThai: "IN_PROGRESS", maLoaiPhong: 2, maBangChungSanSang: 89, dichVu: [] },
+        { maChiTietDon: 103, tenThuCung: "Mun", trangThai: "CANCELLED", traLaiAt: null, dichVu: [] },
+      ],
+    });
+
+    const adminNoGrant = mountDetail(booking, "ADMIN", []);
+    expect(adminNoGrant.find('[data-testid="early-ready-102"]').exists()).toBe(false);
+    expect(adminNoGrant.find('[data-testid="cancel-pet-102"]').exists()).toBe(false);
+    expect(adminNoGrant.find('[data-testid="early-handover-101"]').exists()).toBe(false);
+    expect(adminNoGrant.find('[data-testid="return-cancelled-pre-settlement-103"]').exists()).toBe(false);
+    adminNoGrant.unmount();
+
+    const staffOnlyCancel = mountDetail(booking, "STAFF", ["PET_CANCEL_LINE", "PET_HANDOVER"]);
+    expect(staffOnlyCancel.find('[data-testid="cancel-extra-12"]').exists()).toBe(true);
+    expect(staffOnlyCancel.find('[data-testid="cancel-pet-102"]').exists()).toBe(false);
+    expect(staffOnlyCancel.find('[data-testid="return-cancelled-103"]').exists()).toBe(true);
+    expect(staffOnlyCancel.find('[data-testid="return-cancelled-pre-settlement-103"]').exists()).toBe(false);
+    staffOnlyCancel.unmount();
+
+    const admin = mountDetail(booking, "ADMIN", ["EARLY_HANDOVER_APPROVE", "PET_HANDOVER", "PET_CANCEL_LINE"]);
+    await admin.get('[data-testid="early-handover-101"]').trigger("click");
+    await admin.get('[data-testid="dialog-stub"] textarea').setValue("Nhận sớm Milo");
+    await admin.get('[data-testid="dialog-stub"] form').trigger("submit");
+    await flushPromises();
+    expect(bookingApi.earlyHandoverPet).toHaveBeenCalledWith(expect.objectContaining({ maChiTietDon: 101, lyDo: "Nhận sớm Milo" }));
+
+    await admin.get('[data-testid="return-cancelled-pre-settlement-103"]').trigger("click");
+    await admin.get('[data-testid="dialog-stub"] textarea').setValue("Trả trước quyết toán");
+    await admin.get('[data-testid="dialog-stub"] form').trigger("submit");
+    await flushPromises();
+    expect(bookingApi.returnCancelledPet).toHaveBeenCalledWith(
+      expect.objectContaining({ maChiTietDon: 103, traTruocQuyetToan: true, lyDo: "Trả trước quyết toán" }),
+    );
+    admin.unmount();
+
+    const { catalogService } = await import("../../src/services/api/catalogService");
+    catalogService.catalog.mockResolvedValue({ success: true, data: { services: [{ id: 8, tenDichVu: "Tắm sấy", isActive: true }], combos: [] } });
+    catalogService.getBookingOptions.mockResolvedValue({ success: true, data: { ca: [{ maCa: 1, maKhungGio: 99, tenCa: "Ca sáng" }] } });
+    bookingApi.addExtraService.mockResolvedValue({ success: true, data: {} });
+
+    const comboWrapper = mountDetail(
+      makeBooking({
+        trangThai: "IN_PROGRESS",
+        thuCung: [
+          {
+            maChiTietDon: 101,
+            tenThuCung: "Milo",
+            trangThai: "IN_PROGRESS",
+            dichVu: [
+              {
+                maDichVuTrongDon: 60,
+                maCombo: 5,
+                tenDichVu: "Combo Toàn Diện",
+                trangThai: "CHO_THUC_HIEN",
+                thanhPhan: [{ maThanhPhan: 1, maDichVu: 8, tenDichVu: "Tắm sấy", trangThai: "CHO_THUC_HIEN" }],
+              },
+            ],
+          },
+        ],
+      }),
+      "STAFF",
+      ["INVOICE_CREATE"],
+    );
+    await comboWrapper.get('[data-testid="add-extra-101"]').trigger("click");
+    await flushPromises();
+    expect(comboWrapper.get('[data-testid="pet-article-101"]').find('[data-testid="extra-service-form"]').exists()).toBe(true);
+    await comboWrapper.get('[data-testid="extra-service"]').setValue("8");
+    await comboWrapper.get('[data-testid="extra-slot"]').setValue("99");
+    await comboWrapper.get('[data-testid="extra-reason"]').setValue("Tắm thêm");
+    expect(comboWrapper.get('[data-testid="extra-combo-warning"]').text()).toContain("Combo Toàn Diện");
+    await comboWrapper.get('[data-testid="extra-service-form"]').trigger("submit");
+    await flushPromises();
+    expect(bookingApi.addExtraService).not.toHaveBeenCalled();
+
+    await comboWrapper.get('[data-testid="extra-combo-confirm"]').setValue(true);
+    await comboWrapper.get('[data-testid="extra-service-form"]').trigger("submit");
+    await flushPromises();
+    expect(bookingApi.addExtraService).toHaveBeenCalledWith(expect.objectContaining({ maChiTietDon: 101, maDichVu: 8 }));
+    comboWrapper.unmount();
   });
 });

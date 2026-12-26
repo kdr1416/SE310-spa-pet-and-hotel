@@ -3,7 +3,7 @@ import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { reactive } from "vue";
 import { beforeEach, expect, it, vi } from "vitest";
-const api = vi.hoisted(() => ({ getWorkspace: vi.fn(), getBookingDetail: vi.fn() }));
+const api = vi.hoisted(() => ({ getWorkspace: vi.fn(), getBookingDetail: vi.fn(), getHotelStays: vi.fn() }));
 vi.mock("../../src/services/api/bookingService", () => ({ bookingService: api }));
 let testRoute;
 vi.mock("vue-router", () => ({ useRoute: () => testRoute, useRouter: () => ({ replace: async location => { testRoute.query = { ...location.query }; } }) }));
@@ -171,4 +171,93 @@ it("Wave2 2C cards show time, services, phone and sort by start time; search fil
   expect(wrapper.findAll("article").map(a => a.text()).join()).not.toContain("EARLY001");
   expect(wrapper.findAll("article")).toHaveLength(1);
   wrapper.unmount();
+});
+
+it("E1 tab Lưu trú switches via ?tab=stays, loads /internal/hotel-stays, and opens E10b focused on selected pet", async () => {
+  api.getHotelStays.mockResolvedValue({
+    success: true,
+    data: {
+      trang: 1,
+      kichThuocTrang: 20,
+      tongSo: 1,
+      items: [
+        {
+          maDon: 305,
+          maChiTietDon: 903,
+          tenThuCung: "Cún 3",
+          tenLoaiPhong: "VIP",
+          ngayNhan: "2026-12-25",
+          ngayTra: "2026-12-27",
+          trangThai: "IN_PROGRESS",
+          tenNhanVienPhuTrach: "KTV Bình",
+          choTraLai: false,
+          quaHan: false,
+        },
+      ],
+    },
+  });
+  api.getBookingDetail.mockResolvedValue({
+    success: true,
+    data: { maDon: 305, trackingCode: "HTL305", trangThai: "IN_PROGRESS", thuCung: [{ maChiTietDon: 903, tenThuCung: "Cún 3", trangThai: "IN_PROGRESS", dichVu: [] }] },
+  });
+  const wrapper = mount(Workspace, {
+    global: {
+      plugins: [pinia],
+      stubs: {
+        Dialog: { props: ["visible"], template: '<section v-if="visible"><slot /></section>' },
+        LiveSpaBookingDetail: { props: ["booking", "focusPetId"], template: '<div data-testid="stay-detail">{{ booking.maDon }}|{{ focusPetId }}</div>' },
+      },
+    },
+  });
+  await flushPromises();
+  await wrapper.get('[data-testid="tab-hotel-stays"]').trigger("click");
+  await flushPromises();
+  expect(testRoute.query.tab).toBe("stays");
+  expect(api.getHotelStays).toHaveBeenCalledWith({ nhom: "DANG_O", trang: 1, kichThuocTrang: 20 });
+  await wrapper.get('[data-testid="open-stay-903"]').trigger("click");
+  await flushPromises();
+  expect(api.getBookingDetail).toHaveBeenCalledWith({ bookingId: 305 });
+  expect(wrapper.get('[data-testid="stay-detail"]').text()).toBe("305|903");
+  wrapper.unmount();
+});
+
+it("reloads E10b detail on changed() even when booking remains on current E05 page, and hides Lưu trú tab for ADMIN without explicit BOOKING_APPROVE", async () => {
+  api.getBookingDetail.mockResolvedValue({
+    success: true,
+    data: {
+      maDon: 101,
+      trackingCode: "ABCD1234",
+      trangThai: "IN_PROGRESS",
+      choPhepGhiNhanTienMuon: true,
+      thuCung: [{ maChiTietDon: 501, tenThuCung: "Milo", maBangChungSanSang: 88, dichVu: [] }],
+    },
+  });
+  const wrapper = mount(Workspace, {
+    global: {
+      plugins: [pinia],
+      stubs: {
+        Dialog: { props: ["visible"], template: '<section v-if="visible"><slot /></section>' },
+        LiveSpaBookingDetail: {
+          props: ["booking"],
+          template: '<div data-testid="e10b-check">{{ booking.choPhepGhiNhanTienMuon }}|{{ booking.thuCung?.[0]?.maBangChungSanSang }}<button data-testid="emit-change" @click="$emit(\'changed\', { trangThai: \'IN_PROGRESS\' })">chg</button></div>',
+        },
+      },
+    },
+  });
+  await flushPromises();
+  await wrapper.get('[data-testid="open-101"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.get('[data-testid="e10b-check"]').text()).toContain("true|88");
+
+  await wrapper.get('[data-testid="emit-change"]').trigger("click");
+  await flushPromises();
+  expect(api.getBookingDetail).toHaveBeenCalledTimes(2);
+  expect(wrapper.get('[data-testid="e10b-check"]').text()).toContain("true|88");
+  wrapper.unmount();
+
+  useAuthStore().user = { maNhanVien: 1, vaiTro: "ADMIN", isActive: true, quyen: [] };
+  const adminNoGrant = mount(Workspace, { global: { plugins: [pinia], stubs: { Dialog: true } } });
+  await flushPromises();
+  expect(adminNoGrant.find('[data-testid="tab-hotel-stays"]').exists()).toBe(false);
+  adminNoGrant.unmount();
 });

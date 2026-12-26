@@ -390,9 +390,17 @@ function returnCancelledPet(payload) {
     "maChiTietDon",
     "Cần mã chi tiết thú cưng hợp lệ.",
   );
-  return httpClient.post(`/internal/booking-pets/${petDetailId}/return-cancelled`, {
-    requestId: ensureRequestId(payload),
-  });
+  const body = { requestId: ensureRequestId(payload) };
+  if (payload.traTruocQuyetToan === true) {
+    if (!hasText(payload.lyDo)) {
+      throw validationError("lyDo", "Trả trước quyết toán bắt buộc nhập lý do.");
+    }
+    body.traTruocQuyetToan = true;
+    body.lyDo = payload.lyDo.trim();
+  } else if (hasText(payload.lyDo)) {
+    body.lyDo = payload.lyDo.trim();
+  }
+  return httpClient.post(`/internal/booking-pets/${petDetailId}/return-cancelled`, body);
 }
 
 function earlyReadyPet(payload) {

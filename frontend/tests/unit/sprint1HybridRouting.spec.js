@@ -1840,10 +1840,7 @@ describe("notifications", () => {
         can: (permission) => permission === "BOOKING_MANAGE",
       }),
     }));
-    vi.doMock("vue-router", () => ({
-      useRoute: () => ({ path: "/staff/bookings", query: {} }),
-      useRouter: () => ({ replace: vi.fn() }),
-    }));
+    vi.doMock("vue-router", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 
     const { default: client } = await import("../../src/services/api/httpClient");
     const { bookingService } = await import("../../src/services/api/bookingService");

@@ -39,7 +39,7 @@
             <span>Trang khách</span>
           </RouterLink>
 
-          <BookingNotifications />
+          <BookingNotifications v-if="showBookingNotifications" />
           <!-- User profile pill -->
           <div class="inline-flex items-center gap-2.5 rounded-2xl border border-primary-200 bg-gradient-to-r from-pastel-orange to-white px-3.5 py-1.5 shadow-2xs">
             <span class="relative flex h-2 w-2">
@@ -160,11 +160,13 @@ import {
 } from "lucide-vue-next";
 import { useAuthStore } from "@/stores/auth";
 import { IS_MOCK_ENABLED } from "@/services/api/httpClient";
+import { hasExplicitGrant } from "@/utils/permissions";
 import BookingNotifications from '@/components/shared/BookingNotifications.vue';
 
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
+const showBookingNotifications = computed(() => !route.path.startsWith("/staff/care-tasks"));
 const deniedNotice = ref(false);
 // One watcher: a denied redirect changes path and query in the same tick, so two watchers raced (W2-R03).
 watch(() => [route.path, route.query.denied], ([path, denied], old) => {
@@ -222,7 +224,9 @@ const menuGroups = computed(() => {
         ...(auth.can("BOOKING_READ") ? [
           { to: "/staff/overview", label: "Tổng quan", icon: LayoutDashboard },
           { to: "/staff/bookings", label: "Danh sách lịch hẹn", icon: CalendarDays },
-          { to: "/staff/bookings?tab=stays", label: "Lưu trú", icon: CalendarDays },
+          ...(hasExplicitGrant(auth.user, "BOOKING_APPROVE")
+            ? [{ to: "/staff/bookings?tab=stays", label: "Lưu trú", icon: CalendarDays }]
+            : []),
         ] : []),
         ...(auth.can("CARE_UPDATE")
           ? [{ to: "/staff/care-tasks", label: "Thực hiện dịch vụ", icon: HeartHandshake }]

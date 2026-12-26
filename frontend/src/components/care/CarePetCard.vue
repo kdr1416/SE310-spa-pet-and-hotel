@@ -89,7 +89,7 @@
         </div>
         <div v-if="pet.ngayTraHotel" data-testid="care-hotel-checkout" class="flex items-center justify-between gap-2">
           <span class="font-medium text-stone-500">Ngày trả phòng:</span>
-          <span class="font-semibold text-slate-800">{{ pet.ngayTraHotel }}</span>
+          <span class="font-semibold text-slate-800">{{ dateLabel(pet.ngayTraHotel) }}</span>
         </div>
         <div class="flex items-center justify-between gap-2">
           <span class="font-medium text-stone-500">Phụ trách:</span>
@@ -124,6 +124,7 @@
 <script setup>
 import { computed } from "vue";
 import StatusBadge from "@/components/shared/StatusBadge.vue";
+import { dateLabel } from "@/utils/dates";
 import { formatTime } from "@/utils/formatters";
 
 const props = defineProps({

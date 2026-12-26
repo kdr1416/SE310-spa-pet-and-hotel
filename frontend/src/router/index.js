@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
+import { resolveHomeRoute } from "@/utils/permissions";
 import CustomerLayout from "@/layouts/CustomerLayout.vue";
 import AppLayout from "@/layouts/AppLayout.vue";
 const routes = [
@@ -44,7 +45,7 @@ const routes = [
     component: AppLayout,
     meta: { requiresAuth: true },
     children: [
-      { path: "", redirect: "/staff/overview" },
+      { path: "", redirect: () => resolveHomeRoute(useAuthStore().user) },
       {
         path: "overview",
         component: () => import("@/views/staff/StaffOverviewView.vue"),
@@ -175,10 +176,7 @@ router.beforeEach(async (to) => {
   if (to.meta.requiresAuth && auth.sessionStatus === "unavailable") return true;
   if (to.meta.requiresAuth && !auth.isAuthenticated)
     return { path: "/login", query: { redirect: to.fullPath } };
-  const home = auth.isAdmin ? "/admin/overview"
-    : auth.can("BOOKING_READ") ? "/staff/overview"
-    : auth.can("CARE_UPDATE") ? "/staff/care-tasks"
-    : "/staff/settings";
+  const home = resolveHomeRoute(auth.user);
   if (to.meta.guestOnly && auth.isAuthenticated) return home;
   if (
     (to.meta.roles && !to.meta.roles.includes(auth.user?.vaiTro)) ||

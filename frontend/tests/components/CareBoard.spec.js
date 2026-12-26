@@ -216,7 +216,26 @@ describe("S3-U1 CareBoard & CarePetCard (AC5.1, AC5.2, AC5.4)", () => {
     wrapper.unmount();
     const plain = mount(CarePetCard, { props: { pet: { ...samplePets[0], nhatKy: [] } }, global: { plugins: [createPinia()] } });
     expect(plain.find('[data-testid="care-health-note"]').exists()).toBe(false);
+    expect(plain.get('[data-testid="care-allergy-note"]').text()).toContain("Chưa ghi nhận");
     plain.unmount();
+  });
+
+  it("E2 renders E38 ghiChuSucKhoe, ghiChuDiUng (or 'Chưa ghi nhận' when null), and formatted ngayTraHotel", () => {
+    const withAll = mount(CarePetCard, {
+      props: {
+        pet: {
+          ...samplePets[1],
+          ghiChuSucKhoe: "Hơi căng thẳng lúc nhận",
+          ghiChuDiUng: "Dị ứng thịt gà",
+          ngayTraHotel: "2026-12-28",
+        },
+      },
+      global: { plugins: [createPinia()] },
+    });
+    expect(withAll.get('[data-testid="care-health-note"]').text()).toContain("Hơi căng thẳng lúc nhận");
+    expect(withAll.get('[data-testid="care-allergy-note"]').text()).toContain("Dị ứng thịt gà");
+    expect(withAll.get('[data-testid="care-hotel-checkout"]').text()).toContain("28/12/2026");
+    withAll.unmount();
   });
 
   it("humanizes overdue time — large minutes show days not raw number", () => {

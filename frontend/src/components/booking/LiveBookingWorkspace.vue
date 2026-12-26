@@ -1,11 +1,13 @@
 <template>
   <div class="space-y-5" :aria-busy="loading">
     <h2>Lịch hẹn Spa</h2>
-    <div class="flex flex-wrap gap-2" role="tablist" aria-label="Chế độ xem quầy">
+    <div v-if="hasExplicitGrant(auth.user, 'BOOKING_APPROVE')" class="flex flex-wrap gap-2" role="tablist" aria-label="Chế độ xem quầy">
       <button
         type="button"
+        role="tab"
         class="btn"
         :class="{ 'btn-primary': viewMode === 'bookings' }"
+        :aria-selected="viewMode === 'bookings'"
         data-testid="tab-bookings"
         :disabled="detailBusy"
         @click="switchTab('bookings')"
@@ -14,8 +16,10 @@
       </button>
       <button
         type="button"
+        role="tab"
         class="btn"
         :class="{ 'btn-primary': viewMode === 'stays' }"
+        :aria-selected="viewMode === 'stays'"
         data-testid="tab-hotel-stays"
         :disabled="detailBusy"
         @click="switchTab('stays')"
@@ -62,11 +66,12 @@
     </template>
     <HotelStayList
       v-else
+      ref="hotelStayListRef"
       :initial-group="stayGroup"
       @open-booking="openStayFromList"
     />
     <Dialog :visible="!!selected" modal header="Chi tiết đơn" :closable="!detailBusy" :close-on-escape="!detailBusy" :style="{ width: '60rem', maxWidth: '96vw' }" @update:visible="close">
-      <LiveSpaBookingDetail v-if="selected" :key="selected.maDon" :booking="selected" @changed="changed" @busy="detailBusy = $event" />
+      <LiveSpaBookingDetail v-if="selected" :key="selected.maDon" :booking="selected" :focus-pet-id="focusedPetId" @changed="changed" @busy="detailBusy = $event" />
     </Dialog>
     <Dialog :visible="createOpen" modal header="Tạo đơn tại quầy" :style="{ width: '56rem', maxWidth: '96vw' }" @update:visible="closeCounterCreate">
       <LiveSpaBookingForm
@@ -93,20 +98,25 @@ import LiveSpaBookingForm from "./LiveSpaBookingForm.vue";
 import CustomerLookupPanel from "./CustomerLookupPanel.vue";
 import CustomerRiskBadge from "./CustomerRiskBadge.vue";
 import { formatEnumLabel } from "@/utils/formatters";
+import { hasExplicitGrant } from "@/utils/permissions";
 import { addDays, dateLabel, localDate, localHourMinute } from "@/utils/dates";
 const store = useWorkspaceStore(), auth = useAuthStore(), route = useRoute(), router = useRouter();
 const states = ["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
 const STAY_GROUPS = ["DANG_O", "NHAN_HOM_NAY", "TRA_HOM_NAY", "QUA_HAN"];
 const loading = ref(false), error = ref(""), selected = ref(null), detailBusy = ref(false), from = ref(""), to = ref(""), calendar = ref(false), createOpen = ref(false);
+const focusedPetId = ref(null);
+const hotelStayListRef = ref(null);
 const initialPhone = ref("");
 const initialCustomerId = ref(undefined);
 const message = ref("");
 const stayGroup = computed(() =>
   STAY_GROUPS.includes(route.query.group) ? route.query.group : "DANG_O",
 );
-const viewMode = computed(() => (route.query.tab === "stays" ? "stays" : "bookings"));
+const viewMode = computed(() =>
+  route.query.tab === "stays" && hasExplicitGrant(auth.user, "BOOKING_APPROVE") ? "stays" : "bookings",
+);
 let sequence = 0, lookupSequence = 0, detailSequence = 0;
-watch(() => store.scopeEpoch, () => { sequence++; lookupSequence++; detailSequence++; selected.value = null; createOpen.value = false; initialPhone.value = ""; initialCustomerId.value = undefined; detailBusy.value = false; loading.value = false; message.value = ""; }, { flush: "sync" });
+watch(() => store.scopeEpoch, () => { sequence++; lookupSequence++; detailSequence++; selected.value = null; focusedPetId.value = null; createOpen.value = false; initialPhone.value = ""; initialCustomerId.value = undefined; detailBusy.value = false; loading.value = false; message.value = ""; }, { flush: "sync" });
 function switchTab(tab) {
   if (detailBusy.value) return;
   const query = { ...route.query };
@@ -136,7 +146,8 @@ function applyCustomer({ soDienThoai, maKhachHang } = {}) {
   initialCustomerId.value = maKhachHang ?? undefined;
   createOpen.value = true;
 }
-async function openDetail(booking) {
+async function openDetail(booking, petId = null) {
+  focusedPetId.value = petId ?? null;
   selected.value = { ...booking };
   if (typeof bookingService.getBookingDetail !== "function") return;
   const current = ++detailSequence;
@@ -149,11 +160,23 @@ async function openDetail(booking) {
     if (current === detailSequence) error.value = e.message || "Không tải được chi tiết đơn.";
   }
 }
-async function openStayFromList({ bookingId, petId }) {
-  if (!bookingId || detailBusy.value) return;
-  await openDetail({ maDon: bookingId, thuCung: [] });
-  if (petId && selected.value) {
-    selected.value = { ...selected.value, focusPetId: petId };
+async function openStayFromList({ bookingId, petId, maDon, maChiTietDon } = {}) {
+  const id = maDon ?? bookingId;
+  const targetPetId = maChiTietDon ?? petId ?? null;
+  if (!id || detailBusy.value) return;
+  focusedPetId.value = targetPetId;
+  error.value = "";
+  const current = ++detailSequence;
+  try {
+    const response = await bookingService.getBookingDetail({ bookingId: id });
+    if (current !== detailSequence) return;
+    if (response?.success === false || !response?.data) throw response || new Error("Không tải được chi tiết đơn.");
+    selected.value = { ...response.data };
+  } catch (e) {
+    if (current === detailSequence) {
+      focusedPetId.value = null;
+      error.value = e?.message || "Không tải được chi tiết đơn lưu trú.";
+    }
   }
 }
 async function counterCreated(created) {
@@ -217,11 +240,10 @@ async function changed(change = {}) {
   }
   if (!change.reloadOnly && selected.value) {
     const refreshed = loaded ? store.bookings.find(booking => booking.maDon === selected.value.maDon) : null;
-    if (refreshed) {
-      selected.value = { ...refreshed };
-    } else {
-      await openDetail(selected.value);
-    }
+    await openDetail(refreshed ? { ...selected.value, ...refreshed } : selected.value, focusedPetId.value);
+  }
+  if (viewMode.value === "stays") {
+    await hotelStayListRef.value?.refresh({ checkPetId: change.pet?.maChiTietDon ?? focusedPetId.value });
   }
 }
 async function openNotification(code) {
@@ -242,7 +264,7 @@ async function openNotification(code) {
   } finally { if (current === lookupSequence) loading.value = false; }
 }
 watch(() => route.query.code, code => { if (code) openNotification(code); });
-function close(visible) { if (!visible && !detailBusy.value) { selected.value = null; lookupSequence++; if (route.query.code) router.replace({ query: { ...route.query, code: undefined } }); } }
+function close(visible) { if (!visible && !detailBusy.value) { selected.value = null; focusedPetId.value = null; lookupSequence++; if (route.query.code) router.replace({ query: { ...route.query, code: undefined } }); } }
 function refresh() { if (!detailBusy.value) load(); }
 onMounted(() => { window.addEventListener("petspa-workspace-updated", refresh); load(); if (route.query.code) openNotification(route.query.code); });
 onBeforeUnmount(() => { sequence++; lookupSequence++; window.removeEventListener("petspa-workspace-updated", refresh); });

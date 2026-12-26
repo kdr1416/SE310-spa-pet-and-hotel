@@ -100,15 +100,18 @@
             <span v-if="selected.canNangChot">Cân chốt: <strong>{{ selected.canNangChot }} kg</strong></span>
             <span v-if="selected.tenLoaiPhong">Phòng: <strong>{{ selected.tenLoaiPhong }}</strong></span>
             <span v-if="selected.ngayTraHotel" data-testid="care-selected-checkout">
-              Ngày trả phòng: <strong>{{ selected.ngayTraHotel }}</strong>
+              Ngày trả phòng: <strong>{{ dateLabel(selected.ngayTraHotel) }}</strong>
+            </span>
+            <span v-if="selected.tinhTrangLong?.length">
+              Lông: <strong>{{ selected.tinhTrangLong.join(", ") }}</strong>
             </span>
           </div>
           <div class="flex flex-wrap gap-2 pt-1 text-xs">
             <span data-testid="care-selected-allergy" class="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">
               <strong>Dị ứng:</strong> {{ selected.ghiChuDiUng?.trim() || "Chưa ghi nhận" }}
             </span>
-            <span v-if="selected.ghiChuSucKhoe?.trim()" data-testid="care-selected-health" class="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-rose-900">
-              <strong>Sức khỏe lúc nhận:</strong> {{ selected.ghiChuSucKhoe.trim() }}
+            <span v-if="selectedHealthNote" data-testid="care-selected-health" class="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-rose-900">
+              <strong>Sức khỏe lúc nhận:</strong> {{ selectedHealthNote }}
             </span>
           </div>
         </div>
@@ -261,7 +264,7 @@
           </label>
           <template v-if="earlyProof">
             <div class="space-y-1 sm:col-span-2">
-              <p class="text-xs font-medium text-stone-700">Chọn các buổi lẻ đã làm (có thể để trống):</p>
+              <p class="text-xs font-medium text-stone-700">Chọn các buổi lẻ gốc đã làm (có thể để trống):</p>
               <label
                 v-for="svc in pendingSingleServices"
                 :key="svc.maDichVuTrongDon"
@@ -273,7 +276,12 @@
                   :value="svc.maDichVuTrongDon"
                   :data-testid="`early-done-${svc.maDichVuTrongDon}`"
                 />
-                <span>{{ svc.tenDichVu }}</span>
+                <span>
+                  {{ svc.tenDichVu }}
+                  <span v-if="svc.ngay || svc.tenCa" class="text-xs text-stone-500">
+                    ({{ [svc.ngay ? dateLabel(svc.ngay) : "", svc.tenCa].filter(Boolean).join(" · ") }})
+                  </span>
+                </span>
               </label>
             </div>
             <label class="label sm:col-span-2">
@@ -311,7 +319,7 @@
             >
               Bằng chứng đón sớm
             </span>
-            <strong>{{ log.ghiChu || "Cập nhật hình ảnh" }}</strong>
+            <strong>{{ log.ghiChu || (log.loaiNhatKy === 'CARE_EARLY_PROOF' ? 'Chứng từ hoàn tất sớm' : 'Cập nhật hình ảnh') }}</strong>
             <span class="text-stone-500"> · {{ formatDateTime(log.ghiNhanAt) }}</span>
           </p>
           <div v-if="log.anhUrl" class="h-48">
@@ -330,6 +338,7 @@ import { useAuthStore } from "@/stores/auth";
 import { bookingService } from "@/services/api/bookingService";
 import { useSpaCommand } from "@/composables/useSpaCommand";
 import { validateImage } from "@/utils/bookingRules";
+import { dateLabel } from "@/utils/dates";
 import { formatDateTime, formatEnumLabel } from "@/utils/formatters";
 import CareBoard from "@/components/care/CareBoard.vue";
 import ErrorState from "@/components/shared/ErrorState.vue";
@@ -393,9 +402,16 @@ const actions = computed(
   () => ({ WAITING: ["START"], PAUSED: ["RESUME"], IN_PROGRESS: ["PAUSE", "READY"] }[selected.value?.trangThai] ?? []),
 );
 
+const selectedHealthNote = computed(
+  () =>
+    selected.value?.ghiChuSucKhoe?.trim() ||
+    selected.value?.nhatKy?.find((log) => log.loaiNhatKy === "CHECK_IN")?.ghiChu?.trim() ||
+    "",
+);
+
 const pendingSingleServices = computed(() =>
   (selected.value?.dichVu ?? []).filter(
-    (svc) => !svc.thanhPhan?.length && svc.trangThai === "CHO_THUC_HIEN",
+    (svc) => !svc.thanhPhan?.length && svc.trangThai === "CHO_THUC_HIEN" && svc.laPhatSinh !== true,
   ),
 );
 
@@ -558,7 +574,10 @@ async function addLog() {
       payload.maDichVuDaLam = [...doneServiceIds.value];
       if (!hasPhoto && hasException) payload.maNgoaiLeAnh = earlyPhotoExceptionId.value;
     }
-    await logCommand.run(payload, bookingService.addCareLog);
+    const res = await logCommand.run(payload, bookingService.addCareLog);
+    if (isEarly && res?.data?.loaiNhatKy !== "CARE_EARLY_PROOF") {
+      throw new Error("Máy chủ chưa trả về nhật ký CARE_EARLY_PROOF. Vui lòng tải lại và kiểm tra phiên bản hệ thống.");
+    }
     logNote.value = "";
     logPhoto.value = null;
     if (logPhotoInput.value) logPhotoInput.value.value = "";

@@ -473,18 +473,13 @@ function addCareLog(payload) {
 
 function handoverPet(payload) {
   const petId = requirePetDetailId(payload);
-  const { xacNhanDaNhan, traTruocQuyetToan, lyDo } = payload;
+  const { xacNhanDaNhan } = payload;
   if (xacNhanDaNhan !== true) {
     throw validationError("xacNhanDaNhan", "Cần xác nhận khách đã nhận thú cưng.");
-  }
-  const isAdvanceSettlement = traTruocQuyetToan === true;
-  if (isAdvanceSettlement && !hasText(lyDo)) {
-    throw validationError("lyDo", "Cần lý do khi trả trước quyết toán (1–1000 ký tự).");
   }
   return httpClient.post(`/internal/booking-pets/${petId}/handover`, {
     requestId: ensureRequestId(payload),
     xacNhanDaNhan,
-    ...(isAdvanceSettlement ? { traTruocQuyetToan: true, lyDo: lyDo.trim() } : {}),
   });
 }
 
