@@ -912,7 +912,7 @@ public sealed class FinalLedgerPostgresTests
         (await verify.TienCocSet.SingleAsync(d => d.Id == deposit1Id)).TrangThaiYeuCau
             .Should().Be(depositWon ? DepositRequestState.DA_DAP_UNG : DepositRequestState.CHO_THU);
         (await verify.DonDatLichSet.SingleAsync(b => b.Id == booking1Id)).TrangThai
-            .Should().Be(depositWon ? BookingState.CONFIRMED : BookingState.PENDING);
+            .Should().Be(BookingState.PENDING, "thu đủ cọc không tự duyệt đơn (E11)");
         (await verify.AuditLogSet.CountAsync()).Should().Be(1);
     }
 
