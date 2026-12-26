@@ -60,6 +60,16 @@ afterEach(() => {
 });
 
 describe("AdminShiftsSlotsView — slot", () => {
+  it.each([120, 0, null])("shows verified minutes independently of seats: %s", async (minutes) => {
+    const response = slots();
+    Object.assign(response.data[0], { phutConLai: minutes, slotDaDat: 10 });
+    svc.getSlots.mockResolvedValueOnce(response);
+    const wrapper = await mountView();
+    const target = cell(wrapper, "12/12/2026 – Ca sáng");
+    if (minutes === null) expect(target.text()).not.toContain("theo công suất ca");
+    else expect(target.text()).toContain(`Còn ${minutes} phút theo công suất ca`);
+  });
+
   it("shows the saved values while a draft differs and handles a new slot", async () => {
     const wrapper = await mountView();
     const target = cell(wrapper, "12/12/2026 – Ca sáng");
@@ -74,8 +84,12 @@ describe("AdminShiftsSlotsView — slot", () => {
   });
 
   it("does not claim old values after PUT succeeds but GET fails", async () => {
+    const initial = slots();
+    initial.data[0].phutConLai = 120;
+    svc.getSlots.mockResolvedValueOnce(initial);
     const wrapper = await mountView();
     const target = cell(wrapper, "12/12/2026 – Ca sáng");
+    expect(target.text()).toContain("Còn 120 phút");
     await target.get('input[name="tranPhut"]').setValue("700");
     let finish;
     svc.putSlot.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
@@ -88,12 +102,15 @@ describe("AdminShiftsSlotsView — slot", () => {
     expect(wrapper.text()).toContain("Lỗi đọc ca");
     expect(target.text()).not.toContain("Đang áp dụng");
     expect(target.text()).not.toContain("90/600");
+    expect(target.text()).not.toContain("Còn 120 phút");
     const saved = slots();
     saved.data[0].tranPhut = 700;
+    saved.data[0].phutConLai = 180;
     svc.getSlots.mockResolvedValueOnce(saved);
     await byText(wrapper, "button", "Thử lại").trigger("click");
     await flushPromises();
     expect(target.text()).toContain("90/700");
+    expect(target.text()).toContain("Còn 180 phút");
     expect(target.text()).not.toContain("Chưa lưu");
     expect(svc.putSlot).toHaveBeenCalledTimes(1);
   });

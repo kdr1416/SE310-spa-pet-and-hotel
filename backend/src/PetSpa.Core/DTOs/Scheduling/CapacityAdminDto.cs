@@ -22,7 +22,8 @@ public sealed record SlotDto(
     int TongSlot,
     int SlotDaDat,
     int PhutDaGiu,
-    int TranPhut);
+    int TranPhut,
+    int? PhutConLai = null);
 
 public sealed record HolidayDto(
     DateOnly Ngay,

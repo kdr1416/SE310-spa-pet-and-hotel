@@ -302,9 +302,11 @@ public sealed class AdminCapacityEndpointTests
         (await admin.PutAsJsonAsync($"/api/admin/slots/{today.AddDays(11):yyyy-MM-dd}/1", upsertSlotBody, JsonOptions))
             .StatusCode.Should().Be(HttpStatusCode.OK);
         (await AuditCountAsync(factory, upsertSlotReq)).Should().Be(1, "an idempotent replay must not add an audit row");
-        var slotDto = (await upsertSlot.Content.ReadFromJsonAsync<ApiResponse<SlotDto>>(JsonOptions))!.Data!;
+        var slotJson = (await upsertSlot.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        var slotDto = slotJson.Deserialize<SlotDto>(JsonOptions)!;
         slotDto.MoNhanKhach.Should().BeFalse();
         slotDto.TongSlot.Should().Be(8);
+        slotJson.GetProperty("phutConLai").ValueKind.Should().Be(JsonValueKind.Null);
 
         // 4. E34b Shift update: reducing below 3/180 -> 409 CAPACITY_EXCEEDED (the overlap branch is covered in isolation below)
         var lowShift = await admin.PutAsJsonAsync("/api/admin/shifts/1", new ShiftWriteRequest

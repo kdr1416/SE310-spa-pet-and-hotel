@@ -24,6 +24,9 @@
                   Đã đặt {{ slotOf(day, shift.maCa).slotDaDat }}/{{ slotOf(day, shift.maCa).tongSlot }} ·
                   Phút {{ slotOf(day, shift.maCa).phutDaGiu }}/{{ slotOf(day, shift.maCa).tranPhut }}
                 </p>
+                <p v-if="verified && slotOf(day, shift.maCa)?.phutConLai != null" class="muted text-xs tabular-nums">
+                  Còn {{ slotOf(day, shift.maCa).phutConLai }} phút theo công suất ca
+                </p>
                 <label class="flex items-center gap-2 text-xs">
                   <input
                     v-model="drafts[key].moNhanKhach"
