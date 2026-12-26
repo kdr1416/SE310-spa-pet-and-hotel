@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using PetSpa.Core.DTOs.Availability;
 
 namespace PetSpa.Core.DTOs.Booking;
 
@@ -14,7 +15,7 @@ public sealed class BookingOptions
     public List<BookingShiftOption> Ca { get; set; } = [];
 }
 
-public sealed class BookingShiftOption
+public class BookingShiftOption
 {
     public int MaCa { get; set; }
     public string TenCa { get; set; } = string.Empty;
@@ -23,3 +24,20 @@ public sealed class BookingShiftOption
     public int? MaKhungGio { get; set; }
     public bool MoNhanKhach { get; set; }
 }
+
+public sealed class DateRangeQuery
+{
+    [Required]
+    public DateOnly? TuNgay { get; set; }
+
+    [Required]
+    public DateOnly? DenNgay { get; set; }
+}
+
+public sealed class StayShift : BookingShiftOption
+{
+    public int SlotConLai { get; set; }
+    public int PhutConLai { get; set; }
+}
+
+public sealed record StayDay(DateOnly Ngay, bool NgayNghi, IReadOnlyList<StayShift> Ca, IReadOnlyList<RoomAvailability> Phong);

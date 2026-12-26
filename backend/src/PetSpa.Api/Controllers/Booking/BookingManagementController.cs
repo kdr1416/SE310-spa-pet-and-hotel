@@ -29,6 +29,15 @@ public sealed class BookingManagementController(BookingManagementService booking
         return Respond(await bookings.ListHotelStaysAsync(query, actorId, cancellationToken));
     }
 
+    [HttpGet("/api/internal/room-calendar")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<RoomCalendarCell>>>> GetRoomCalendar(
+        [FromQuery] DateRangeQuery query, CancellationToken cancellationToken)
+    {
+        if (!TryActorId(out var actorId))
+            return Respond(ApiResponse<IReadOnlyList<RoomCalendarCell>>.Fail("Phiên đăng nhập không hợp lệ.", "UNAUTHENTICATED"));
+        return Respond(await bookings.GetRoomCalendarAsync(query.TuNgay!.Value, query.DenNgay!.Value, actorId, cancellationToken));
+    }
+
     [HttpGet("{id:int}")]
     public async Task<ActionResult<ApiResponse<InternalBookingDetailResponse>>> GetById(
         int id, CancellationToken cancellationToken)

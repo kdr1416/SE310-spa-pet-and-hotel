@@ -2,11 +2,14 @@ using System.Buffers.Binary;
 using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PetSpa.Api.Data;
 using PetSpa.Api.Services.Billing;
 using PetSpa.Api.Services.Storage;
+using PetSpa.Core.Common;
+using PetSpa.Core.DTOs.Availability;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Notification;
 using PetSpa.Core.Entities.Billing;
@@ -15,6 +18,7 @@ using PetSpa.Core.Entities.Scheduling;
 using PetSpa.Core.Enums;
 using PetSpa.Core.Interfaces.Billing;
 using PetSpa.Core.Interfaces.Notification;
+using PetSpa.Core.Services;
 
 namespace PetSpa.Api.Services.Booking;
 
@@ -24,7 +28,8 @@ public sealed record BookingCreateResult(
     string? ErrorCode = null,
     string? Message = null,
     CustomerRiskBadgeDto? RiskBadge = null,
-    DateTimeOffset? MocCuoiCa = null);
+    DateTimeOffset? MocCuoiCa = null,
+    List<ApiErrorItem>? Errors = null);
 
 public sealed class BookingCreateService(
     PetSpaDbContext db,
@@ -39,6 +44,9 @@ public sealed class BookingCreateService(
 {
     private const int MaximumPhotoBytes = 5 * 1024 * 1024;
     private const int MaxPendingPerPhone = 3;
+    private const decimal PrivateCareFeePerNight = 50_000m;
+    private const decimal SameDayAndLateReturnRate = 0.5m;
+    private static readonly TimeOnly LateReturnFrom = new(12, 0);
     private const string TrackingIndex = "ix_don_dat_lich_tracking_code";
     private const string RequestIndex = "ix_don_dat_lich_request_id";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -109,7 +117,8 @@ public sealed class BookingCreateService(
             var lines = request.ThuCung.SelectMany((pet, index) =>
                 pet.DichVu.Select(service => new RequestedService(index, service.MaDichVu, service.MaCombo, service.MaKhungGio)))
                 .ToArray();
-            var slotIds = lines.Select(line => line.SlotId).Append(request.MaKhungGio).Distinct().Order().ToArray();
+            var slotIds = lines.Select(line => line.SlotId).Append(request.MaKhungGio)
+                .Append(request.MaKhungGioTra ?? request.MaKhungGio).Distinct().Order().ToArray();
             var roomTypeIds = request.ThuCung.Where(pet => pet.MaLoaiPhong.HasValue)
                 .Select(pet => pet.MaLoaiPhong!.Value).Distinct().Order().ToArray();
 
@@ -179,20 +188,24 @@ public sealed class BookingCreateService(
                     return Invalid("Khung giờ dịch vụ không tồn tại.");
 
                 var hasHotel = request.ThuCung.Any(pet => pet.MaLoaiPhong.HasValue);
+                var petDemands = request.ThuCung.Select(pet => new PetDemand { MaLoaiPhong = pet.MaLoaiPhong, DichVu = pet.DichVu }).ToList();
                 if (hasHotel)
                 {
-                    if (request.NgayTra <= intake.Ngay)
-                    {
-                        return request.NgayTra < intake.Ngay
-                            ? Failure("INVALID_DATE_RANGE", "Ngày trả phòng phải sau ngày nhận phòng.")
-                            : Invalid("Đặt phòng Hotel phải có ngày trả sau ngày nhận.");
-                    }
+                    if (request.NgayTra < intake.Ngay)
+                        return Failure("INVALID_DATE_RANGE", "Ngày trả phòng không được trước ngày nhận phòng.");
+                    if (request.NgayTra == intake.Ngay && !request.MaKhungGioTra.HasValue)
+                        return Invalid("Trả phòng trong ngày nhận phải chọn ca trả.");
+                    if (request.MaKhungGioTra is { } returnSlotId && slots[returnSlotId].Ngay != request.NgayTra)
+                        return Invalid("Ca trả phải thuộc ngày trả phòng.");
 
                     if (slots.Values.Any(slot => slot.Ngay < intake.Ngay || slot.Ngay > request.NgayTra
                         || (slot.Ngay == intake.Ngay && slot.CaLamViec.GioBatDau < intake.CaLamViec.GioBatDau)))
                     {
                         return Invalid("Ca thực hiện phải nằm trong khoảng thời gian lưu trú và từ ca tiếp nhận trở đi.");
                     }
+
+                    if (AvailabilityService.FindSessionError(petDemands, slots, request.MaKhungGioTra) is { } sessionError)
+                        return Invalid(sessionError);
 
                     var holidayDates = await db.NgayNghiSet.AsNoTracking()
                         .Where(h => h.Ngay == intake.Ngay || h.Ngay == request.NgayTra)
@@ -204,6 +217,8 @@ public sealed class BookingCreateService(
                 }
                 else
                 {
+                    if (request.MaKhungGioTra.HasValue)
+                        return Invalid("Chỉ đơn có phòng Hotel mới chọn ca trả.");
                     if (request.NgayTra != intake.Ngay
                         || slots.Values.Any(slot => slot.Ngay != intake.Ngay || slot.CaLamViec.GioBatDau < intake.CaLamViec.GioBatDau))
                     {
@@ -238,29 +253,15 @@ public sealed class BookingCreateService(
                         group.Sum(line => line.ServiceId.HasValue
                             ? (long)services[line.ServiceId.Value].Duration
                             : (long)combos[line.ComboId!.Value].Duration)));
-                demands.TryAdd(intake.Id, new SpaSlotDemand(intake, 0, 0));
 
                 var availability = await capacity.CheckAsync(demands.Values, cancellationToken);
-                var capacityError = availability.Values.FirstOrDefault(slot => slot.CapacityError is not null)?.CapacityError;
-                if (capacityError is not null)
-                    return Failure("CAPACITY_EXCEEDED", capacityError);
-
-                if (hasHotel)
-                {
-                    var roomAvailabilities = await hotelCapacity.CheckRoomAvailabilityAsync(
-                        intake.Ngay, request.NgayTra, roomTypeIds, excludeBookingId: null, now: now, ct: cancellationToken);
-
-                    foreach (var roomId in roomTypeIds)
-                    {
-                        var needed = request.ThuCung.Count(p => p.MaLoaiPhong == roomId);
-                        for (var day = intake.Ngay; day < request.NgayTra; day = day.AddDays(1))
-                        {
-                            var avail = roomAvailabilities.FirstOrDefault(r => r.MaLoaiPhong == roomId && r.Ngay == day);
-                            if (avail is null || avail.SuatConLai < needed)
-                                return Failure("CAPACITY_EXCEEDED", "Không đủ công suất phòng đã chọn.");
-                        }
-                    }
-                }
+                var rooms = await hotelCapacity.CheckRoomAvailabilityAsync(
+                    intake.Ngay, request.NgayTra, roomTypeIds, excludeBookingId: null, now: now, ct: cancellationToken);
+                var issues = AvailabilityService.FindCapacityIssues(petDemands, slots, intake, request.NgayTra, request.MaKhungGioTra,
+                    availability, rooms, roomTypes.ToDictionary(room => room.Key, room => room.Value.Name));
+                if (issues.Count > 0)
+                    return new BookingCreateResult(ErrorCode: "CAPACITY_EXCEEDED", Message: issues[0].Message,
+                        Errors: issues.ConvertAll(issue => new ApiErrorItem { Field = issue.Field, Message = issue.Detail }));
 
                 var weights = await db.HeSoCanNangSet.AsNoTracking().ToListAsync(cancellationToken);
                 var sizes = request.ThuCung.Select(pet => weights.Find(band =>
@@ -274,9 +275,13 @@ public sealed class BookingCreateService(
                     : combos[line.ComboId!.Value].Prices[sizes[line.PetIndex]!.MaSize]);
 
                 var soDemChot = (int)(request.NgayTra.DayNumber - intake.Ngay.DayNumber);
+                var returnSlot = request.MaKhungGioTra is { } maKhungGioTra ? slots[maKhungGioTra] : null;
                 var totalRooms = request.ThuCung
                     .Where(pet => pet.MaLoaiPhong.HasValue)
-                    .Sum(pet => roomTypes[pet.MaLoaiPhong!.Value].GiaMoiDem * soDemChot);
+                    .Select(pet => StayPricing.Calculate(roomTypes[pet.MaLoaiPhong!.Value].GiaMoiDem, soDemChot,
+                        returnSlot?.CaLamViec.GioBatDau >= LateReturnFrom,
+                        pet.ChamSocRieng is null ? null : PrivateCareFeePerNight, SameDayAndLateReturnRate))
+                    .Sum(price => price.RoomAmount + price.ReturnShiftSurcharge + price.PrivateCareAmount);
 
                 var total = totalServices + totalRooms;
                 if (total > 99_999_999_999_999m)
@@ -291,9 +296,9 @@ public sealed class BookingCreateService(
                 }
                 var requireDeposit = depositMode == HotelDepositMode.Required;
 
-                var booking = BuildBooking(request, fingerprint, proof, intake, slots.Values, services, combos, roomTypes, sizes, total, actorId, now, hasHotel && requireDeposit);
+                var booking = BuildBooking(request, fingerprint, proof, intake, returnSlot, slots.Values, services, combos, roomTypes, sizes, total, actorId, now, hasHotel && requireDeposit);
                 db.DonDatLichSet.Add(booking);
-                foreach (var demand in demands.Values.Where(demand => demand.Pets > 0))
+                foreach (var demand in demands.Values)
                 {
                     demand.Slot.SlotDaDat += demand.Pets;
                     demand.Slot.PhutDaGiu += (int)demand.Minutes;
@@ -319,7 +324,7 @@ public sealed class BookingCreateService(
                         : combos[service.MaCombo!.Value].VaccinationRequired);
                     return new PetPolicy(pet.Id, selection.LoaiLong, selection.GhiChuDiUng, vaccinationRequired, objectPath, sizes[index]!.MaSize.ToString());
                 }).ToArray();
-                booking.ChinhSachSnapshot = JsonSerializer.Serialize(new BookingPolicy(request.GhiChu, petPolicies, response), JsonOptions);
+                booking.ChinhSachSnapshot = JsonSerializer.Serialize(new BookingPolicy(request.GhiChu, petPolicies, response, hasHotel ? SameDayAndLateReturnRate : null), JsonOptions);
                 await db.SaveChangesAsync(cancellationToken);
 
                 if (proof.ChallengeIds.Length > 0)
@@ -390,7 +395,7 @@ public sealed class BookingCreateService(
                 RiskBadge: riskBadge,
                 MocCuoiCa: replayMocCuoiCa);
 
-        var legacy = await BookingProjection.IncludeDetails(db.DonDatLichSet).AsNoTracking()
+        var legacy = await BookingProjection.IncludeForRead(db.DonDatLichSet).AsNoTracking()
             .SingleAsync(row => row.Id == booking.Id, cancellationToken);
         return new BookingCreateResult(
             BookingProjection.Project(legacy),
@@ -488,6 +493,7 @@ public sealed class BookingCreateService(
         string fingerprint,
         BookingProofScope proof,
         KhungGioDatLich intake,
+        KhungGioDatLich? returnSlot,
         IEnumerable<KhungGioDatLich> slots,
         Dictionary<int, ServiceSnapshot> services,
         Dictionary<int, ComboSnapshot> combos,
@@ -511,9 +517,10 @@ public sealed class BookingCreateService(
             SoDienThoaiSnapshot = contact.SoDienThoai,
             EmailSnapshot = contact.Email,
             KhungGioId = intake.Id,
+            CaTraId = returnSlot?.Id,
             BatDauDuKien = BusinessInstant(intake.Ngay, intake.CaLamViec.GioBatDau),
             KetThucDuKien = hasHotel
-                ? BusinessInstant(request.NgayTra, intake.CaLamViec.GioKetThuc)
+                ? BusinessInstant(request.NgayTra, (returnSlot ?? intake).CaLamViec.GioKetThuc)
                 : BusinessInstant(intake.Ngay, slots.Max(slot => slot.CaLamViec.GioKetThuc)),
             MocCuoiCa = BusinessInstant(intake.Ngay, intake.CaLamViec.GioKetThuc),
             TongTamTinh = total,
@@ -544,6 +551,11 @@ public sealed class BookingCreateService(
                 pet.LoaiPhongId = roomId;
                 pet.GiaPhongCamKet = roomTypes[roomId].GiaMoiDem;
                 pet.SoDemChot = soDemChot;
+                if (selection.ChamSocRieng is { } care)
+                {
+                    pet.PhiChamSocMoiDem = PrivateCareFeePerNight;
+                    pet.ViecChamSoc = JsonSerializer.Serialize(care, JsonOptions);
+                }
             }
 
             if (selection.MaThuCung is { } petId)
@@ -690,7 +702,7 @@ public sealed class BookingCreateService(
 
     private static bool IsValid(BookingCreate request, bool isInternal)
     {
-        if (request.RequestId == Guid.Empty || request.MaKhungGio <= 0 || request.NgayTra == default
+        if (request.RequestId == Guid.Empty || request.MaKhungGio <= 0 || request.MaKhungGioTra is <= 0 || request.NgayTra == default
             || request.MaKhachHang is <= 0 || request.ThuCung.Count is < 1 or > 20
             || !ValidText(request.LienHe.HoTen, 1, 150)
             || request.LienHe.SoDienThoai.Length != 10
@@ -717,6 +729,7 @@ public sealed class BookingCreateService(
             && ValidOptionalText(pet.LoaiLong, 0, 100)
             && ValidOptionalText(pet.GhiChuDiUng, 0, 2000)
             && ValidOptionalText(pet.VaccinationFileKey, 1, 2000)
+            && (pet.ChamSocRieng is null || (pet.MaLoaiPhong.HasValue && IsValid(pet.ChamSocRieng)))
             && pet.DichVu.All(service => service.MaKhungGio > 0
                 && ((service.MaDichVu is > 0 && service.MaCombo == null) || (service.MaCombo is > 0 && service.MaDichVu == null))));
     }
@@ -724,6 +737,12 @@ public sealed class BookingCreateService(
     private static bool ValidText(string? value, int minimum, int maximum) =>
         value is not null && value.Length >= minimum && value.Length <= maximum && !value.Contains('\0')
         && (minimum == 0 || !string.IsNullOrWhiteSpace(value));
+
+    private static bool IsValid(PrivateCare care) =>
+        care.Viec is { Count: >= 1 and <= 4 } && care.Viec.Distinct().Count() == care.Viec.Count
+        && care.Viec.All(task => task is "UONG_THUOC" or "AN_RIENG" or "DAO_CHOI" or "THEO_DOI_SAT")
+        && ValidOptionalText(care.GhiChuThuoc, 1, 500)
+        && (care.GhiChuThuoc is not null || !care.Viec.Contains("UONG_THUOC"));
 
     private static bool ValidOptionalText(string? value, int minimum, int maximum) =>
         value is null || ValidText(value, minimum, maximum);
@@ -756,7 +775,8 @@ public sealed class BookingCreateService(
     private sealed record ComboSnapshot(string Name, int Duration, bool VaccinationRequired, Dictionary<SizeBand, decimal> Prices, List<ComponentSnapshot> Components);
     private sealed record ComponentSnapshot(int Id, string Name, int Duration, Dictionary<SizeBand, decimal> Prices);
     private sealed record RoomTypeSnapshot(int Id, string Name, decimal GiaMoiDem, int SoLuongPhong);
-    private sealed record BookingPolicy(string? GhiChu, IReadOnlyList<PetPolicy> ThuCung, BookingResponse CreationResponse);
+    private sealed record BookingPolicy(string? GhiChu, IReadOnlyList<PetPolicy> ThuCung, BookingResponse CreationResponse,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? TyLePhuThuCaTra);
     private sealed record PetPolicy(
         int MaChiTietDon, string? LoaiLong, string? GhiChuDiUng, bool YeuCauTiemChung, string? VaccinationObjectPath, string SizeCamKet);
 }

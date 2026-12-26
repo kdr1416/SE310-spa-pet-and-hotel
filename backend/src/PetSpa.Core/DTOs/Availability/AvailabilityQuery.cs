@@ -3,6 +3,7 @@ public class AvailabilityQuery
 {
     public int MaKhungGio {get;set;}
     public DateOnly NgayTra {get;set;}
+    public int? MaKhungGioTra {get;set;}
     public List<PetDemand> ThuCung {get;set;} = new() ;
 }
 

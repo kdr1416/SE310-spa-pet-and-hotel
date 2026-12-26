@@ -27,6 +27,13 @@ public static class BookingProjection
             .Include(booking => booking.PhuPhiDonDatLichItems)
             .AsSplitQuery();
 
+    // Read-only queries: a command that tracked these slots before locking them would reuse stale capacity counters.
+    internal static IQueryable<DonDatLich> IncludeForRead(IQueryable<DonDatLich> bookings) =>
+        IncludeDetails(bookings)
+            .Include(booking => booking.CaTra).ThenInclude(slot => slot!.CaLamViec)
+            .Include(booking => booking.ChiTietDonDonDatLichItems).ThenInclude(pet => pet.DichVuTrongDonChiTietDonItems)
+                .ThenInclude(service => service.KhungGio).ThenInclude(slot => slot.CaLamViec);
+
     internal static BookingResponse ProjectCurrent(DonDatLich booking, IConfiguration configuration, bool includeInternalDetails = false)
     {
         var invoice = booking.HoaDonDonDatLichItems.OrderBy(invoice => invoice.TrangThai == InvoiceState.REVOKED)
@@ -70,6 +77,7 @@ public static class BookingProjection
                 TraLaiAt = pet.TraLaiAt,
                 SoDemChot = entity.SoDemChot,
                 CheckInAt = entity.CheckInAt,
+                ChamSocRieng = InternalCare(entity, showMedicineNote: true),
                 MaBangChungSanSang = usableProofs.TryGetValue(entity.Id, out var proofId) ? proofId : null,
                 DichVu = pet.DichVu.Select(service => new InternalOrderService
                 {
@@ -83,8 +91,8 @@ public static class BookingProjection
                     GiaChot = service.GiaChot,
                     ThanhPhan = service.ThanhPhan,
                     LaPhatSinh = lines[service.MaDichVuTrongDon].LaPhatSinh,
-                    Ngay = lines[service.MaDichVuTrongDon].KhungGio.Ngay,
-                    TenCa = lines[service.MaDichVuTrongDon].KhungGio.CaLamViec.TenCa
+                    Ngay = service.Ngay,
+                    TenCa = service.TenCa
                 }).ToList()
             };
         }).ToArray();
@@ -92,7 +100,8 @@ public static class BookingProjection
         return new InternalBookingDetailResponse(
             current.MaDon, current.TrackingCode, current.TrangThai, current.BatDauDuKien, current.KetThucDuKien,
             current.LienHe, current.TongTamTinh, pets, current.TienCoc, current.HoaDon, current.EmailDelivery,
-            DepositAccounting.CanRecordLateReceipt(booking), current.PhuPhi, riskBadge, booking.MocCuoiCa);
+            DepositAccounting.CanRecordLateReceipt(booking), current.PhuPhi, riskBadge, booking.MocCuoiCa,
+            current.MaKhungGioTra, current.TenCaTra);
     }
 
     public static BookingResponse Project(DonDatLich booking, InvoiceResponseDto? invoice = null, bool includeInternalDetails = false)
@@ -120,6 +129,7 @@ public static class BookingProjection
             NhanSom = pet.NhanSom,
             BanGiaoAt = pet.BanGiaoAt,
             TraLaiAt = pet.TraLaiAt,
+            ChamSocRieng = PublicCare(pet),
             NhatKy = pet.NhatKyChamSocChiTietDonItems
                 .Where(log => !string.Equals(log.LoaiNhatKy, "CARE_EARLY_PROOF", StringComparison.OrdinalIgnoreCase))
                 .OrderBy(log => log.GhiNhanAt).ThenBy(log => log.Id)
@@ -142,6 +152,8 @@ public static class BookingProjection
                 TrangThai = service.TrangThai.ToString(),
                 SizeChot = service.SizeChot?.ToString(),
                 GiaChot = service.GiaChot,
+                Ngay = service.KhungGio?.Ngay,
+                TenCa = service.KhungGio?.CaLamViec?.TenCa,
                 ThanhPhan = service.ThanhPhanDichVuTrongDonDichVuTrongDonItems.OrderBy(part => part.Id)
                     .Select(part => new Component
                     {
@@ -161,8 +173,20 @@ public static class BookingProjection
         return new BookingResponse(booking.Id, booking.TrackingCode, booking.TrangThai.ToString(),
             booking.BatDauDuKien, booking.KetThucDuKien,
             new Contact(booking.TenNguoiDat, booking.SoDienThoaiSnapshot, booking.EmailSnapshot),
-            booking.TongTamTinh, pets, depositDto, invoice, booking.EmailDelivery ?? "FAILED", fees);
+            booking.TongTamTinh, pets, depositDto, invoice, booking.EmailDelivery ?? "FAILED", fees,
+            booking.CaTraId, booking.CaTra?.CaLamViec?.TenCa);
     }
+
+    internal static PrivateCareInfo? PublicCare(ChiTietDon pet) =>
+        ReadPrivateCare(pet) is { } care ? new PrivateCareInfo(care.Viec, pet.PhiChamSocMoiDem ?? 0) : null;
+
+    internal static InternalPrivateCareInfo? InternalCare(ChiTietDon pet, bool showMedicineNote) =>
+        ReadPrivateCare(pet) is { } care
+            ? new InternalPrivateCareInfo(care.Viec, pet.PhiChamSocMoiDem ?? 0, showMedicineNote ? care.GhiChuThuoc : null)
+            : null;
+
+    private static PrivateCare? ReadPrivateCare(ChiTietDon pet) =>
+        pet.ViecChamSoc is null ? null : JsonSerializer.Deserialize<PrivateCare>(pet.ViecChamSoc, JsonSerializerOptions.Web);
 
     private static string? MaskReference(string? reference)
     {

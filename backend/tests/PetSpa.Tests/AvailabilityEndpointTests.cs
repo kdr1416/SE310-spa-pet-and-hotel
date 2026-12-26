@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.TestHost ;
 using Microsoft.Extensions.DependencyInjection ;
 using PetSpa.Core.Common ;
 using PetSpa.Core.DTOs.Availability ;
+using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.Services ;
 using Xunit ;
 
@@ -66,9 +67,9 @@ IClassFixture<WebApplicationFactory<Program>>
             content.Data.SlotConLai.Should().Be(5) ;
     }
     
-    // 2.DoD Sad Path: Ca hết chỗ/hết phút -> trả HTTP 409 với CAPACITY_EXCEEDED
+    // 2.DoD Sad Path: Ca hết chỗ/hết phút -> trả HTTP 200 với coTheDat = false và lyDo
      [Fact]
-        public async Task CheckAVailability_WhenCapacityExceeded_Returns409Conflict_WithErrorCode() {
+        public async Task CheckAVailability_WhenCapacityExceeded_ReturnsOk_WithCoTheDatFalse() {
             //Arrange :Gỉa lập Service báo hết chỗ 
             var client = _factory.WithWebHostBuilder(builder =>
             {
@@ -97,13 +98,13 @@ IClassFixture<WebApplicationFactory<Program>>
             };
             // Act: Bắn request POST /api/availability
             var response = await client.PostAsJsonAsync("api/availability",query) ;
-            // Assert: Kỳ vọng HTTP 409 Cònlict và mã CAPACITY_EXCEEDED
-            response.StatusCode.Should().Be(HttpStatusCode.Conflict) ;
+            // Assert: Kỳ vọng HTTP 200, coTheDat = false kèm lý do
+            response.StatusCode.Should().Be(HttpStatusCode.OK) ;
 
             var content = await response.Content.ReadFromJsonAsync<ApiResponse<AvailabilityResponse>>() ;
             content.Should().NotBeNull() ;
-            content!.Success.Should().BeFalse() ;
-            content.ErrorCode.Should().Be("CAPACITY_EXCEEDED") ;
+            content!.Data!.CoTheDat.Should().BeFalse() ;
+            content.Data.LyDo.Should().Contain("hết chỗ") ;
             content.Message.Should().Contain("hết chỗ") ;
         }
     [Theory]
@@ -117,10 +118,10 @@ IClassFixture<WebApplicationFactory<Program>>
     [InlineData("legacy-grooming", HttpStatusCode.BadRequest, "VALIDATION_FAILED")]
     [InlineData("unknown-service-slot", HttpStatusCode.BadRequest, "VALIDATION_FAILED")]
     [InlineData("overnight", HttpStatusCode.BadRequest, "VALIDATION_FAILED")]
-    [InlineData("disabled-staff", HttpStatusCode.Conflict, "CAPACITY_EXCEEDED")]
-    [InlineData("no-grant", HttpStatusCode.Conflict, "CAPACITY_EXCEEDED")]
-    [InlineData("minute-limit", HttpStatusCode.Conflict, "CAPACITY_EXCEEDED")]
-    [InlineData("pet-limit", HttpStatusCode.Conflict, "CAPACITY_EXCEEDED")]
+    [InlineData("disabled-staff", HttpStatusCode.OK, null)]
+    [InlineData("no-grant", HttpStatusCode.OK, null)]
+    [InlineData("minute-limit", HttpStatusCode.OK, null)]
+    [InlineData("pet-limit", HttpStatusCode.OK, null)]
     [InlineData("closed", HttpStatusCode.Conflict, "CAPACITY_EXCEEDED")]
     [InlineData("holiday", HttpStatusCode.Conflict, "CAPACITY_EXCEEDED")]
     public async Task Availability_ValidatesSpaDemandAndUsesSlotLimits(string scenario, HttpStatusCode status, string? code)
@@ -133,7 +134,7 @@ IClassFixture<WebApplicationFactory<Program>>
                 db.NhanVienQuyenSet.Add(new NhanVienQuyen { NhanVienId = 1, MaQuyen = "CARE_UPDATE", CapBoiId = 1 });
             db.CaLamViecSet.Add(new CaLamViec
             {
-                Id = 1, IsActive = true, GioBatDau = new TimeOnly(8, 0), GioKetThuc = new TimeOnly(12, 0),
+                Id = 1, TenCa = "Ca Sáng", IsActive = true, GioBatDau = new TimeOnly(8, 0), GioKetThuc = new TimeOnly(12, 0),
                 SucChuaPet = 10, TranPhut = 240
             });
             db.KhungGioDatLichSet.Add(new KhungGioDatLich
@@ -172,10 +173,16 @@ IClassFixture<WebApplicationFactory<Program>>
         Assert.Equal(status, response.StatusCode);
         var body = (await response.Content.ReadFromJsonAsync<ApiResponse<AvailabilityResponse>>())!;
         Assert.Equal(code, body.ErrorCode);
-        if (status == HttpStatusCode.OK)
+        if (scenario == "valid")
         {
-            Assert.Equal(1, body.Data!.SlotConLai);
+            Assert.True(body.Data!.CoTheDat);
+            Assert.Equal(1, body.Data.SlotConLai);
             Assert.Equal(70, body.Data.PhutConLai);
+        }
+        else if (status == HttpStatusCode.OK)
+        {
+            Assert.False(body.Data!.CoTheDat);
+            Assert.StartsWith("Ca Sáng ngày 20/11/2026: ", body.Data.LyDo);
         }
         else
         {
@@ -192,8 +199,10 @@ IClassFixture<WebApplicationFactory<Program>>
         AvailabilityQuery query, CancellationToken  cancellationToken = default
       )
       {
-        return Task.FromResult(_mockResponse.CoTheDat ? new AvailabilityCheck(_mockResponse) : new AvailabilityCheck(null, "CAPACITY_EXCEEDED", _mockResponse.LyDo));
+        return Task.FromResult(new AvailabilityCheck(_mockResponse));
       }
+      public Task<ApiResponse<IReadOnlyList<StayDay>>> GetStayAsync(
+        DateOnly tuNgay, DateOnly denNgay, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
  
  

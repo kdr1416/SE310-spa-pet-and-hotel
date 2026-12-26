@@ -46,7 +46,7 @@ public sealed class TrackingService(
                 ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken)
                 : null)
             {
-                booking = await BookingProjection.IncludeDetails(db.DonDatLichSet.AsNoTracking())
+                booking = await BookingProjection.IncludeForRead(db.DonDatLichSet.AsNoTracking())
                     .SingleOrDefaultAsync(booking => booking.Id == bookingId && booking.TrackingCode == pair.TrackingCode &&
                         booking.SoDienThoaiSnapshot == pair.SoDienThoai, cancellationToken);
                 if (snapshot is not null)
@@ -86,7 +86,7 @@ public sealed class TrackingService(
 
             var response = new TrackingResponse(display.MaDon, display.TrackingCode, display.TrangThai,
                 display.BatDauDuKien, display.KetThucDuKien, display.TongTamTinh, display.ThuCung,
-                display.HoaDon, display.TienCoc, actions);
+                display.HoaDon, display.TienCoc, actions, display.MaKhungGioTra, display.TenCaTra);
             return (ApiResponse<TrackingResponse>.Ok(response), null);
         }
         catch (NpgsqlException exception) when (exception.IsTransient)

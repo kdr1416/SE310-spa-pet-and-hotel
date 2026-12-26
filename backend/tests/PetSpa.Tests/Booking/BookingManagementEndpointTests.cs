@@ -561,6 +561,22 @@ public sealed class BookingManagementEndpointTests
         await ErrorAsync(await fixture.Admin.GetAsync(route), HttpStatusCode.Forbidden, "FORBIDDEN");
     }
 
+    [Fact]
+    public async Task RoomCalendar_NeedsTheApprovalPermission_AndAtMostNinetyDays()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        const string route = "/api/internal/room-calendar";
+        const string ninetyDays = $"{route}?tuNgay=2034-12-01&denNgay=2035-02-28";
+        await ErrorAsync(await fixture.Public.GetAsync(ninetyDays), HttpStatusCode.Unauthorized, "UNAUTHENTICATED");
+        await ErrorAsync(await fixture.Unprivileged.GetAsync(ninetyDays), HttpStatusCode.Forbidden, "FORBIDDEN");
+        Assert.IsType<JsonArray>(await DataAsync(await fixture.Staff.GetAsync(ninetyDays)));
+
+        await ErrorAsync(await fixture.Staff.GetAsync(route), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
+        foreach (var range in new[] { "tuNgay=2034-12-01&denNgay=2035-03-01", "tuNgay=2035-01-02&denNgay=2035-01-01",
+                     "tuNgay=9999-12-31&denNgay=9999-12-31", "tuNgay=0001-01-01&denNgay=0001-01-01" })
+            await ErrorAsync(await fixture.Staff.GetAsync($"{route}?{range}"), HttpStatusCode.BadRequest, "INVALID_DATE_RANGE");
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("nhom=")]

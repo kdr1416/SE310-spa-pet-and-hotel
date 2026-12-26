@@ -48,4 +48,6 @@ public sealed record TrackingResponse(
     IReadOnlyList<BookingPet> ThuCung,
     InvoiceResponseDto? HoaDon,
     DepositDto? TienCoc,
-    IReadOnlyList<string> HanhDongChoPhep);
+    IReadOnlyList<string> HanhDongChoPhep,
+    int? MaKhungGioTra = null,
+    string? TenCaTra = null);

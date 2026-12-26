@@ -7,7 +7,8 @@ namespace PetSpa.Api.Services;
 
 public sealed record SpaSlotDemand(KhungGioDatLich Slot, int Pets, long Minutes);
 
-public sealed record SpaSlotCapacity(int SeatsLeft, int MinutesLeft, string? CapacityError);
+// IsClosed separates a closed shift or holiday from one that has simply run out of capacity.
+public sealed record SpaSlotCapacity(int SeatsLeft, int MinutesLeft, string? CapacityError, bool IsClosed);
 
 public sealed class SpaCapacityCalculator(PetSpaDbContext context)
 {
@@ -60,7 +61,9 @@ public sealed class SpaCapacityCalculator(PetSpaDbContext context)
             var held = effectiveUsage.GetValueOrDefault(slot.Id, (slot.SlotDaDat, slot.PhutDaGiu));
             var seatsLeft = Math.Max(0, slot.TongSlot - held.Pets);
             var minutesLeft = (int)Math.Max(0, Math.Min(slot.TranPhut, (long)staffCount * shiftMinutes) - held.Minutes);
-            var error = (slot.MoNhanKhach && shift.IsActive, holidays.Contains(slot.Ngay), staffCount > 0,
+            var isOpen = slot.MoNhanKhach && shift.IsActive;
+            var isHoliday = holidays.Contains(slot.Ngay);
+            var error = (isOpen, isHoliday, staffCount > 0,
                 demand.Pets <= seatsLeft, demand.Minutes <= minutesLeft) switch
             {
                 (false, _, _, _, _) => "Khung giờ đang đóng tiếp nhận.",
@@ -70,7 +73,7 @@ public sealed class SpaCapacityCalculator(PetSpaDbContext context)
                 (_, _, _, _, false) => "Tổng thời gian dịch vụ vượt quá số phút còn lại của ca.",
                 _ => null
             };
-            return new SpaSlotCapacity(seatsLeft, minutesLeft, error);
+            return new SpaSlotCapacity(seatsLeft, minutesLeft, error, !isOpen || isHoliday);
         });
     }
 }

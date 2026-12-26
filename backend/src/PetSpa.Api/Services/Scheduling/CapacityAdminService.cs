@@ -223,8 +223,8 @@ public sealed class CapacityAdminService(PetSpaDbContext db, TimeProvider clock)
                 if (timeChanged || deactivating)
                 {
                     var hasActiveBookings = await db.DonDatLichSet.AsNoTracking()
-                        .AnyAsync(b => b.KhungGio.CaLamViecId == id
-                            && b.KhungGio.Ngay >= today
+                        .AnyAsync(b => (b.KhungGio.CaLamViecId == id && b.KhungGio.Ngay >= today
+                                || b.CaTra != null && b.CaTra.CaLamViecId == id && b.CaTra.Ngay >= today)
                             && (b.TrangThai == BookingState.PENDING
                                 || b.TrangThai == BookingState.CONFIRMED
                                 || b.TrangThai == BookingState.IN_PROGRESS)
@@ -594,9 +594,9 @@ public sealed class CapacityAdminService(PetSpaDbContext db, TimeProvider clock)
         foreach (var hold in holds)
         {
             var start = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(hold.Start, BusinessZone).DateTime);
-            var end = hold.SoDemChot.HasValue
+            var end = HotelCapacityCalculator.OccupiedUntil(start, hold.SoDemChot.HasValue
                 ? start.AddDays(hold.SoDemChot.Value)
-                : DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(hold.End, BusinessZone).DateTime);
+                : DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(hold.End, BusinessZone).DateTime));
 
             if (hold.TrangThaiChamSoc == PetCareState.CANCELLED)
             {
