@@ -97,6 +97,16 @@ public sealed class StayPricingTests
         Assert.Equal(0m, result.PrivateCareAmount);
     }
 
+    [Fact]
+    public void ThreeNightsWithSurchargeAndPrivateCare_UsesGivenRate()
+    {
+        var result = StayPricing.Calculate(NightlyRate, 3, true, PrivateCareFeePerNight, 0.4m);
+
+        Assert.Equal(750_000m, result.RoomAmount);
+        Assert.Equal(100_000m, result.ReturnShiftSurcharge);
+        Assert.Equal(150_000m, result.PrivateCareAmount);
+    }
+
     public static TheoryData<decimal, int, decimal?, decimal> NegativeInputs => new()
     {
         { -1m, 1, null, 0.5m },
