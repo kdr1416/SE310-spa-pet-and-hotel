@@ -2,7 +2,7 @@
   <div v-if="report" class="space-y-6" data-testid="revenue-report-tab">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <p class="text-sm text-stone-600">
-        <strong>Doanh thu</strong> tính theo hóa đơn PAID (<code>paid_at</code>);
+        <strong>Doanh thu</strong> tính theo thời điểm thanh toán hóa đơn.
         <strong>Thực thu</strong> tính theo dòng tiền thực nhận (thu cọc + thu hóa đơn; hoàn cọc tách riêng, không trừ vào thực thu).
       </p>
       <button
@@ -18,9 +18,9 @@
 
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <MetricCard
-        label="Doanh thu (PAID)"
+        label="Doanh thu"
         :value="formatCurrency(tongQuan.doanhThu)"
-        tooltip="Tổng tiền các hóa đơn đã thanh toán (PAID) có thời điểm thanh toán trong kỳ."
+        tooltip="Tổng tiền các hóa đơn đã thanh toán trong kỳ."
         :comparison="tongQuan.soSanhKyTruoc?.doanhThu"
         :format-previous="formatCurrency"
         tone="orange"
@@ -58,23 +58,23 @@
         tone="amber"
       />
       <MetricCard
-        label="Số hóa đơn PAID"
+        label="Số hóa đơn đã thanh toán"
         :value="String(tongQuan.soHoaDon ?? 0)"
-        tooltip="Số lượng hóa đơn PAID trong kỳ."
+        tooltip="Số hóa đơn đã thanh toán trong kỳ."
         :comparison="tongQuan.soSanhKyTruoc?.soHoaDon"
       />
       <MetricCard
         label="Giá trị TB / hóa đơn"
         :value="tongQuan.giaTriTrungBinh == null ? '—' : formatCurrency(tongQuan.giaTriTrungBinh)"
-        tooltip="Doanh thu chia cho số hóa đơn PAID. Hiển thị — khi chưa có hóa đơn."
+        tooltip="Doanh thu chia cho số hóa đơn đã thanh toán. Hiển thị — khi chưa có hóa đơn."
         :comparison="tongQuan.soSanhKyTruoc?.giaTriTrungBinh"
         :format-previous="formatCurrency"
       />
       <MetricCard
         label="Công nợ hiện tại"
         :value="formatCurrency(tongQuan.congNo?.tong)"
-        :subtitle="`${tongQuan.congNo?.soHoaDon ?? 0} hóa đơn UNPAID (ảnh chụp lúc gọi)`"
-        tooltip="Ảnh chụp tổng số tiền còn phải trả của các hóa đơn UNPAID tại thời điểm xem báo cáo, không phụ thuộc khoảng ngày."
+        :subtitle="`${tongQuan.congNo?.soHoaDon ?? 0} hóa đơn chưa thanh toán`"
+        tooltip="Tổng số tiền còn phải trả của các hóa đơn chưa thanh toán tại thời điểm xem báo cáo, không phụ thuộc khoảng ngày."
       />
     </div>
 

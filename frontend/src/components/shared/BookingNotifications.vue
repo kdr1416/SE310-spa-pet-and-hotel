@@ -21,6 +21,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useWorkspaceStore } from '@/stores/workspace';
 import { bookingService } from '@/services/api/bookingService';
 import { weekdayLabel } from '@/utils/dates';
+import { resolveHomeRoute } from '@/utils/permissions';
 const auth = useAuthStore(), router = useRouter(), bookings = ref([]), total = ref(0), open = ref(false), error = ref('');
 const workspace = useWorkspaceStore();
 let timer, refreshTimeout, loading = false;
@@ -38,7 +39,7 @@ async function refresh() {
     // Verification only interrupted (network/503): keep the session; App shows the retry notice, never /login.
     if (auth.sessionStatus === 'unavailable') { bookings.value = []; total.value = 0; return; }
     if (!auth.isAuthenticated) { bookings.value = []; total.value = 0; await router.replace('/login'); return; }
-    if (role !== auth.user.vaiTro) { open.value = false; await router.replace(auth.isAdmin ? '/admin/overview' : '/staff/overview'); }
+    if (role !== auth.user.vaiTro) { open.value = false; await router.replace(resolveHomeRoute(auth.user)); }
     if (auth.can('BOOKING_MANAGE')) {
       const epoch = scopeEpoch;
       const { data } = await bookingService.getWorkspace();

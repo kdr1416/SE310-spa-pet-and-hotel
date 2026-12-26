@@ -1,5 +1,4 @@
 import httpClient from "./httpClient";
-import { mockCaLamViec } from "./mockData";
 import { localDate } from "../../utils/dates";
 
 function validationError(field, message, errorCode = "VALIDATION_FAILED") {
@@ -34,7 +33,7 @@ function projectCatalog(catalog) {
     rooms: catalog.loaiPhong.map((room) => ({
       ...room, id: room.maLoaiPhong, isActive: room.dangHoatDong, giaTheoNgay: room.giaMoiDem,
     })),
-    shifts: mockCaLamViec.slice(0, 2).map(({ id, tenCa }) => ({ id, tenCa })),
+    shifts: [],
     availability: [],
     surchargeRules: [],
   };

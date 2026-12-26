@@ -5,7 +5,7 @@
         <div class="max-w-2xl">
           <div class="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white/15 px-3.5 py-1 text-xs font-bold text-white backdrop-blur-xs shadow-2xs">
             <PawPrint :size="13" class="text-amber-200" aria-hidden="true" />
-            <span>{{ auth.userRoleLabel }} · {{ dateLabel(date) }}</span>
+            <span>{{ auth.userRoleLabel }} · {{ dateLabel(selectedDay) }}</span>
           </div>
           <h2 class="mt-3.5 font-heading text-2xl font-black text-white md:text-3xl">
             Chào {{ auth.userName }}.
@@ -137,7 +137,7 @@
             </div>
             <p class="mt-3.5 flex items-center gap-2 text-xs text-stone-500">
               <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-primary-500"></span>
-              <span>Đơn READY vẫn cần kiểm tra hóa đơn và thanh toán trước khi hoàn tất.</span>
+              <span>Đơn sẵn sàng bàn giao vẫn cần kiểm tra hóa đơn và thanh toán trước khi hoàn tất.</span>
             </p>
           </template>
           <p v-else class="muted mt-4">Chưa có dữ liệu để tổng hợp.</p>
@@ -146,7 +146,7 @@
 
       <div class="space-y-6">
         <TrendChart v-if="auth.isAdmin && workspace" :data="summary.trend" />
-        <section v-if="auth.isAdmin" class="panel">
+        <section v-if="IS_MOCK_ENABLED && auth.isAdmin" class="panel">
           <div class="flex items-center justify-between gap-3">
             <h2 class="text-xl font-bold text-slate-900">Yêu cầu đang mở</h2>
             <span class="inline-flex items-center rounded-full bg-primary-50 border border-primary-200 px-3 py-1 text-xs font-bold text-primary-900">{{ finance ? requests.length : '—' }} yêu cầu</span>
@@ -164,7 +164,7 @@
           </template>
           <p v-else class="muted mt-5">{{ busy ? 'Đang tải yêu cầu…' : 'Chưa tải được dữ liệu tài chính.' }}</p>
         </section>
-        <section v-else class="panel">
+        <section v-if="showSchedule" class="panel">
           <div class="flex items-center justify-between gap-3">
             <h2 class="text-xl font-bold text-slate-900">Ca làm trong ngày</h2>
             <div class="grid h-10 w-10 place-items-center rounded-2xl bg-primary-500 text-white shadow-xs">
@@ -174,14 +174,14 @@
           <template v-if="schedule">
             <ul v-if="shifts.length" class="mt-4 space-y-3">
               <li v-for="shift in shifts" :key="shift.id" class="rounded-xl border border-amber-200 bg-gradient-to-br from-pastel-amber to-white p-4 shadow-2xs">
-                <p class="font-bold text-slate-900">{{ shiftName(shift.shiftId)?.tenCa || `Ca ${shift.shiftId}` }}</p>
-                <p class="mt-1 text-sm text-primary-800 font-semibold flex items-center gap-1.5">
+                <p class="font-bold text-slate-900">{{ shift.name }}</p>
+                <p v-if="shift.time" class="mt-1 text-sm text-primary-800 font-semibold flex items-center gap-1.5">
                   <Clock3 :size="14" class="text-primary-600" />
-                  {{ shiftName(shift.shiftId)?.gioBatDau }}–{{ shiftName(shift.shiftId)?.gioKetThuc }}
+                  {{ shift.time }}
                 </p>
               </li>
             </ul>
-            <p v-else class="muted mt-5">Bạn chưa có ca đã công bố trong ngày này.</p>
+            <p v-else class="muted mt-5">Bạn chưa có ca đã {{ IS_MOCK_ENABLED ? 'công bố' : 'duyệt' }} trong ngày này.</p>
           </template>
           <p v-else class="muted mt-5">{{ busy ? 'Đang tải ca làm…' : 'Chưa tải được lịch làm việc.' }}</p>
           <RouterLink to="/staff/dashboard" class="mt-4 inline-flex min-h-11 items-center gap-1 text-sm font-bold text-primary-700 hover:text-primary-800">
@@ -202,12 +202,15 @@
   </div>
 </template>
 <script setup>
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { ArrowUpRight, PawPrint, CalendarDays, RefreshCw, ClipboardCheck, Clock3, HeartHandshake, Wallet, CheckCircle2 } from "lucide-vue-next";
 import { useAuthStore } from "@/stores/auth";
 import { bookingService } from "@/services/api/bookingService";
 import { financeService } from "@/services/api/financeService";
 import { scheduleService } from "@/services/api/scheduleService";
+import { reportService } from "@/services/api/reportService";
+import { catalogService } from "@/services/api/catalogService";
+import { IS_MOCK_ENABLED } from "@/services/api/httpClient";
 import { dashboardSummary, publishedShifts } from "@/utils/dashboardSummary";
 import { localDate, dateLabel } from "@/utils/dates";
 import { formatCurrency, getBookingStatusBadge, getCareStatusBadge } from "@/utils/formatters";
@@ -215,16 +218,39 @@ import MetricCard from "./MetricCard.vue";
 import TrendChart from "./TrendChart.vue";
 
 const auth = useAuthStore();
-const date = ref(localDate()), workspace = ref(null), finance = ref(null), schedule = ref(null), errors = ref({}), busy = ref(false);
+const date = ref(localDate()), workspace = ref(null), finance = ref(null), schedule = ref(null), errors = ref({});
+const selectedDay = computed(() => date.value || localDate());
+const loading = ref(false), loadingDay = ref(false);
+const busy = computed(() => loading.value || loadingDay.value);
+const showSchedule = computed(() => !auth.isAdmin && (IS_MOCK_ENABLED || auth.can("SCHEDULE_SELF")));
+const shiftOptions = ref([]);
+const revenue = ref(null);
 const isSpa = computed(() => !auth.isAdmin && auth.can("CARE_UPDATE"));
 const bookingPath = computed(() => auth.isAdmin ? "/admin/bookings" : "/staff/bookings");
 const primaryLink = computed(() => isSpa.value ? { to: "/staff/care-tasks", label: "Mở công việc của bạn" } : { to: bookingPath.value, label: "Mở lịch booking" });
-const summary = computed(() => dashboardSummary(workspace.value?.bookings || [], auth.user, date.value || localDate(), finance.value?.ledger || []));
+const summary = computed(() => dashboardSummary(workspace.value?.bookings || [], auth.user, selectedDay.value, finance.value?.ledger || []));
+const net = computed(() => {
+  if (IS_MOCK_ENABLED) return finance.value ? summary.value.net : null;
+  const totals = revenue.value?.tongQuan;
+  return totals ? totals.thucThu - totals.hoanCoc : null;
+});
 const orderedArrivals = computed(() => [...summary.value.arrivals].sort((a, b) => a.shiftId - b.shiftId));
-const shifts = computed(() => publishedShifts(schedule.value || {}, auth.user?.id, date.value || localDate()));
+const shifts = computed(() => {
+  if (IS_MOCK_ENABLED) {
+    return publishedShifts(schedule.value || {}, auth.user?.id, selectedDay.value)
+      .map(row => shiftLabel(row.id, row.shiftId, schedule.value.shifts.find(s => s.id === row.shiftId)));
+  }
+  return (schedule.value || [])
+    .filter(row => row.maNhanVien === auth.user?.maNhanVien && row.ngay === selectedDay.value && row.trangThai === "APPROVED")
+    .map(row => shiftLabel(row.maDangKy, row.maCa, shiftOptions.value.find(s => s.maCa === row.maCa)));
+});
+function shiftLabel(id, code, shift) {
+  const time = shift?.gioBatDau && shift.gioKetThuc
+    ? `${shift.gioBatDau.slice(0, 5)}–${shift.gioKetThuc.slice(0, 5)}` : "";
+  return { id, name: shift?.tenCa || `Ca ${code}`, time };
+}
 const requests = computed(() => (finance.value?.requests || []).filter(r => r.status === "PENDING" && ["ADDON", "COMPLAINT", "REFUND"].includes(r.type)));
 const requestLabels = { ADDON: "Thêm dịch vụ", REFUND: "Hoàn tiền", COMPLAINT: "Khiếu nại", REVIEW: "Đánh giá" };
-const shiftName = id => schedule.value?.shifts.find(s => s.id === id);
 const metrics = computed(() => {
   const s = summary.value, known = workspace.value !== null, value = n => known ? n : "—";
   if (isSpa.value) return [
@@ -237,27 +263,74 @@ const metrics = computed(() => {
     { label: "Lịch nhận trong ngày", value: value(s.arrivals.length), hint: dateLabel(s.today), icon: CalendarDays, variant: "orange" },
     { label: "Đơn chờ duyệt", value: value(s.pending.length), hint: "Toàn bộ đơn đang chờ", icon: ClipboardCheck, variant: "amber" },
     { label: auth.isAdmin ? "Pet đang chăm sóc" : "Pet chưa check-in", value: value(auth.isAdmin ? s.caring : s.awaitingCheckIn), hint: auth.isAdmin ? "Các đơn còn mở" : "Lịch xác nhận trong ngày", icon: HeartHandshake, variant: "emerald" },
-    auth.isAdmin ? { label: "Thu ròng trong ngày", value: finance.value ? formatCurrency(s.net) : "—", hint: "Tiền đã thu trừ khoản hoàn", icon: Wallet, variant: "blue" } : { label: "Đơn chờ bàn giao", value: value(s.ready.length), hint: "Toàn bộ đơn READY", icon: CheckCircle2, variant: "blue" },
+    auth.isAdmin ? { label: "Thu ròng trong ngày", value: Number.isFinite(net.value) ? formatCurrency(net.value) : "—", hint: "Tiền đã thu trừ khoản hoàn", icon: Wallet, variant: "blue" } : { label: "Đơn chờ bàn giao", value: value(s.ready.length), hint: "Toàn bộ đơn sẵn sàng bàn giao", icon: CheckCircle2, variant: "blue" },
   ];
 });
-const shortcuts = computed(() => auth.isAdmin ? [{ to: "/admin/dashboard", label: "Thống kê tài chính" }, { to: "/admin/staff-schedule", label: "Lịch nhân viên" }] : [{ to: bookingPath.value, label: "Danh sách lịch hẹn" }, { to: "/staff/dashboard", label: "Lịch làm việc của bạn" }]);
+const shortcuts = computed(() => {
+  if (auth.isAdmin) {
+    const links = [{ to: "/admin/staff-schedule", label: "Lịch nhân viên" }];
+    if (IS_MOCK_ENABLED) links.unshift({ to: "/admin/dashboard", label: "Thống kê tài chính" });
+    else if (auth.can("REPORT_VIEW")) links.unshift({ to: "/admin/reports?tab=revenue", label: "Báo cáo doanh thu" });
+    return links;
+  }
+  const links = [{ to: bookingPath.value, label: "Danh sách lịch hẹn" }];
+  if (showSchedule.value) links.push({ to: "/staff/dashboard", label: "Lịch làm việc của bạn" });
+  return links;
+});
+
+let dayLoad = 0;
+async function loadDay() {
+  const current = ++dayLoad;
+  const range = { tuNgay: selectedDay.value, denNgay: selectedDay.value };
+  delete errors.value.day;
+  revenue.value = schedule.value = null;
+  loadingDay.value = true;
+  try {
+    if (auth.isAdmin && auth.can("REPORT_VIEW")) {
+      const result = await reportService.getRevenue({ ...range, nhom: "ngay" });
+      if (current === dayLoad) revenue.value = result.data;
+    } else if (showSchedule.value) {
+      const result = await scheduleService.getWorkSchedule(range);
+      if (current === dayLoad) schedule.value = result.data;
+    }
+  } catch (e) {
+    if (current === dayLoad) errors.value.day = `${auth.isAdmin ? "Doanh thu" : "Lịch làm việc"}: ${e.message || "Không tải được dữ liệu."}`;
+  } finally {
+    if (current === dayLoad) loadingDay.value = false;
+  }
+}
+if (!IS_MOCK_ENABLED) watch(selectedDay, loadDay);
+
+async function loadShiftOptions() {
+  try {
+    const result = await catalogService.getBookingOptions({ ngay: localDate() });
+    shiftOptions.value = result.data.ca ?? [];
+  } catch {
+    // The schedule is still useful with just the shift code.
+    shiftOptions.value = [];
+  }
+}
 
 async function load() {
   if (busy.value) return;
-  busy.value = true;
+  loading.value = true;
   errors.value = {};
   workspace.value = finance.value = schedule.value = null;
   const source = async (key, label, fn, target) => {
     try { target.value = (await fn()).data; }
     catch (e) { errors.value[key] = `${label}: ${e.message || "Không tải được dữ liệu."}`; }
   };
-  await Promise.all([
-    source("workspace", "Lịch hẹn", () => bookingService.getWorkspace(), workspace),
-    auth.isAdmin
-      ? source("finance", "Tài chính", () => financeService.getFinance(), finance)
-      : source("schedule", "Lịch làm việc", () => scheduleService.getSchedule(), schedule),
-  ]);
-  busy.value = false;
+  const tasks = [source("workspace", "Lịch hẹn", () => bookingService.getWorkspace(), workspace)];
+  if (!IS_MOCK_ENABLED) {
+    tasks.push(loadDay());
+    if (showSchedule.value) tasks.push(loadShiftOptions());
+  } else if (auth.isAdmin) {
+    tasks.push(source("finance", "Tài chính", () => financeService.getFinance(), finance));
+  } else {
+    tasks.push(source("schedule", "Lịch làm việc", () => scheduleService.getSchedule(), schedule));
+  }
+  await Promise.all(tasks);
+  loading.value = false;
 }
 onMounted(load);
 </script>

@@ -94,6 +94,7 @@ describe("Cụm 4 components — Fees panel, Revoke E25, Zero-due PAID", () => {
     };
     const wrapper = mount(LiveSpaInvoice, { props: { booking }, global: { plugins: [pinia] } });
     expect(wrapper.find('[data-testid="zero-due-notice"]').exists()).toBe(true);
+    expect(wrapper.get('[data-testid="zero-due-notice"]').text()).not.toContain("PAID");
     expect(wrapper.find('[data-testid="payment-form"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="handover-form-1"]').exists()).toBe(true);
     wrapper.unmount();

@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
+import { IS_MOCK_ENABLED } from "@/services/api/httpClient";
 import { hasExplicitGrant, resolveHomeRoute } from "@/utils/permissions";
 import CustomerLayout from "@/layouts/CustomerLayout.vue";
 import AppLayout from "@/layouts/AppLayout.vue";
@@ -72,6 +73,11 @@ const routes = [
         meta: { capability: "CARE_UPDATE", title: "Thực hiện dịch vụ" },
       },
       {
+        path: "reports",
+        component: () => import("@/views/admin/AdminReportsView.vue"),
+        meta: { capability: "REPORT_VIEW", title: "Báo cáo" },
+      },
+      {
         path: "settings",
         component: () => import("@/views/shared/AccountSettingsView.vue"),
         meta: { title: "Cài đặt tài khoản" },
@@ -95,11 +101,13 @@ const routes = [
         component: () => import("@/views/admin/AdminOverviewView.vue"),
         meta: { capability: "BOOKING_READ", title: "Tổng quan" },
       },
-      {
-        path: "dashboard",
-        component: () => import("@/views/admin/AdminDashboardView.vue"),
-        meta: { capability: "FINANCE_MANAGE", title: "Thống kê" },
-      },
+      IS_MOCK_ENABLED
+        ? {
+            path: "dashboard",
+            component: () => import("@/views/admin/AdminDashboardView.vue"),
+            meta: { capability: "FINANCE_MANAGE", title: "Thống kê" },
+          }
+        : { path: "dashboard", redirect: { path: "/admin/reports", query: { tab: "revenue" } } },
       {
         path: "bookings",
         component: () => import("@/views/admin/AdminBookingsView.vue"),

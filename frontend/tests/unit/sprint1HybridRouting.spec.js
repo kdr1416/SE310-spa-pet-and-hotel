@@ -233,6 +233,13 @@ describe("live session and permissions", () => {
     localStorage.setItem("petspa_auth_user", JSON.stringify(user));
   }
 
+  async function restoreActiveSession() {
+    persistUser(employee);
+    respondToMe(employee);
+    await auth.initAuth();
+    expect(auth.isAuthenticated).toBe(true);
+  }
+
   function expectLoggedOut() {
     expect(auth.isAuthenticated).toBe(false);
     expect(auth.user).toBeNull();
@@ -261,7 +268,7 @@ describe("live session and permissions", () => {
     sessionStorage.clear();
   });
 
-  it("stores the canonical identity and an independent demo actor for live staff", async () => {
+  it("stores the canonical live identity without creating a demo session", async () => {
     respondToLogin({
       accessToken: "test-access-token",
       expiresIn: 3600,
@@ -285,7 +292,7 @@ describe("live session and permissions", () => {
     expect(auth.token).toBe("test-access-token");
     expect(localStorage.getItem("petspa_auth_token")).toBe("test-access-token");
     expect(JSON.parse(localStorage.getItem("petspa_auth_user"))).toEqual(auth.user);
-    expect(JSON.parse(sessionStorage.getItem("petspa_mock_session"))).toEqual({ id: 2 });
+    expect(sessionStorage.getItem("petspa_mock_session")).toBeNull();
     expect(auth.can("BOOKING_MANAGE")).toBe(true);
     expect(auth.can("CARE_UPDATE")).toBe(false);
   });
@@ -322,21 +329,21 @@ describe("live session and permissions", () => {
     expect(auth.can("BOOKING_READ")).toBe(false);
   });
 
-  it("recreates demo storage when a restored live role changes", async () => {
+  it("leaves demo storage untouched when a restored live role changes", async () => {
     sessionStorage.setItem("petspa_mock_session", "{invalid demo JSON");
     persistUser({ id: 9, role: "ADMIN", isActive: true });
     respondToMe({ id: 9, role: "ADMIN", isActive: true });
     await auth.initAuth();
 
     expect(auth.user).toMatchObject({ maNhanVien: 9, id: 9, vaiTro: "ADMIN" });
-    expect(JSON.parse(sessionStorage.getItem("petspa_mock_session"))).toEqual({ id: 1 });
+    expect(sessionStorage.getItem("petspa_mock_session")).toBe("{invalid demo JSON");
 
     persistUser(employee);
     respondToMe(employee);
     await auth.initAuth();
 
     expect(auth.user).toMatchObject({ maNhanVien: 1, id: 1, vaiTro: "STAFF" });
-    expect(JSON.parse(sessionStorage.getItem("petspa_mock_session"))).toEqual({ id: 2 });
+    expect(sessionStorage.getItem("petspa_mock_session")).toBe("{invalid demo JSON");
     expect(auth.can("SYSTEM_MANAGE")).toBe(false);
   });
 
@@ -373,8 +380,7 @@ describe("live session and permissions", () => {
   });
 
   it.each([401, 200])("preserves the E01 failure envelope and clears the session for HTTP %i", async (status) => {
-    persistUser(employee);
-    await auth.initAuth();
+    await restoreActiveSession();
     const failure = {
       success: false, data: null, message: "Đăng nhập không thành công.",
       errorCode: "INVALID_CREDENTIALS", traceId: "test-login-trace",
@@ -392,8 +398,7 @@ describe("live session and permissions", () => {
   });
 
   it("clears all identity storage after a rejected login", async () => {
-    persistUser(employee);
-    await auth.initAuth();
+    await restoreActiveSession();
     const failure = { success: false, data: null, message: "Không thể đăng nhập." };
     liveHttpClient.defaults.adapter = async (config) => {
       throw new AxiosError(failure.message, AxiosError.ERR_BAD_REQUEST, config, {}, {
@@ -408,8 +413,7 @@ describe("live session and permissions", () => {
   });
 
   it("clears all identity storage on logout", async () => {
-    persistUser(employee);
-    await auth.initAuth();
+    await restoreActiveSession();
 
     auth.logout();
 
@@ -417,8 +421,7 @@ describe("live session and permissions", () => {
   });
 
   it("refreshes in-memory identity after a live 401 clears storage", async () => {
-    persistUser(employee);
-    await auth.initAuth();
+    await restoreActiveSession();
     const failure = { success: false, data: null, message: "Phiên đã hết hạn." };
 
     await expect(liveHttpClient.get("/internal/bookings", {
@@ -595,11 +598,10 @@ describe("Sprint 1 reads", () => {
         services: [{ ...catalog.dichVu[0], id: 11, isActive: false, giaCoBan: 100000 }],
         combos: [{ ...catalog.combo[0], id: 12, isActive: true, giaCombo: 150000 }],
         rooms: [{ ...catalog.loaiPhong[0], id: 13, isActive: true, giaTheoNgay: 250000 }],
-        shifts: [{ tenCa: "Ca Sáng" }, { tenCa: "Ca Chiều" }],
+        shifts: [],
         availability: [],
       },
     });
-    expect(result.data.shifts.every((shift) => !("slotPetMacDinh" in shift))).toBe(true);
     expect(catalog.dichVu[0]).not.toHaveProperty("id");
     expect(catalog.dichVu[0]).not.toHaveProperty("giaCoBan");
     expect(catalog.combo[0]).not.toHaveProperty("giaCombo");
@@ -1554,96 +1556,36 @@ describe("hybrid-policy", () => {
     },
   );
 
-  it.each([["getSettings", 1, "vaccinePolicy"], ["getFinance", 1, "ledger"], ["getSchedule", 2, "users"]])(
-    "uses the stored demo actor for %s", async (action, demoId, resultKey) => {
-      await startClient();
-      setDemoActor(demoId);
-      const expectedRole = demoId === 1 ? "ADMIN" : "STAFF";
-      setLiveIdentity(expectedRole);
-
-      const result = await callOperation(action);
-
-      expect(result.success).toBe(true);
-      expect(result.data).toHaveProperty(resultKey);
-      expect(mockCall).toHaveBeenCalledExactlyOnceWith(action, {}, demoId, { expectedRole });
-      expect(adapter).not.toHaveBeenCalled();
-      expectWorkspaceSignals(0);
-    },
-  );
-
-  it("uses demo Staff 2 for schedule after live Staff 1 logs in", async () => {
+  it.each([
+    "getFinance", "getSchedule", "getSettings", "getStaff", "getMailOutbox",
+    "updatePrice", "updateSurcharge", "updateVaccinePolicy", "createStaff",
+    "toggleStaff", "changeRole", "updateCapacity", "updateShift", "createPeriod",
+    "publishSchedule", "reviewShift", "togglePeriod", "updateClosedDays",
+    "currentUser", "unknownOperation",
+  ])("rejects unsupported live action %s even with a matching demo actor", async action => {
     await startClient();
-    const { useAuthStore } = await import("../../src/stores/auth");
-    const auth = useAuthStore(createPinia());
-    const staff = {
-      maNhanVien: 1,
-      tenNhanVien: "Nhân viên live",
-      vaiTro: "STAFF",
-      quyen: ["SCHEDULE_REGISTER"],
-      dangHoatDong: true,
-    };
-    respondWith({ accessToken: "test-staff-token", nhanVien: staff });
-    expect((await auth.login("test-staff", "test-password")).success).toBe(true);
-    const identity = auth.user;
-    const storedIdentity = localStorage.getItem("petspa_auth_user");
+    setDemoActor(1);
+    setLiveIdentity("ADMIN");
 
-    const result = await callOperation("getSchedule");
-
-    expect(result.data.users).toMatchObject([{ id: 2, vaiTro: "STAFF" }]);
-    expect(mockCall).toHaveBeenCalledExactlyOnceWith("getSchedule", {}, 2, { expectedRole: "STAFF" });
-    expect(adapter).toHaveBeenCalledTimes(1);
-    expect(auth.user).toBe(identity);
-    expect(auth.user).toMatchObject({ ...staff, id: 1, role: "STAFF" });
-    expect(auth.isAdmin).toBe(false);
-    expect(localStorage.getItem("petspa_auth_user")).toBe(storedIdentity);
+    await expect(callOperation(action)).rejects.toMatchObject({ errorCode: "HYBRID_ENTITY_UNSUPPORTED" });
+    expect(mockCall).not.toHaveBeenCalled();
+    expect(adapter).not.toHaveBeenCalled();
     expectWorkspaceSignals(0);
   });
-
-  it.each([null, "{", '{"id":3}', '{"id":"2"}'])(
-    "rejects a private demo fallback with invalid stored session %j", async (session) => {
-      await startClient();
-      setLiveIdentity("STAFF");
-      if (session !== null) sessionStorage.setItem("petspa_mock_session", session);
-
-      await expect(callOperation("getSchedule")).rejects.toMatchObject({
-        message: "Vui lòng đăng nhập lại.",
-      });
-
-      expect(mockCall).not.toHaveBeenCalled();
-      expect(adapter).not.toHaveBeenCalled();
-      expectWorkspaceSignals(0);
-    },
-  );
 
   it.each([
-    ["logout", () => localStorage.clear()],
-    ["role change", () => setLiveIdentity("STAFF")],
-    ["missing token", () => localStorage.removeItem("petspa_auth_token")],
-    ["invalid activity", () => localStorage.setItem("petspa_auth_user", JSON.stringify({
-      maNhanVien: 9, vaiTro: "ADMIN", dangHoatDong: "false",
-    }))],
-  ])("revokes this tab's stale demo context after a shared-session %s", async (_name, changeSession) => {
+    ["missing", null, false],
+    ["malformed", "{", false],
+    ["stale", '{"id":2}', false],
+    ["public", null, true],
+  ])("rejects live fallback with %s demo context", async (_name, session, isPublic) => {
     await startClient();
-    setLiveIdentity("ADMIN");
-    setDemoActor(1);
-    changeSession();
-    const sharedUser = localStorage.getItem("petspa_auth_user");
+    if (session !== null) sessionStorage.setItem("petspa_mock_session", session);
 
-    await expect(callOperation("currentUser")).rejects.toThrow("Vui lòng đăng nhập lại.");
-    expect(sessionStorage.getItem("petspa_mock_session")).toBeNull();
-    expect(localStorage.getItem("petspa_auth_user")).toBe(sharedUser);
+    await expect(callOperation("unknownOperation", {}, isPublic)).rejects.toMatchObject({
+      errorCode: "HYBRID_ENTITY_UNSUPPORTED",
+    });
     expect(mockCall).not.toHaveBeenCalled();
-    expectWorkspaceSignals(0);
-  });
-
-  it("lets demo operations reject an unknown action without sending HTTP", async () => {
-    await startClient();
-    setDemoActor(1);
-    setLiveIdentity("ADMIN");
-
-    await expect(callOperation("unknownOperation")).rejects.toThrow("Thao tác chưa được hỗ trợ.");
-
-    expect(mockCall).toHaveBeenCalledExactlyOnceWith("unknownOperation", {}, 1, { expectedRole: "ADMIN" });
     expect(adapter).not.toHaveBeenCalled();
     expectWorkspaceSignals(0);
   });
@@ -1743,76 +1685,24 @@ describe("hybrid-policy", () => {
     },
   );
 
-  it("signals completion of a demo settings mutation without sending HTTP", async () => {
-    await startClient();
-    setDemoActor(1);
-    setLiveIdentity("ADMIN");
-    const policy = { SPA: false, HOTEL: true, COMBO_SPA_HOTEL: true };
-
-    await expect(callOperation("updateVaccinePolicy", { policy })).resolves.toMatchObject({
-      success: true, data: policy,
-    });
-
-    expect(seed.settings.vaccinePolicy).toEqual(policy);
-    expect(mockCall).toHaveBeenCalledExactlyOnceWith("updateVaccinePolicy", { policy }, 1, { expectedRole: "ADMIN" });
-    expect(adapter).not.toHaveBeenCalled();
-    expectWorkspaceSignals(1);
-  });
 });
 
-describe("live demo repository guard", () => {
-  beforeEach(() => {
-    vi.stubEnv("VITE_USE_MOCK_API", "false");
-    vi.resetModules();
-    sessionStorage.setItem("petspa_mock_session", JSON.stringify({ id: 2 }));
-    localStorage.setItem("petspa_auth_token", "test-live-token");
-    localStorage.setItem("petspa_auth_user", JSON.stringify({ maNhanVien: 19, vaiTro: "STAFF", dangHoatDong: true }));
-  });
-
-  afterEach(() => {
+it("never opens IndexedDB for an unsupported operation in live mode", async () => {
+  vi.resetModules();
+  vi.stubEnv("VITE_USE_MOCK_API", "false");
+  const open = vi.fn(() => { throw new Error("Unexpected demo database access"); });
+  vi.stubGlobal("indexedDB", { open });
+  try {
+    const { callOperation } = await import("../../src/services/api/operationClient");
+    await expect(callOperation("unknownOperation", {}, true)).rejects.toMatchObject({
+      errorCode: "HYBRID_ENTITY_UNSUPPORTED",
+    });
+    expect(open).not.toHaveBeenCalled();
+  } finally {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     vi.resetModules();
-    localStorage.clear();
-    sessionStorage.clear();
-  });
-
-  it.each([
-    ["promoted", { vaiTro: "ADMIN" }],
-    ["malformed activity", { isActive: "false" }],
-  ])("rejects a %s seed actor in the operation transaction", async (_case, change) => {
-    const { createSeed } = await import("../../src/services/mock/seed");
-    const state = createSeed({ demo: true });
-    // Model the queued IndexedDB read and its commit/abort callbacks. The real
-    // repository performs the guard and executes the command against this snapshot.
-    const get = () => {
-      const request = { result: structuredClone(state) };
-      queueMicrotask(() => request.onsuccess());
-      return request;
-    };
-    const put = vi.fn(() => queueMicrotask(() => tx.oncomplete()));
-    const tx = {
-      objectStore: () => ({ get, put }),
-      abort: () => queueMicrotask(() => tx.onabort()),
-    };
-    const transaction = vi.fn(() => tx);
-    vi.stubGlobal("indexedDB", { open: () => {
-      const request = { result: { transaction } };
-      queueMicrotask(() => request.onsuccess());
-      return request;
-    } });
-    const { callOperation } = await import("../../src/services/api/operationClient");
-
-    await expect(callOperation("currentUser")).resolves.toMatchObject({
-      success: true, data: { id: 2, vaiTro: "STAFF", isActive: true },
-    });
-    transaction.mockClear();
-    put.mockClear();
-    Object.assign(state.users.find((user) => user.id === 2), change);
-    await expect(callOperation("currentUser")).rejects.toThrow();
-    expect(transaction).toHaveBeenCalledTimes(1);
-    expect(put).not.toHaveBeenCalled();
-  });
+  }
 });
 
 describe("notifications", () => {

@@ -14,6 +14,7 @@ import { dropAllHeld, heldCount } from "@/composables/heldCommands";
 import SessionUnavailableNotice from "@/components/shared/SessionUnavailableNotice.vue";
 import { useRouter } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
+import { resolveHomeRoute } from "@/utils/permissions";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { IS_MOCK_ENABLED } from "@/services/api/httpClient";
 const auth = useAuthStore(), workspace = useWorkspaceStore(), router = useRouter();
@@ -49,8 +50,7 @@ function sessionChanged(event) {
   sessionTimer = setTimeout(async () => {
     await auth.initAuth();
     if (auth.sessionStatus === "unavailable") return;
-    const home = !auth.isAuthenticated ? "/login" : auth.isAdmin ? "/admin/overview"
-      : auth.can("BOOKING_READ") ? "/staff/overview" : auth.can("CARE_UPDATE") ? "/staff/care-tasks" : "/staff/settings";
+    const home = auth.isAuthenticated ? resolveHomeRoute(auth.user) : "/login";
     await router.replace(home);
     window.dispatchEvent(new Event("petspa-workspace-updated"));
   }, 0);

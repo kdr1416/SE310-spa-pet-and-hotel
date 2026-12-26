@@ -584,7 +584,7 @@ function promptEarlyHandover(pet) {
     kind: "earlyHandover",
     target: pet,
     title: `Duyệt nhận sớm · ${pet.tenThuCung}`,
-    description: "Giao riêng thú cưng đã READY khi vẫn còn thú cưng khác trong đơn.",
+    description: "Giao riêng thú cưng đã sẵn sàng bàn giao khi vẫn còn thú cưng khác trong đơn.",
     reasonLabel: "Lý do duyệt nhận sớm *",
     placeholder: "Nhập lý do duyệt nhận sớm...",
     confirmLabel: "Xác nhận duyệt nhận sớm",

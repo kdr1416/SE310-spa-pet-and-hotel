@@ -1,6 +1,5 @@
 import { IS_MOCK_ENABLED } from "./httpClient";
 import { mockCall } from "../mock/mockRepository";
-import { getStoredLiveRoleForDemoActor } from "../../stores/auth";
 import { callPhase2Operation, supportsPhase2Action } from "./phase2Adapter";
 import {
   callSprint1Operation,
@@ -12,13 +11,6 @@ import {
   isSprint2Mutation,
   supportsSprint2Action,
 } from "./sprint2Adapter";
-
-const unsupportedDemoActions = new Set([
-  "updateBooking",
-  "customerRequest",
-  "reviewRequest",
-  "updateAccount",
-]);
 
 function notifyWorkspaceUpdated() {
   if (typeof window === "undefined") return;
@@ -49,8 +41,8 @@ export async function callOperation(action, payload = {}, isPublic = false) {
     return result;
   }
 
-  // These actions can reference live data through IDs also present in the demo database.
-  if (!IS_MOCK_ENABLED && unsupportedDemoActions.has(action)) {
+  // Never pass live data to the demo repository, even for newly added actions.
+  if (!IS_MOCK_ENABLED) {
     throw {
       success: false,
       data: null,
@@ -61,24 +53,17 @@ export async function callOperation(action, payload = {}, isPublic = false) {
   }
 
   let actor = null;
-  let expectedRole;
   if (!isPublic) {
     try {
       actor = JSON.parse(
         sessionStorage.getItem("petspa_mock_session") || "null",
       )?.id;
-      if (!IS_MOCK_ENABLED) expectedRole = getStoredLiveRoleForDemoActor(actor);
     } catch {
       actor = null;
     }
-    if (!actor || (!IS_MOCK_ENABLED && !expectedRole)) {
-      if (!IS_MOCK_ENABLED) sessionStorage.removeItem("petspa_mock_session");
-      throw new Error("Vui lòng đăng nhập lại.");
-    }
+    if (!actor) throw new Error("Vui lòng đăng nhập lại.");
   }
-  const data = expectedRole
-    ? await mockCall(action, payload, actor, { expectedRole })
-    : await mockCall(action, payload, actor);
+  const data = await mockCall(action, payload, actor);
   if (!isPublic && !action.startsWith("get") && !supportsPhase2Action(action)) {
     notifyWorkspaceUpdated();
   }

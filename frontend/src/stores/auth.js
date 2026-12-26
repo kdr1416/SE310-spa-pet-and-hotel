@@ -39,26 +39,10 @@ function hasValidSession(token, user) {
   );
 }
 
-function demoActorId(user) {
-  return user.vaiTro === "ADMIN" ? 1 : 2;
-}
-
 function readStoredLiveSession() {
   const token = localStorage.getItem("petspa_auth_token");
   const user = normalizeLiveUser(JSON.parse(localStorage.getItem("petspa_auth_user") || "null"));
   return hasValidSession(token, user) ? { token, user } : null;
-}
-
-export function getStoredLiveRoleForDemoActor(actorId) {
-  const session = readStoredLiveSession();
-  return session && actorId === demoActorId(session.user) ? session.user.vaiTro : null;
-}
-
-function syncDemoSession(user) {
-  sessionStorage.setItem(
-    "petspa_mock_session",
-    JSON.stringify({ id: demoActorId(user) }),
-  );
 }
 
 const refreshes = new WeakMap();
@@ -71,9 +55,6 @@ function persistSnapshot(user) {
   const serialized = JSON.stringify(user);
   if (localStorage.getItem("petspa_auth_user") !== serialized)
     localStorage.setItem("petspa_auth_user", serialized);
-  const demo = JSON.stringify({ id: demoActorId(user) });
-  if (sessionStorage.getItem("petspa_mock_session") !== demo)
-    sessionStorage.setItem("petspa_mock_session", demo);
 }
 
 export const useAuthStore = defineStore("auth", {
@@ -149,7 +130,6 @@ export const useAuthStore = defineStore("auth", {
 
           localStorage.setItem("petspa_auth_token", token);
           localStorage.setItem("petspa_auth_user", JSON.stringify(user));
-          syncDemoSession(user);
           this.user = user;
           this.token = token;
         }

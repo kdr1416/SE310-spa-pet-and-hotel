@@ -185,7 +185,7 @@ const menuGroups = computed(() => {
         title: "Vận hành & Lịch",
         items: [
           { to: "/admin/overview", label: "Tổng quan", icon: LayoutDashboard },
-          { to: "/admin/dashboard", label: "Thống kê", icon: BarChart3 },
+          ...(IS_MOCK_ENABLED ? [{ to: "/admin/dashboard", label: "Thống kê", icon: BarChart3 }] : []),
           ...(auth.can("REPORT_VIEW")
             ? [{ to: "/admin/reports", label: "Báo cáo", icon: BarChart3 }]
             : []),
@@ -238,6 +238,7 @@ const menuGroups = computed(() => {
           ? [{ to: "/staff/care-tasks", label: "Thực hiện dịch vụ", icon: HeartHandshake }]
           : []),
         ...(auth.can("SCHEDULE_SELF") ? [{ to: "/staff/dashboard", label: "Lịch làm việc", icon: CalendarDays }] : []),
+        ...(auth.can("REPORT_VIEW") ? [{ to: "/staff/reports", label: "Báo cáo", icon: BarChart3 }] : []),
       ],
     },
     {

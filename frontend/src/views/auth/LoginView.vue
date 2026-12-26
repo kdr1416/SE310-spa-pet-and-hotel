@@ -220,6 +220,7 @@ import {
   ArrowRight,
 } from "lucide-vue-next";
 import { useAuthStore } from "@/stores/auth";
+import { resolveHomeRoute } from "@/utils/permissions";
 import { IS_MOCK_ENABLED } from "@/services/api/httpClient";
 import ActionFeedback from "@/components/shared/ActionFeedback.vue";
 
@@ -242,9 +243,7 @@ function redirect() {
   router.push(
     typeof next === "string" && next.startsWith("/") && !next.startsWith("//")
       ? next
-      : auth.isAdmin
-        ? "/admin/overview"
-        : "/staff/overview",
+      : resolveHomeRoute(auth.user),
   );
 }
 

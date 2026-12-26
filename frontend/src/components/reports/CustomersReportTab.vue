@@ -13,8 +13,8 @@
                 <span>Khách mới</span>
                 <span
                   class="inline-flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full border border-app-border bg-app-surface text-[11px] font-bold text-stone-600"
-                  title="Khách có hóa đơn PAID đầu tiên nằm trong kỳ báo cáo."
-                  aria-label="Khách có hóa đơn PAID đầu tiên nằm trong kỳ báo cáo."
+                  title="Khách đã thanh toán hóa đơn đầu tiên trong kỳ báo cáo."
+                  aria-label="Khách đã thanh toán hóa đơn đầu tiên trong kỳ báo cáo."
                   tabindex="0"
                   data-testid="customers-tooltip-khachMoi"
                 >?</span>
@@ -28,8 +28,8 @@
                 <span>Khách quay lại</span>
                 <span
                   class="inline-flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full border border-app-border bg-app-surface text-[11px] font-bold text-stone-600"
-                  title="Khách có hóa đơn PAID trong kỳ và đã có hóa đơn PAID trước kỳ."
-                  aria-label="Khách có hóa đơn PAID trong kỳ và đã có hóa đơn PAID trước kỳ."
+                  title="Khách đã thanh toán hóa đơn cả trước và trong kỳ báo cáo."
+                  aria-label="Khách đã thanh toán hóa đơn cả trước và trong kỳ báo cáo."
                   tabindex="0"
                   data-testid="customers-tooltip-khachQuayLai"
                 >?</span>

@@ -177,7 +177,7 @@
                     <component :is="statusIcon[item.trangThai] || Clock" class="h-3.5 w-3.5 shrink-0" :class="item.trangThai === 'SENDING' && 'motion-safe:animate-spin'" aria-hidden="true" />
                     {{ statusLabels[item.trangThai] || item.trangThai }}
                   </span>
-                  <div class="mt-1 text-xs text-slate-500">{{ attemptsText(item.soLanThu) }}</div>
+                  <div v-if="item.trangThai !== 'SENT' || item.soLanThu > 0" class="mt-1 text-xs text-slate-500">{{ attemptsText(item.soLanThu) }}</div>
                 </td>
                 <td role="cell" class="break-words px-3 py-3 max-md:order-4 max-md:col-span-2 max-md:border-0 max-md:p-0" :class="!item.loiCuoi && 'max-md:hidden'">
                   <template v-if="item.loiCuoi">

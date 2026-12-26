@@ -10,6 +10,9 @@
       >
         {{ t.label }}</button
       >
+      <RouterLink v-if="!IS_MOCK_ENABLED" to="/admin/services" class="btn">
+        Giá dịch vụ và combo
+      </RouterLink>
       <RouterLink
         v-if="canViewReports"
         to="/admin/reports?tab=revenue"
@@ -254,7 +257,7 @@ const tabs = [
     { id: "requests", label: "Khiếu nại / hoàn tiền" },
     { id: "reviews", label: "Đánh giá" },
     { id: "surcharges", label: "Phụ phí" },
-  ],
+  ].filter(tab => IS_MOCK_ENABLED || !["prices", "surcharges"].includes(tab.id)),
   priceGroups = [
     { kind: "services", label: "Dịch vụ Spa" },
     { kind: "combos", label: "Combo" },
