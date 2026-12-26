@@ -14,7 +14,7 @@ vi.mock("../../src/services/api/bookingService", () => ({ bookingService: api })
 import { useAuthStore } from "../../src/stores/auth";
 import View from "../../src/components/care/LiveSpaCareTasks.vue";
 let pinia;
-const pet = (state = "WAITING") => ({ maChiTietDon: 301, tenThuCung: "Milo", trangThai: state, canNangChot: 4, dichVu: [{ tenDichVu: "Tắm", maDichVu: 8 }], nhatKy: [] });
+const pet = (state = "WAITING") => ({ maNhanVienPhuTrach: 72, maChiTietDon: 301, tenThuCung: "Milo", trangThai: state, canNangChot: 4, dichVu: [{ tenDichVu: "Tắm", maDichVu: 8 }], nhatKy: [] });
 beforeEach(() => {
   vi.resetAllMocks(); pinia = createPinia(); setActivePinia(pinia);
   useAuthStore().user = { maNhanVien: 72, vaiTro: "STAFF", isActive: true, quyen: ["CARE_UPDATE", "PHOTO_UPLOAD"] };
@@ -26,17 +26,18 @@ async function open() { const wrapper = mount(View, { global: { plugins: [pinia]
 it("uses E38 for care-only Staff and sends explicit pet action without a parent booking ID", async () => {
   const wrapper = await open();
   expect(wrapper.text()).toContain("101"); expect(api.getWorkspace).not.toHaveBeenCalled();
-  await wrapper.get('[data-testid="action-form"]').trigger("submit"); await flushPromises();
+  await wrapper.get('[data-testid="act-start-301"]').trigger("click"); await flushPromises();
   expect(api.performCareAction).toHaveBeenCalledWith(expect.objectContaining({ maChiTietDon: 301, hanhDong: "START", requestId: expect.any(String) }));
   expect(api.performCareAction.mock.calls[0][0].bookingId).toBeUndefined();
 });
 it("requires a PAUSE reason and a positive READY photo; logs remain separate commands", async () => {
   api.listCareTasks.mockResolvedValue({ success: true, data: { items: [pet("IN_PROGRESS")], trang: 1, kichThuocTrang: 20, tongSo: 1 } });
   const wrapper = await open();
-  await wrapper.get('[data-testid="action"]').setValue("PAUSE");
+  await wrapper.get('[data-testid="act-pause-301"]').trigger("click");
   await wrapper.get('[data-testid="action-form"]').trigger("submit"); await flushPromises();
   expect(api.performCareAction).not.toHaveBeenCalled();
-  await wrapper.get('[data-testid="action"]').setValue("READY");
+  await wrapper.get('[data-testid="action-form"] button[type=submit] + button').trigger("click");
+  await wrapper.get('[data-testid="act-ready-301"]').trigger("click");
   await wrapper.get('[data-testid="action-form"]').trigger("submit"); await flushPromises();
   expect(api.performCareAction).not.toHaveBeenCalled();
   await wrapper.get('[data-testid="log-note"]').setValue("Bé bình tĩnh");
@@ -47,15 +48,15 @@ it("requires a PAUSE reason and a positive READY photo; logs remain separate com
 it("retains the selected snapshot and command after an uncertain result", async () => {
   const wrapper = await open();
   api.performCareAction.mockRejectedValueOnce({ message: "Mất kết nối" });
-  await wrapper.get('[data-testid="action-form"]').trigger("submit"); await flushPromises();
+  await wrapper.get('[data-testid="act-start-301"]').trigger("click"); await flushPromises();
   const first = api.performCareAction.mock.calls[0][0];
-  await wrapper.get('[data-testid="action-form"]').trigger("submit"); await flushPromises();
+  await wrapper.get('[data-testid="care-retry"]').trigger("click"); await flushPromises();
   expect(api.performCareAction.mock.calls[1][0].requestId).toBe(first.requestId);
 });
 it("clears a previous photo after an invalid replacement and clears selection on account switch", async () => {
   api.listCareTasks.mockResolvedValue({ success: true, data: { items: [pet("IN_PROGRESS")], trang: 1, kichThuocTrang: 20, tongSo: 1 } });
-  const wrapper = await open(); await wrapper.get('[data-testid="action"]').setValue("READY");
-  const input = wrapper.get('input[type="file"]');
+  const wrapper = await open(); await wrapper.get('[data-testid="act-ready-301"]').trigger("click");
+  const input = wrapper.get('[data-testid="ready-photo-input"]');
   Object.defineProperty(input.element, "files", { value: [new File(["valid"], "ready.jpg", { type: "image/jpeg" })], configurable: true }); await input.trigger("change");
   Object.defineProperty(input.element, "files", { value: [new File(["invalid"], "bad.txt", { type: "text/plain" })], configurable: true }); await input.trigger("change");
   await wrapper.get('[data-testid="action-form"]').trigger("submit"); await flushPromises(); expect(api.performCareAction).not.toHaveBeenCalled();
@@ -67,7 +68,8 @@ it("sends maNgoaiLeAnh when READY has photo-exception-id and no photo (P2-60-03,
   api.listCareTasks.mockResolvedValue({ success: true, data: { items: [pet("IN_PROGRESS")], trang: 1, kichThuocTrang: 20, tongSo: 1 } });
   api.performCareAction.mockResolvedValue({ success: true, data: pet("READY") });
   const wrapper = await open();
-  await wrapper.get('[data-testid="action"]').setValue("READY");
+  await wrapper.get('[data-testid="act-ready-301"]').trigger("click");
+  await wrapper.get('[data-testid="photo-exception-toggle"]').trigger("click");
   await wrapper.get('[data-testid="photo-exception-id"]').setValue("45");
   await wrapper.get('[data-testid="action-form"]').trigger("submit");
   await flushPromises();
@@ -82,10 +84,11 @@ it("prioritizes uploaded photo over photo-exception-id when both are present on 
   api.listCareTasks.mockResolvedValue({ success: true, data: { items: [pet("IN_PROGRESS")], trang: 1, kichThuocTrang: 20, tongSo: 1 } });
   api.performCareAction.mockResolvedValue({ success: true, data: pet("READY") });
   const wrapper = await open();
-  await wrapper.get('[data-testid="action"]').setValue("READY");
+  await wrapper.get('[data-testid="act-ready-301"]').trigger("click");
+  await wrapper.get('[data-testid="photo-exception-toggle"]').trigger("click");
   await wrapper.get('[data-testid="photo-exception-id"]').setValue("45");
   const file = new File(["valid"], "ready.jpg", { type: "image/jpeg" });
-  const input = wrapper.get('input[type="file"]');
+  const input = wrapper.get('[data-testid="ready-photo-input"]');
   Object.defineProperty(input.element, "files", { value: [file], configurable: true });
   await input.trigger("change");
   await wrapper.get('[data-testid="action-form"]').trigger("submit");
@@ -98,7 +101,8 @@ it("prioritizes uploaded photo over photo-exception-id when both are present on 
 it("blocks READY submission when photo-exception-id is 0 and no photo is uploaded (P2-60-03)", async () => {
   api.listCareTasks.mockResolvedValue({ success: true, data: { items: [pet("IN_PROGRESS")], trang: 1, kichThuocTrang: 20, tongSo: 1 } });
   const wrapper = await open();
-  await wrapper.get('[data-testid="action"]').setValue("READY");
+  await wrapper.get('[data-testid="act-ready-301"]').trigger("click");
+  await wrapper.get('[data-testid="photo-exception-toggle"]').trigger("click");
   await wrapper.get('[data-testid="photo-exception-id"]').setValue("0");
   await wrapper.get('[data-testid="action-form"]').trigger("submit");
   await flushPromises();
@@ -109,12 +113,14 @@ it("resets photo-exception-id when selecting a different pet (P2-60-03)", async 
   const pet2 = { ...pet("IN_PROGRESS"), maChiTietDon: 302, tenThuCung: "Bông" };
   api.listCareTasks.mockResolvedValue({ success: true, data: { items: [pet("IN_PROGRESS"), pet2], trang: 1, kichThuocTrang: 20, tongSo: 2 } });
   const wrapper = await open();
-  await wrapper.get('[data-testid="action"]').setValue("READY");
+  await wrapper.get('[data-testid="act-ready-301"]').trigger("click");
+  await wrapper.get('[data-testid="photo-exception-toggle"]').trigger("click");
   await wrapper.get('[data-testid="photo-exception-id"]').setValue("45");
   expect(wrapper.get('[data-testid="photo-exception-id"]').element.value).toBe("45");
 
   await wrapper.get('[data-testid="open-302"]').trigger("click");
-  await wrapper.get('[data-testid="action"]').setValue("READY");
+  await wrapper.get('[data-testid="act-ready-302"]').trigger("click");
+  await wrapper.get('[data-testid="photo-exception-toggle"]').trigger("click");
   expect(wrapper.get('[data-testid="photo-exception-id"]').element.value).toBe("");
 });
 
@@ -145,6 +151,7 @@ it("E2 never renders trackingCode, copy-tracking, or service price, and renders 
   });
 
   const wrapper = await open();
+  expect(api.listCareTasks).toHaveBeenCalledWith(expect.objectContaining({kichThuocTrang:100,trangThai:undefined}));
   expect(wrapper.text()).not.toContain("SECRET99");
   expect(wrapper.text()).not.toContain("350.000");
   expect(wrapper.find('[data-testid="copy-tracking"]').exists()).toBe(false);
@@ -252,7 +259,7 @@ it("E18 earlyProof excludes laPhatSinh lines, requires CARE_EARLY_PROOF response
   expect(wrapper.get('[data-testid="early-proof-badge"]').text()).toContain("Bằng chứng đón sớm");
   expect(wrapper.text()).toContain("Chứng từ hoàn tất sớm");
 
-  await wrapper.get('[data-testid="early-proof-toggle"]').setValue(true);
+  await wrapper.get('[data-testid="early-proof-toggle"]').trigger("click");
   expect(wrapper.find('[data-testid="early-done-401"]').exists()).toBe(true);
   expect(wrapper.find('[data-testid="early-done-402"]').exists()).toBe(false);
 
@@ -262,7 +269,7 @@ it("E18 earlyProof excludes laPhatSinh lines, requires CARE_EARLY_PROOF response
   await wrapper.get('[data-testid="early-done-401"]').setValue(true);
   await wrapper.get('[data-testid="log-form"]').trigger("submit");
   await flushPromises();
-  expect(wrapper.text()).toContain("CARE_EARLY_PROOF");
+  expect(wrapper.text()).toContain("Máy chủ chưa xác nhận bằng chứng đón sớm");
   expect(wrapper.text()).not.toContain("Đã gửi xác nhận đón sớm.");
 
   await wrapper.get('[data-testid="log-form"]').trigger("submit");
@@ -310,7 +317,7 @@ it("P1 clears selected pet and sensitive health/allergy info immediately on 403 
   expect(wrapper.text()).toContain("Tiền sử động kinh cần theo dõi sát");
   expect(wrapper.text()).toContain("Dị ứng kháng sinh nhóm Beta");
 
-  await wrapper.get('[data-testid="action"]').setValue("PAUSE");
+  await wrapper.get('[data-testid="act-pause-301"]').trigger("click");
   await wrapper.get('[data-testid="action-form"] textarea').setValue("Tạm nghỉ");
   await wrapper.get('[data-testid="action-form"]').trigger("submit");
   await flushPromises();
@@ -326,7 +333,7 @@ it("P1 allows retrying timed-out E21 actExtraService with exact same requestId w
   const multiSvcPet = {
     ...pet("IN_PROGRESS"),
     dichVu: [
-      { maDichVuTrongDon: 501, tenDichVu: "Tắm sấy", trangThai: "CHO_THUC_HIEN", laPhatSinh: false, thanhPhan: [] },
+      { maDichVuTrongDon: 501, tenDichVu: "Tắm sấy", trangThai: "CHO_THUC_HIEN", laPhatSinh: true, thanhPhan: [] },
       { maDichVuTrongDon: 502, tenDichVu: "Cắt móng", trangThai: "CHO_THUC_HIEN", laPhatSinh: true, thanhPhan: [] },
     ],
   };
@@ -346,15 +353,15 @@ it("P1 allows retrying timed-out E21 actExtraService with exact same requestId w
   const firstPayload = api.actExtraService.mock.calls[0][0];
   expect(firstPayload).toMatchObject({ maDichVuTrongDon: 501, hanhDong: "COMPLETE", requestId: expect.any(String) });
 
-  // Failed E21 button remains enabled for retry; sibling E21 & action/log submits are disabled
-  expect(wrapper.get('[data-testid="complete-extra-501"]').attributes("disabled")).toBeUndefined();
-  expect(wrapper.get('[data-testid="complete-extra-501"]').text()).toContain("Thử lại");
+  // Only the explicit retry button can resend this command.
+  expect(wrapper.get('[data-testid="care-retry"]').attributes("disabled")).toBeUndefined();
+  expect(wrapper.get('[data-testid="care-retry"]').text()).toContain("Thử lại");
   expect(wrapper.get('[data-testid="complete-extra-502"]').attributes("disabled")).toBeDefined();
-  expect(wrapper.get('[data-testid="action-form"] button').attributes("disabled")).toBeDefined();
+  expect(wrapper.get('[data-testid="act-pause-301"]').attributes("disabled")).toBeDefined();
   expect(wrapper.get('[data-testid="log-form"] button').attributes("disabled")).toBeDefined();
 
   // Retry reuses exact same requestId and payload
-  await wrapper.get('[data-testid="complete-extra-501"]').trigger("click");
+  await wrapper.get('[data-testid="care-retry"]').trigger("click");
   await flushPromises();
   expect(api.actExtraService).toHaveBeenCalledTimes(2);
   expect(api.actExtraService.mock.calls[1][0]).toEqual(firstPayload);
@@ -394,18 +401,153 @@ it("P1 allows retrying timed-out E61 completeComboComponent with exact same requ
   const firstPayload = api.completeComboComponent.mock.calls[0][0];
   expect(firstPayload).toMatchObject({ maDichVuTrongDon: 601, maThanhPhan: 701, requestId: expect.any(String) });
 
-  // Failed E61 button remains enabled for retry; sibling component & other actions are locked
-  expect(wrapper.get('[data-testid="complete-comp-701"]').attributes("disabled")).toBeUndefined();
-  expect(wrapper.get('[data-testid="complete-comp-701"]').text()).toContain("Thử lại");
+  // Only the explicit retry button can resend this command.
+  expect(wrapper.get('[data-testid="care-retry"]').attributes("disabled")).toBeUndefined();
+  expect(wrapper.get('[data-testid="care-retry"]').text()).toContain("Thử lại");
   expect(wrapper.get('[data-testid="complete-comp-702"]').attributes("disabled")).toBeDefined();
-  expect(wrapper.get('[data-testid="action-form"] button').attributes("disabled")).toBeDefined();
+  expect(wrapper.get('[data-testid="act-pause-301"]').attributes("disabled")).toBeDefined();
   expect(wrapper.get('[data-testid="log-form"] button').attributes("disabled")).toBeDefined();
 
   // Retry reuses exact same requestId and payload
-  await wrapper.get('[data-testid="complete-comp-701"]').trigger("click");
+  await wrapper.get('[data-testid="care-retry"]').trigger("click");
   await flushPromises();
   expect(api.completeComboComponent).toHaveBeenCalledTimes(2);
   expect(api.completeComboComponent.mock.calls[1][0]).toEqual(firstPayload);
   expect(wrapper.text()).toContain("Đã hoàn tất bước Tắm.");
   wrapper.unmount();
+});
+import { afterEach } from "vitest";
+import { enableAutoUnmount } from "@vue/test-utils";
+enableAutoUnmount(afterEach);
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() });
+const byId = (w,id) => w.get('[data-testid="'+id+'"]');
+const click = async (w,id) => { await byId(w,id).trigger("click"); await flushPromises() };
+const page = items => ({success:true,data:{items,trang:1,kichThuocTrang:100,tongSo:items.length}});
+const row = (id,more={}) => ({...pet(),maChiTietDon:id,tenThuCung:"Bé "+id,
+  dichVu:[{tenDichVu:"Tắm",ngay:"2026-12-28",tenCa:id===1?"Ca sáng":"Ca chiều"}],...more});
+async function screen(items,options={}) {
+  if(items) api.listCareTasks.mockResolvedValue(page(items));
+  const w=mount(View,{attachTo:document.body,global:{plugins:[pinia],...options}});
+  await flushPromises();
+  return w;
+}
+function clock() {
+  vi.useFakeTimers({toFake:["Date","setInterval","clearInterval"]});
+  vi.setSystemTime(new Date("2026-12-28T16:59:50Z"));
+}
+it("AC2 AC3 AC4 AC11 qua nửa đêm Việt Nam, trễ trước, chăm riêng không phí",async()=>{
+  clock();
+  const chamSocRieng={viec:["UONG_THUOC"],phiMoiDem:50000};
+  const w=await screen([row(1),row(2,{maLoaiPhong:1,ngayTraHotel:"2026-12-30",chamSocRieng,
+    dichVu:[{ngay:"2026-12-29",tenCa:"Ca sáng"}]}),row(3,{dichVu:[{ngay:"2026-12-26"}]}),
+    row(4,{trangThai:"PAUSED",chamSocRieng,nhatKy:[{loaiNhatKy:"CARE_PAUSE",ghiChu:"Lông rối nặng"}]})]);
+  const stay=byId(w,"care-group-STAYING").text();
+  expect(stay).toContain("Uống thuốc");
+  expect(stay).not.toMatch(/Quá hạn|Trễ từ/);
+  expect(byId(w,"care-group-PAUSED").text()).toContain("Đang dừng vì: Lông rối nặng");
+  expect(byId(w,"care-group-PAUSED").text()).toContain("Uống thuốc");
+  expect(w.text()).not.toMatch(/50\.?000/);
+  expect(byId(w,"care-group-WAITING").findAll("article")[0].text()).toContain("Trễ từ 26/12");
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(byId(w,"care-group-WAITING").text()).toContain("Bé 2");
+  expect(api.listCareTasks).toHaveBeenCalledTimes(1);
+});
+it("AC8 khóa trang, không tự tải đến khi thử lại xong",async()=>{
+  api.performCareAction.mockRejectedValueOnce(new Error());
+  const w=await screen([row(1),row(2)]);
+  await click(w,"act-start-1");
+  for(const id of ["act-start-2","open-2","shift-all","care-reload"]) expect(byId(w,id).element.disabled).toBe(true);
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(api.listCareTasks).toHaveBeenCalledTimes(1);
+  await click(w,"care-retry");
+  expect(api.performCareAction.mock.calls[1][0]).toEqual(api.performCareAction.mock.calls[0][0]);
+});
+it("AC8 giữ nguyên file và requestId nhật ký",async()=>{
+  api.addCareLog.mockRejectedValueOnce(new Error());
+  const w=await open();
+  const file=new File(["img"],"test.jpg",{type:"image/jpeg"});
+  const input=byId(w,"log-photo-input");
+  Object.defineProperty(input.element,"files",{value:[file]});
+  await input.trigger("change"); await flushPromises();
+  await byId(w,"log-form").trigger("submit"); await flushPromises();
+  expect(byId(w,"care-detail-close").element.disabled).toBe(true);
+  await click(w,"care-retry");
+  expect(api.addCareLog.mock.calls[1][0].anh).toBe(file);
+  expect(api.addCareLog.mock.calls[1][0]).toEqual(api.addCareLog.mock.calls[0][0]);
+});
+it("AC9 403 ngay trên thẻ, xóa trước khi tải lại trả lỗi",async()=>{
+  const w=await screen([row(1,{ghiChuDiUng:"Gà",ghiChuSucKhoe:"Ho nhẹ"}),row(2)]);
+  expect(w.text()).toContain("Ho nhẹ");
+  let reject;
+  api.listCareTasks.mockImplementationOnce(()=>new Promise((_,r)=>reject=r));
+  api.performCareAction.mockRejectedValueOnce({status:403});
+  await click(w,"act-start-1");
+  expect(w.text()).not.toMatch(/Bé 1|Gà|Ho nhẹ/);
+  reject(new Error("Lỗi tải")); await flushPromises();
+  expect(w.text()).toContain("Bạn chỉ thao tác được trong ca đã duyệt và với bé được giao cho mình.");
+  expect(w.text()).not.toMatch(/Bé 1|Gà|Ho nhẹ/);
+  expect(w.text()).toContain("Bé 2");
+});
+it("lọc ca không giấu bé tới ngày trả, vẫn thoát được khi hết ca",async()=>{
+  clock();
+  const w=await screen([row(1),row(2),row(3,{maLoaiPhong:1,ngayTraHotel:"2026-12-28",dichVu:[]})]);
+  await click(w,"shift-Ca sáng");
+  expect(w.text()).toContain("Bé 3");
+  api.listCareTasks.mockResolvedValue(page([row(2)]));
+  await click(w,"care-reload");
+  expect(w.text()).toContain("Ca này bạn chưa có bé nào.");
+  await click(w,"shift-all");
+  expect(w.text()).toContain("Bé 2");
+});
+it("lỗi tải khác danh sách trống",async()=>{
+  api.listCareTasks.mockRejectedValueOnce(new Error("Lỗi đọc"));
+  const w=await screen();
+  expect(w.text()).toContain("Lỗi đọc");
+  expect(w.text()).not.toContain("Bạn chưa có bé nào");
+  await click(w,"care-reload");
+  expect(w.text()).toContain("Milo");
+});
+it("đổi tab, sự kiện cập nhật, một form và bảo vệ nháp",async()=>{
+  const w=await screen([row(1,{trangThai:"IN_PROGRESS"}),row(2,{trangThai:"IN_PROGRESS"})]);
+  const refresh=async()=>{document.dispatchEvent(new Event("visibilitychange"));await flushPromises();
+    window.dispatchEvent(new Event("petspa-workspace-updated"));await flushPromises()};
+  await refresh();
+  expect(api.listCareTasks).toHaveBeenCalledTimes(3);
+  await click(w,"act-pause-1");await click(w,"act-ready-2");
+  expect(w.findAll("form")).toHaveLength(1);
+  await refresh();
+  await click(w,"open-1");
+  await byId(w,"log-note").setValue("nháp");
+  await refresh();
+  expect(api.listCareTasks).toHaveBeenCalledTimes(3);
+  expect(byId(w,"log-note").element.value).toBe("nháp");
+});
+it("đổi tài khoản bỏ lệnh đang chờ",async()=>{
+  let fail;
+  api.performCareAction.mockImplementationOnce(()=>new Promise((_,reject)=>fail=reject));
+  const w=await screen([row(1)]);
+  await click(w,"open-1"); await click(w,"act-start-1");
+  useAuthStore().user={maNhanVien:73,vaiTro:"STAFF",isActive:true,quyen:["CARE_UPDATE"]};
+  fail(new Error("lỗi cũ"));await flushPromises();
+  expect(w.text()).not.toMatch(/Bé 1|lỗi cũ|Phiên thao tác/);
+  expect(w.find("form").exists()).toBe(false);
+});
+it("Admin xem tất cả và Esc trả focus",async()=>{
+  useAuthStore().user.vaiTro="ADMIN";
+  const w=await screen([row(1,{tenNhanVienPhuTrach:"KTV Minh"})]);
+  expect(byId(w,"care-card-1").text()).toContain("KTV Minh");
+  await click(w,"open-1");
+  await w.get("h2[tabindex]").trigger("keydown",{key:"Escape"});
+  await flushPromises();
+  expect(document.activeElement).toBe(byId(w,"open-1").element);
+});
+it("Dialog hẹp khóa đóng kể cả Esc khi chưa rõ",async()=>{
+  vi.stubGlobal("matchMedia",()=>({matches:false}));
+  const w=await screen([row(1)],{stubs:{Dialog:{name:"Dialog",props:["visible","closable","closeOnEscape"],template:'<div v-if="visible"><slot/></div>'}}});
+  await click(w,"open-1");
+  api.addCareLog.mockRejectedValueOnce(new Error());
+  await byId(w,"log-note").setValue("a");
+  await byId(w,"log-form").trigger("submit"); await flushPromises();
+  expect(w.getComponent({name:"Dialog"}).props()).toMatchObject({closable:false,closeOnEscape:false});
+  expect(byId(w,"care-detail-close").element.disabled).toBe(true);
 });

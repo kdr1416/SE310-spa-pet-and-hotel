@@ -1,207 +1,85 @@
 <template>
-  <div class="space-y-4">
-    <!-- Thanh điều khiển chế độ xem & bộ lọc nhanh -->
-    <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-app-border bg-white p-3.5 shadow-2xs">
-      <div class="flex flex-wrap items-center gap-2">
-        <!-- Chuyển chế độ Bảng / Danh sách -->
-        <div role="group" aria-label="Chế độ hiển thị" class="inline-flex rounded-xl border border-stone-200 bg-stone-100 p-0.5">
-          <button
-            type="button"
-            data-testid="view-board"
-            class="min-h-11 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
-            :class="viewMode === 'board' ? 'bg-white text-slate-900 shadow-2xs' : 'text-stone-600 hover:text-slate-900'"
-            :aria-pressed="viewMode === 'board'"
-            @click="viewMode = 'board'"
-          >
-            Bảng trạng thái
-          </button>
-          <button
-            type="button"
-            data-testid="view-list"
-            class="min-h-11 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
-            :class="viewMode === 'list' ? 'bg-white text-slate-900 shadow-2xs' : 'text-stone-600 hover:text-slate-900'"
-            :aria-pressed="viewMode === 'list'"
-            @click="viewMode = 'list'"
-          >
-            Danh sách
-          </button>
-        </div>
-
-        <!-- Lọc Của tôi / Tất cả (chỉ Admin có tùy chọn Tất cả - R5.1) -->
-        <div v-if="isAdmin" role="group" aria-label="Phạm vi công việc" class="inline-flex rounded-xl border border-stone-200 bg-stone-100 p-0.5">
-          <button
-            type="button"
-            data-testid="scope-mine"
-            class="min-h-11 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
-            :class="scopeFilter === 'mine' ? 'bg-white text-slate-900 shadow-2xs' : 'text-stone-600 hover:text-slate-900'"
-            :aria-pressed="scopeFilter === 'mine'"
-            @click="scopeFilter = 'mine'"
-          >
-            Của tôi
-          </button>
-          <button
-            type="button"
-            data-testid="scope-all"
-            class="min-h-11 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
-            :class="scopeFilter === 'all' ? 'bg-white text-slate-900 shadow-2xs' : 'text-stone-600 hover:text-slate-900'"
-            :aria-pressed="scopeFilter === 'all'"
-            @click="scopeFilter = 'all'"
-          >
-            Tất cả
-          </button>
-        </div>
+  <div class="min-w-0 space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <p data-testid="care-summary" class="font-semibold text-stone-700">{{ weekdayLabel(today).split(' · ')[0] }} {{ shortDate(today) }} · {{ work.length }} bé cần làm, {{ ready }} bé chờ bàn giao</p>
+      <button class="btn" data-testid="care-reload" :disabled="locked || loading" @click="emit('reload')"><RefreshCw :size="16"/>Tải lại</button>
+    </div>
+    <div v-if="isAdmin || shifts.length>1 || shift" class="flex flex-wrap justify-between gap-3">
+      <div v-if="shifts.length>1 || shift" class="filters" role="group" aria-label="Ca làm việc">
+        <button v-for="name in ['',...shifts]" :key="name" :data-testid="'shift-'+(name||'all')" :aria-pressed="shift===name"
+          :disabled="locked" @click="shift=name;emit('filter')">{{ name || 'Cả ngày' }}</button>
       </div>
-
-      <!-- Lọc theo ca -->
-      <div class="flex items-center gap-2">
-        <label for="care-shift-filter" class="text-xs font-semibold text-stone-600">Ca làm việc:</label>
-        <select
-          id="care-shift-filter"
-          v-model="shiftFilter"
-          data-testid="filter-shift"
-          class="field !h-11 !py-0 text-xs"
-        >
-          <option value="">Tất cả các ca</option>
-          <option v-for="shiftName in availableShifts" :key="shiftName" :value="shiftName">
-            {{ shiftName }}
-          </option>
-        </select>
+      <div v-if="isAdmin" class="filters" role="group" aria-label="Người phụ trách">
+        <button v-for="value in [true,false]" :key="String(value)" :data-testid="value?'scope-mine':'scope-all'" :disabled="locked"
+          :aria-pressed="mine===value" @click="mine=value;shift='';emit('filter')">{{ value?'Của tôi':'Tất cả' }}</button>
       </div>
     </div>
-
-    <EmptyState
-      v-if="!filteredPets.length"
-      title="Không có thú cưng phù hợp"
-      description="Không tìm thấy thú cưng nào trong bộ lọc ca hoặc trạng thái hiện tại."
-    />
-
-    <!-- Chế độ Bảng Kanban theo trạng thái (R5.1) -->
-    <div
-      v-else-if="viewMode === 'board'"
-      data-testid="care-kanban-board"
-      class="grid gap-4 md:grid-cols-2 xl:grid-cols-4"
-    >
-      <section
-        v-for="col in visibleColumns"
-        :key="col.state"
-        :data-testid="`board-col-${col.state}`"
-        class="flex flex-col rounded-2xl border border-stone-200 bg-stone-50/70 p-3"
-      >
-        <header class="mb-3 flex items-center justify-between gap-2 border-b border-stone-200 pb-2">
-          <div class="flex items-center gap-2">
-            <span class="h-2.5 w-2.5 rounded-full" :class="col.dotClass" aria-hidden="true" />
-            <h2 class="font-heading text-sm font-extrabold text-slate-800">
-              {{ col.title }}
-            </h2>
+    <p v-if="loading && !pets.length" role="status">Đang tải danh sách công việc chăm sóc…</p>
+    <template v-else-if="!loadError">
+      <p v-if="shift && !work.some(matches)">Ca này bạn chưa có bé nào.</p>
+      <p v-else-if="!rows.length">Bạn chưa có bé nào. Bé sẽ hiện ở đây sau khi quầy tiếp nhận và giao cho bạn.</p>
+    </template>
+    <section v-for="{key,label,items,compact} in groups" :key="key" :data-testid="'care-group-'+key">
+      <h2 class="mb-3 flex flex-wrap items-baseline gap-x-3 font-heading text-lg font-extrabold">{{ label }}
+        <span class="text-sm font-medium text-stone-600">{{ items.length }} bé{{ key==='STAYING'?', hôm nay chưa có buổi spa':key==='READY'?', quầy sẽ trao bé cho khách':'' }}</span>
+      </h2>
+      <div :class="compact?'space-y-2':'cards'">
+        <template v-for="{pet,id,session} in items" :key="id">
+          <div v-if="compact" class="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-white px-4 py-2" :data-testid="'care-card-'+id">
+            <div class="min-w-0">
+              <strong>{{ pet.tenThuCung }}</strong>
+              <span v-if="isAdmin && !mine"> · {{ pet.tenNhanVienPhuTrach || 'Chưa phân công' }}</span>
+              <p v-if="key==='STAYING'">{{ session ? 'Buổi tới: '+session.tenCa+' '+shortDate(session.ngay) : 'Trả phòng '+shortDate(pet.ngayTraHotel) }}</p>
+              <p v-else>{{ petSessions(pet).flatMap(s=>s.dichVu.map(d=>d.tenDichVu)).join(', ') }}</p>
+              <p>{{ careTaskLabels(pet).join(', ') }}</p>
+            </div>
+            <button class="btn" :data-testid="'open-'+id" :aria-label="'Chi tiết '+pet.tenThuCung" :disabled="locked" @click="emit('open',pet)">Chi tiết</button>
           </div>
-          <span class="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-slate-700 border border-stone-200">
-            {{ petsByState(col.state).length }}
-          </span>
-        </header>
-
-        <div class="space-y-3">
-          <CarePetCard
-            v-for="pet in petsByState(col.state)"
-            :key="pet.maChiTietDon"
-            :pet="pet"
-            :selected="selectedPetId === pet.maChiTietDon"
-            :disabled="locked"
-            :now-ms="nowMs"
-            @select="$emit('select', $event)"
-          />
-          <p
-            v-if="!petsByState(col.state).length"
-            class="rounded-xl border border-dashed border-stone-200 py-6 text-center text-xs text-stone-400"
-          >
-            Trống
-          </p>
-        </div>
-      </section>
-    </div>
-
-    <!-- Chế độ Danh sách -->
-    <div v-else data-testid="care-list-view" class="grid gap-4 md:grid-cols-2">
-      <CarePetCard
-        v-for="pet in filteredPets"
-        :key="pet.maChiTietDon"
-        :pet="pet"
-        :selected="selectedPetId === pet.maChiTietDon"
-        :disabled="locked"
-        :now-ms="nowMs"
-        @select="$emit('select', $event)"
-      />
-    </div>
+          <CarePetCard v-else :pet="pet" :today="today" :now-ms="nowMs" :selected="selectedId===id" :show-assignee="isAdmin && !mine"
+            :is-assignee="isMine(pet)" :locked="locked" :busy="busy" :can-act="canAct" :can-log="canLog"
+            :form="openForm?.id===id?openForm.kind:null" :error="failure?.id===id?failure.message:''" :uncertain="uncertainId===id"
+            @open="emit('open',pet)" @act="emit('act',pet,$event)" @form="emit('form',pet,$event)" @early="emit('early',pet)"
+            @step="emit('step',pet,$event)" @retry="emit('retry',pet)" />
+        </template>
+      </div>
+    </section>
   </div>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import CarePetCard from "@/components/care/CarePetCard.vue";
-import EmptyState from "@/components/shared/EmptyState.vue";
+import { computed, ref } from "vue";
+import { RefreshCw } from "lucide-vue-next";
+import { CARE_GROUPS, careGroup, compareSessions, nextSession, lateSince, careTaskLabels, petSessions } from "@/utils/careTasks";
+import { shortDate, weekdayLabel, localDate } from "@/utils/dates";
+import CarePetCard from "./CarePetCard.vue";
 
 const props = defineProps({
-  pets: { type: Array, default: () => [] },
-  selectedPetId: { type: Number, default: null },
-  locked: { type: Boolean, default: false },
-  isAdmin: { type: Boolean, default: false },
-  currentUserId: { type: Number, default: null },
+  pets:Array, today:{type:String,default:()=>localDate()}, nowMs:Number, loading:Boolean, loadError:String,
+  locked:Boolean, busy:Boolean, isAdmin:Boolean, currentUserId:Number, canAct:Boolean, canLog:Boolean,
+  openForm:Object, failure:Object, uncertainId:Number, selectedId:Number,
 });
-
-defineEmits(["select"]);
-
-const viewMode = ref("board");
-const scopeFilter = ref(props.isAdmin ? "all" : "mine");
-const shiftFilter = ref("");
-const nowMs = ref(Date.now());
-let timer = null;
-
-onMounted(() => {
-  timer = setInterval(() => {
-    nowMs.value = Date.now();
-  }, 30000);
-});
-
-onBeforeUnmount(() => {
-  if (timer) clearInterval(timer);
-});
-
-const BOARD_COLUMNS = [
-  { state: "NOT_ARRIVED", title: "Chờ tiếp nhận", dotClass: "bg-slate-400", optional: true },
-  { state: "WAITING", title: "Chờ làm", dotClass: "bg-amber-500", optional: false },
-  { state: "IN_PROGRESS", title: "Đang làm", dotClass: "bg-blue-500", optional: false },
-  { state: "PAUSED", title: "Tạm dừng", dotClass: "bg-orange-500", optional: false },
-  { state: "READY", title: "Sẵn sàng bàn giao", dotClass: "bg-emerald-500", optional: false },
-];
-
-const availableShifts = computed(() => {
-  const names = new Set();
-  for (const p of props.pets) {
-    if (p.tenCa) names.add(p.tenCa);
-  }
-  return Array.from(names);
-});
-
-const filteredPets = computed(() => {
-  return props.pets.filter((pet) => {
-    if (shiftFilter.value && pet.tenCa !== shiftFilter.value) return false;
-    if (props.isAdmin && scopeFilter.value === "mine") {
-      return (
-        pet.maNhanVienPhuTrach != null &&
-        props.currentUserId != null &&
-        pet.maNhanVienPhuTrach === props.currentUserId
-      );
-    }
-    return true;
-  });
-});
-
-const visibleColumns = computed(() =>
-  BOARD_COLUMNS.filter(
-    (col) => !col.optional || filteredPets.value.some((p) => p.trangThai === col.state),
-  ),
-);
-
-function petsByState(state) {
-  return filteredPets.value.filter((p) => p.trangThai === state);
-}
+const emit = defineEmits(["open","act","form","step","early","retry","reload","filter"]);
+const mine = ref(false), shift = ref("");
+const isMine = pet => props.currentUserId != null && pet.maNhanVienPhuTrach === props.currentUserId;
+const rows = computed(()=>props.pets.filter(p=>!mine.value || isMine(p)).map(pet=>({
+  pet, id:pet.maChiTietDon, group:careGroup(pet,props.today), session:nextSession(pet), late:lateSince(pet,props.today),
+})));
+const work = computed(()=>rows.value.filter(r=>!["READY","STAYING"].includes(r.group)));
+const ready = computed(()=>rows.value.filter(r=>r.group==="READY").length);
+const shifts = computed(()=>[...new Set(work.value.map(r=>r.session?.tenCa).filter(Boolean))]
+  .sort((a,b)=>compareSessions({tenCa:a},{tenCa:b})));
+const matches = r => !shift.value || !r.session?.tenCa || r.session.tenCa===shift.value;
+const groups = computed(()=>CARE_GROUPS.map(([key,label])=>{
+  const compact = key==="READY" || key==="STAYING";
+  const items = rows.value.filter(r=>r.group===key && (compact || matches(r)));
+  items.sort((a,b)=>Number(!!b.late)-Number(!!a.late) || compareSessions(a.session,b.session));
+  return {key,label,compact,items};
+}).filter(g=>g.items.length));
 </script>
+
+<style scoped>
+.cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr)); gap:1rem; }
+.filters { @apply flex flex-wrap rounded-xl border border-stone-200 bg-white p-1; }
+.filters button { @apply min-h-11 rounded-lg px-3 text-sm font-bold text-stone-700; }
+.filters button[aria-pressed=true] { @apply bg-stone-800 text-white; }
+</style>
