@@ -416,10 +416,10 @@ I = /api/internal. Dấu ? ở input cho phép bỏ field, không nhận null. C
 <a id="amendment-24-12"></a>
 ### 5.2. Amendment đặt lịch Hotel và Spa · 24/12/2026
 
-Người dùng đã duyệt nghiệp vụ. Nguồn: [spec 24/12](../superpowers/specs/2026-12-24-hotel-spa-booking-amendment-design.md) và [scope §10](../requirements/scope-and-decisions.md#hotel-spa-2412). **Planned, chưa có trong code.** Mỗi dòng có hiệu lực khi module ghi trong dòng được bật. Khi khác §2–5.1 thì theo mục này. Không cộng route mới vào số operation đã bàn giao.
+Người dùng đã duyệt nghiệp vụ. Nguồn: [spec 24/12](../superpowers/specs/2026-12-24-hotel-spa-booking-amendment-design.md) và [scope §10](../requirements/scope-and-decisions.md#hotel-spa-2412). **Planned, chưa có trong code** (riêng ba cột dữ liệu của phần G đã có từ G0). Mỗi dòng có hiệu lực khi module ghi trong dòng được bật. Khi khác §2–5.1 thì theo mục này. Không cộng route mới vào số operation đã bàn giao.
 
 - **Phần C1** đã chốt, TV3 làm theo được ngay.
-- **Phần G** đã chốt hành vi. Tên field và đường dẫn dưới đây là đề xuất, khóa khi G0 được duyệt.
+- **Phần G** đã chốt hành vi. Tên field và đường dẫn dưới đây khóa theo G0 (migration `AmendHotelDayStay`). Đổi tên sau mốc này phải duyệt lại.
 
 **Phần C1 · đánh dấu từng buổi và đón sớm**
 
@@ -452,6 +452,7 @@ Người dùng đã duyệt nghiệp vụ. Nguồn: [spec 24/12](../superpowers/
 | GET I/room-calendar | BOOKING_APPROVE. Query `tuNgay:date; denNgay:date`, tối đa 90 ngày. 200 `RoomCalendarCell[]` = `maLoaiPhong:id; tenPhong:text; ngay:date; tongSuat:int; suatConLai:int; dangGiu:{maDon:id; maChiTietDon:id; tenThuCung:text}[]`. Cùng phép đếm với lúc tạo đơn, gồm đơn gửi trong ngày. |
 | E08, E10a, E10b, E38 | `Booking` thêm `maKhungGioTra`, `tenCaTra` nullable. `BookingPet` thêm `chamSocRieng` nullable gồm `viec` và `phiMoiDem`. E08 còn trả `ngay`, `tenCa` của từng buổi. `ghiChuThuoc` chỉ có ở API nội bộ, E38 theo assignment và grant như ghi chú sức khỏe. API công khai không có property này, kể cả null. |
 | E13 | Vẫn chặn đơn có Hotel. |
+| Lưu trữ (G0) | `maKhungGioTra` → `don_dat_lich.ca_tra_id`, là id của `khung_gio_dat_lich`. `phiMoiDem` → `chi_tiet_don.phi_cham_soc_moi_dem`. `viec`, `ghiChuThuoc` → object jsonb `chi_tiet_don.viec_cham_soc` cùng tên key. Cả ba nullable; null là đơn cũ hoặc không chọn, không backfill. `ghiChuThuoc` nằm chung cột với `viec` nên không trả nguyên cột ra API công khai. |
 
 Chưa mở phần đặt lịch G1 cho người dùng khi G2b chưa ghép, vì hóa đơn còn từ chối đơn 0 đêm.
 
