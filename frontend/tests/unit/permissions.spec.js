@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canAccess } from "@/utils/permissions";
+import { canAccess, hasExplicitGrant, resolveHomeRoute } from "@/utils/permissions";
 
 const sprint2Permissions = [
   "DEPOSIT_CONFIRM",
@@ -54,5 +54,20 @@ describe("permissions (Cụm 6 — Sprint 2 live guards)", () => {
     expect(canAccess(inactive, "BOOKING_READ")).toBe(false);
     expect(canAccess(inactive, "DEPOSIT_CONFIRM")).toBe(false);
     expect(canAccess(inactive, "SCHEDULE_REGISTER")).toBe(false);
+  });
+
+  it("checks explicit grants without Admin bypass and resolves home route for SCHEDULE_SELF", () => {
+    const adminNoGrant = { maNhanVien: 1, vaiTro: "ADMIN", dangHoatDong: true, quyen: [] };
+    const adminWithGrant = { maNhanVien: 1, vaiTro: "ADMIN", dangHoatDong: true, quyen: ["BOOKING_APPROVE", "CHECKIN_PERFORM"] };
+    expect(hasExplicitGrant(adminNoGrant, "BOOKING_APPROVE")).toBe(false);
+    expect(hasExplicitGrant(adminWithGrant, "BOOKING_APPROVE")).toBe(true);
+    expect(hasExplicitGrant(adminWithGrant, "CHECKIN_PERFORM")).toBe(true);
+    expect(hasExplicitGrant(adminWithGrant, "PET_CANCEL_LINE")).toBe(false);
+
+    expect(resolveHomeRoute({ maNhanVien: 1, vaiTro: "ADMIN", dangHoatDong: true, quyen: [] })).toBe("/admin/overview");
+    expect(resolveHomeRoute({ maNhanVien: 2, vaiTro: "STAFF", dangHoatDong: true, quyen: ["BOOKING_APPROVE"] })).toBe("/staff/overview");
+    expect(resolveHomeRoute({ maNhanVien: 3, vaiTro: "STAFF", dangHoatDong: true, quyen: ["CARE_UPDATE"] })).toBe("/staff/care-tasks");
+    expect(resolveHomeRoute({ maNhanVien: 4, vaiTro: "STAFF", dangHoatDong: true, quyen: ["SCHEDULE_REGISTER"] })).toBe("/staff/dashboard");
+    expect(resolveHomeRoute({ maNhanVien: 5, vaiTro: "STAFF", dangHoatDong: true, quyen: [] })).toBe("/staff/settings");
   });
 });

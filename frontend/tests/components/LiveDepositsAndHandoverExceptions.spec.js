@@ -68,6 +68,8 @@ describe("Cụm 3 components — Staff inline E42 & Admin refund retry", () => {
     expect(wrapper.find('[data-testid="cancel-pet-11"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="early-handover-11"]').exists()).toBe(false);
 
+    await wrapper.get('[data-testid="deposit-bank"]').setValue("VCB");
+    await wrapper.get('[data-testid="deposit-ref"]').setValue("DEP-001");
     await wrapper.get('[data-testid="inline-deposit-form"]').trigger("submit");
     await flushPromises();
     expect(financeApi.confirmDepositReceipt).toHaveBeenCalledWith(

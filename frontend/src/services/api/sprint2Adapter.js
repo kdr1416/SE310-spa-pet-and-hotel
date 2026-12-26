@@ -390,8 +390,41 @@ function returnCancelledPet(payload) {
     "maChiTietDon",
     "Cần mã chi tiết thú cưng hợp lệ.",
   );
-  return httpClient.post(`/internal/booking-pets/${petDetailId}/return-cancelled`, {
+  const body = { requestId: ensureRequestId(payload) };
+  if (payload.traTruocQuyetToan === true) {
+    if (!hasText(payload.lyDo)) {
+      throw validationError("lyDo", "Trả trước quyết toán bắt buộc nhập lý do.");
+    }
+    body.traTruocQuyetToan = true;
+    body.lyDo = payload.lyDo.trim();
+  } else if (hasText(payload.lyDo)) {
+    body.lyDo = payload.lyDo.trim();
+  }
+  return httpClient.post(`/internal/booking-pets/${petDetailId}/return-cancelled`, body);
+}
+
+function earlyReadyPet(payload) {
+  const petDetailId = requirePositiveInt(
+    payload.maChiTietDon ?? payload.id,
+    "maChiTietDon",
+    "Cần mã chi tiết thú cưng hợp lệ.",
+  );
+  if (!hasText(payload.lyDo)) {
+    throw validationError("lyDo", "Cần lý do chốt đón sớm.");
+  }
+  const maNhatKy = requirePositiveInt(
+    payload.maNhatKy,
+    "maNhatKy",
+    "Cần mã nhật ký bằng chứng đón sớm hợp lệ.",
+  );
+  if (!Array.isArray(payload.maDichVuBo)) {
+    throw validationError("maDichVuBo", "Cần danh sách mã dịch vụ sẽ bỏ.");
+  }
+  return httpClient.post(`/internal/booking-pets/${petDetailId}/early-ready`, {
     requestId: ensureRequestId(payload),
+    lyDo: payload.lyDo.trim(),
+    maNhatKy,
+    maDichVuBo: payload.maDichVuBo,
   });
 }
 
@@ -654,6 +687,7 @@ const operations = new Map([
   ["createTrackingReview", { mutation: true, call: createTrackingReview }],
   ["listAdminReviews", { mutation: false, call: listAdminReviews }],
   ["approvePhotoException", { mutation: true, call: approvePhotoException }],
+  ["earlyReadyPet", { mutation: true, call: earlyReadyPet }],
 ]);
 
 export function supportsSprint2Action(action) {
@@ -667,3 +701,4 @@ export function isSprint2Mutation(action) {
 export async function callSprint2Operation(action, payload = {}) {
   return operations.get(action).call(payload);
 }
+

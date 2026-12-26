@@ -99,19 +99,19 @@
           <div class="flex flex-wrap items-center gap-3 text-xs text-stone-500">
             <span v-if="selected.canNangChot">Cân chốt: <strong>{{ selected.canNangChot }} kg</strong></span>
             <span v-if="selected.tenLoaiPhong">Phòng: <strong>{{ selected.tenLoaiPhong }}</strong></span>
-            <span v-if="selected.trackingCode" class="inline-flex items-center gap-1.5">
-              Mã tra cứu:
-              <code class="rounded bg-stone-100 px-1.5 py-0.5 font-mono font-bold text-slate-800">
-                {{ selected.trackingCode }}
-              </code>
-              <button
-                type="button"
-                class="btn !py-0.5 !px-2 text-[11px]"
-                data-testid="copy-tracking"
-                @click="copyTrackingCode(selected.trackingCode)"
-              >
-                {{ copied ? "Đã chép" : "Sao chép" }}
-              </button>
+            <span v-if="selected.ngayTraHotel" data-testid="care-selected-checkout">
+              Ngày trả phòng: <strong>{{ dateLabel(selected.ngayTraHotel) }}</strong>
+            </span>
+            <span v-if="selected.tinhTrangLong?.length">
+              Lông: <strong>{{ selected.tinhTrangLong.join(", ") }}</strong>
+            </span>
+          </div>
+          <div class="flex flex-wrap gap-2 pt-1 text-xs">
+            <span data-testid="care-selected-allergy" class="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">
+              <strong>Dị ứng:</strong> {{ selected.ghiChuDiUng?.trim() || "Chưa ghi nhận" }}
+            </span>
+            <span v-if="selectedHealthNote" data-testid="care-selected-health" class="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-rose-900">
+              <strong>Sức khỏe lúc nhận:</strong> {{ selectedHealthNote }}
             </span>
           </div>
         </div>
@@ -137,19 +137,22 @@
           class="rounded-xl border border-primary-100 bg-stone-50/50 p-3 space-y-2"
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <strong class="text-sm text-slate-900">{{ svc.tenDichVu }}</strong>
+              <span v-if="svc.ngay || svc.tenCa" class="text-xs text-stone-500">
+                ({{ [svc.ngay, svc.tenCa].filter(Boolean).join(" · ") }})
+              </span>
               <StatusBadge domain="OrderServiceState" :value="svc.trangThai" />
             </div>
             <button
-              v-if="auth.can('CARE_UPDATE') && svc.laPhatSinh && !svc.thanhPhan?.length && svc.trangThai === 'CHO_THUC_HIEN' && selected.trangThai === 'IN_PROGRESS'"
+              v-if="auth.can('CARE_UPDATE') && !svc.thanhPhan?.length && svc.trangThai === 'CHO_THUC_HIEN' && selected.trangThai === 'IN_PROGRESS'"
               type="button"
               class="btn text-xs"
               :data-testid="`complete-extra-${svc.maDichVuTrongDon}`"
-              :disabled="locked"
+              :disabled="isItemButtonDisabled(`extra:${svc.maDichVuTrongDon}`)"
               @click="completeExtra(svc)"
             >
-              Hoàn tất dịch vụ
+              {{ itemUncertain && uncertainItemKey === `extra:${svc.maDichVuTrongDon}` ? "Thử lại hoàn tất dịch vụ" : "Hoàn tất dịch vụ" }}
             </button>
           </div>
           <ul v-if="svc.thanhPhan?.length" class="space-y-1.5 border-t border-stone-200 pt-2 text-sm">
@@ -167,10 +170,10 @@
                 type="button"
                 class="btn text-xs"
                 :data-testid="`complete-comp-${comp.maThanhPhan}`"
-                :disabled="locked"
+                :disabled="isItemButtonDisabled(`comp:${svc.maDichVuTrongDon}:${comp.maThanhPhan}`)"
                 @click="completeComponent(svc, comp)"
               >
-                Hoàn tất bước
+                {{ itemUncertain && uncertainItemKey === `comp:${svc.maDichVuTrongDon}:${comp.maThanhPhan}` ? "Thử lại hoàn tất bước" : "Hoàn tất bước" }}
               </button>
             </li>
           </ul>
@@ -205,7 +208,7 @@
           </label>
           <label v-if="action === 'READY'" class="label">
             Ảnh thành phẩm (bắt buộc nếu chưa có ngoại lệ ảnh)
-            <input type="file" accept="image/jpeg,image/png,image/webp" @change="setPhoto($event, false)" />
+            <input ref="readyPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" @change="setPhoto($event, false)" />
           </label>
           <label v-if="action === 'READY'" class="label">
             Mã ngoại lệ ảnh Admin duyệt (nếu không có ảnh)
@@ -229,13 +232,13 @@
         </p>
         <button
           class="btn-primary"
-          :disabled="actionBusy || logBusy || logUncertain || itemBusy || (action === 'READY' && !canMarkReady)"
+          :disabled="actionBusy || logBusy || logUncertain || itemBusy || itemUncertain || (action === 'READY' && !canMarkReady)"
         >
           {{ actionUncertain ? "Thử lại yêu cầu" : "Xác nhận hành động" }}
         </button>
       </form>
 
-      <!-- Form thêm nhật ký -->
+      <!-- Form thêm nhật ký & xác nhận đón sớm (E18) -->
       <form
         v-if="auth.can('PHOTO_UPLOAD')"
         data-testid="log-form"
@@ -250,11 +253,53 @@
           </label>
           <label class="label">
             Ảnh nhật ký
-            <input type="file" accept="image/jpeg,image/png,image/webp" @change="setPhoto($event, true)" />
+            <input ref="logPhotoInput" data-testid="log-photo-input" type="file" accept="image/jpeg,image/png,image/webp" @change="setPhoto($event, true)" />
           </label>
+          <label
+            v-if="auth.can('CARE_UPDATE') && selected.trangThai === 'IN_PROGRESS' && selected.maLoaiPhong != null"
+            class="flex items-start gap-2 sm:col-span-2 text-sm"
+          >
+            <input v-model="earlyProof" data-testid="early-proof-toggle" type="checkbox" />
+            <span>Xác nhận hoàn tất sớm (để quầy chốt đón sớm)</span>
+          </label>
+          <template v-if="earlyProof">
+            <div class="space-y-1 sm:col-span-2">
+              <p class="text-xs font-medium text-stone-700">Chọn các buổi lẻ gốc đã làm (có thể để trống):</p>
+              <label
+                v-for="svc in pendingSingleServices"
+                :key="svc.maDichVuTrongDon"
+                class="flex items-center gap-2 text-sm"
+              >
+                <input
+                  v-model="doneServiceIds"
+                  type="checkbox"
+                  :value="svc.maDichVuTrongDon"
+                  :data-testid="`early-done-${svc.maDichVuTrongDon}`"
+                />
+                <span>
+                  {{ svc.tenDichVu }}
+                  <span v-if="svc.ngay || svc.tenCa" class="text-xs text-stone-500">
+                    ({{ [svc.ngay ? dateLabel(svc.ngay) : "", svc.tenCa].filter(Boolean).join(" · ") }})
+                  </span>
+                </span>
+              </label>
+            </div>
+            <label class="label sm:col-span-2">
+              Mã miễn ảnh Admin duyệt (nếu không có ảnh mới)
+              <input
+                v-model.number="earlyPhotoExceptionId"
+                data-testid="early-photo-exception-id"
+                type="number"
+                min="1"
+                step="1"
+                class="field"
+                placeholder="VD: 61"
+              />
+            </label>
+          </template>
         </fieldset>
-        <button class="btn" :disabled="actionBusy || logBusy || actionUncertain || itemBusy">
-          {{ logUncertain ? "Thử lại nhật ký" : "Lưu nhật ký" }}
+        <button class="btn" :disabled="actionBusy || logBusy || actionUncertain || itemBusy || itemUncertain">
+          {{ logUncertain ? "Thử lại nhật ký" : (earlyProof ? "Gửi xác nhận đón sớm" : "Lưu nhật ký") }}
         </button>
       </form>
 
@@ -266,8 +311,15 @@
           :key="log.maNhatKy"
           class="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-2 text-xs"
         >
-          <p class="text-slate-800">
-            <strong>{{ log.ghiChu || "Cập nhật hình ảnh" }}</strong>
+          <p class="flex flex-wrap items-center gap-2 text-slate-800">
+            <span
+              v-if="log.loaiNhatKy === 'CARE_EARLY_PROOF'"
+              data-testid="early-proof-badge"
+              class="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-800"
+            >
+              Bằng chứng đón sớm
+            </span>
+            <strong>{{ log.ghiChu || (log.loaiNhatKy === 'CARE_EARLY_PROOF' ? 'Chứng từ hoàn tất sớm' : 'Cập nhật hình ảnh') }}</strong>
             <span class="text-stone-500"> · {{ formatDateTime(log.ghiNhanAt) }}</span>
           </p>
           <div v-if="log.anhUrl" class="h-48">
@@ -286,12 +338,14 @@ import { useAuthStore } from "@/stores/auth";
 import { bookingService } from "@/services/api/bookingService";
 import { useSpaCommand } from "@/composables/useSpaCommand";
 import { validateImage } from "@/utils/bookingRules";
+import { dateLabel } from "@/utils/dates";
 import { formatDateTime, formatEnumLabel } from "@/utils/formatters";
 import CareBoard from "@/components/care/CareBoard.vue";
 import ErrorState from "@/components/shared/ErrorState.vue";
 import LoadingState from "@/components/shared/LoadingState.vue";
 import StatusBadge from "@/components/shared/StatusBadge.vue";
 import StoredPhoto from "@/components/shared/StoredPhoto.vue";
+
 const store = useWorkspaceStore();
 const auth = useAuthStore();
 
@@ -301,14 +355,19 @@ const error = ref("");
 const errors = ref([]);
 const errorSummary = ref(null);
 const message = ref("");
-const copied = ref(false);
 
 const action = ref("");
 const note = ref("");
 const photo = ref(null);
+const readyPhotoInput = ref(null);
 const photoExceptionId = ref(null);
 const logNote = ref("");
 const logPhoto = ref(null);
+const logPhotoInput = ref(null);
+const earlyProof = ref(false);
+const doneServiceIds = ref([]);
+const earlyPhotoExceptionId = ref(null);
+const uncertainItemKey = ref(null);
 
 const actionCommand = useSpaCommand();
 const logCommand = useSpaCommand();
@@ -317,13 +376,29 @@ const { busy: actionBusy, uncertain: actionUncertain } = actionCommand;
 const { busy: logBusy, uncertain: logUncertain } = logCommand;
 const { busy: itemBusy, uncertain: itemUncertain } = itemCommand;
 
+function clearSelectedContext() {
+  selected.value = null;
+  uncertainItemKey.value = null;
+  actionCommand.reset();
+  logCommand.reset();
+  itemCommand.reset();
+  action.value = "";
+  note.value = "";
+  photo.value = null;
+  if (readyPhotoInput.value) readyPhotoInput.value.value = "";
+  photoExceptionId.value = null;
+  logNote.value = "";
+  logPhoto.value = null;
+  if (logPhotoInput.value) logPhotoInput.value.value = "";
+  earlyProof.value = false;
+  doneServiceIds.value = [];
+  earlyPhotoExceptionId.value = null;
+}
+
 watch(
   () => store.scopeEpoch,
   () => {
-    selected.value = null;
-    actionCommand.reset();
-    logCommand.reset();
-    itemCommand.reset();
+    clearSelectedContext();
     message.value = "";
     error.value = "";
   },
@@ -340,8 +415,28 @@ const locked = computed(
     itemUncertain.value,
 );
 
+function isItemButtonDisabled(key) {
+  if (actionBusy.value || logBusy.value || itemBusy.value) return true;
+  if (actionUncertain.value || logUncertain.value) return true;
+  if (itemUncertain.value) return uncertainItemKey.value !== key;
+  return false;
+}
+
 const actions = computed(
   () => ({ WAITING: ["START"], PAUSED: ["RESUME"], IN_PROGRESS: ["PAUSE", "READY"] }[selected.value?.trangThai] ?? []),
+);
+
+const selectedHealthNote = computed(
+  () =>
+    selected.value?.ghiChuSucKhoe?.trim() ||
+    selected.value?.nhatKy?.find((log) => log.loaiNhatKy === "CHECK_IN")?.ghiChu?.trim() ||
+    "",
+);
+
+const pendingSingleServices = computed(() =>
+  (selected.value?.dichVu ?? []).filter(
+    (svc) => !svc.thanhPhan?.length && svc.trangThai === "CHO_THUC_HIEN" && svc.laPhatSinh !== true,
+  ),
 );
 
 const canMarkReady = computed(() => {
@@ -355,6 +450,7 @@ const canMarkReady = computed(() => {
   }
   return true;
 });
+
 function actionLabel(code) {
   return (
     {
@@ -364,18 +460,6 @@ function actionLabel(code) {
       READY: "Hoàn tất & Sẵn sàng bàn giao",
     }[code] ?? code
   );
-}
-
-async function copyTrackingCode(code) {
-  try {
-    await navigator.clipboard?.writeText(code);
-    copied.value = true;
-    setTimeout(() => {
-      copied.value = false;
-    }, 2000);
-  } catch {
-    // Bỏ qua nếu môi trường test không cấp quyền clipboard
-  }
 }
 
 async function showError(e) {
@@ -390,11 +474,17 @@ function select(pet) {
   action.value = ({ WAITING: "START", PAUSED: "RESUME", IN_PROGRESS: "PAUSE" })[pet.trangThai] ?? "";
   note.value = "";
   photo.value = null;
+  if (readyPhotoInput.value) readyPhotoInput.value.value = "";
   photoExceptionId.value = null;
   logNote.value = "";
   logPhoto.value = null;
+  if (logPhotoInput.value) logPhotoInput.value.value = "";
+  earlyProof.value = false;
+  doneServiceIds.value = [];
+  earlyPhotoExceptionId.value = null;
   error.value = "";
 }
+
 async function load(query = {}) {
   loading.value = true;
   try {
@@ -406,10 +496,14 @@ async function load(query = {}) {
         selected.value = { ...current };
         action.value = actions.value[0] ?? "";
       } else {
-        selected.value = null;
+        clearSelectedContext();
       }
     }
   } catch (e) {
+    if (e?.status === 403 || ["FORBIDDEN", "UNAUTHENTICATED"].includes(e?.errorCode)) {
+      clearSelectedContext();
+      store.careTasks = [];
+    }
     await showError(e);
   } finally {
     loading.value = false;
@@ -417,42 +511,60 @@ async function load(query = {}) {
 }
 
 async function handleFailure(e) {
+  const isForbidden = e?.status === 403 || e?.errorCode === "FORBIDDEN";
+  if (isForbidden) {
+    const lostPetId = selected.value?.maChiTietDon;
+    clearSelectedContext();
+    if (lostPetId != null) {
+      store.careTasks = store.careTasks.filter((pet) => pet.maChiTietDon !== lostPetId);
+    }
+  }
   await showError(e);
-  if (["FORBIDDEN", "INVALID_TRANSITION", "NOT_FOUND"].includes(e.errorCode)) await load();
+  if (isForbidden || ["INVALID_TRANSITION", "NOT_FOUND"].includes(e?.errorCode)) {
+    await load();
+  }
 }
 
 async function completeComponent(svc, comp) {
-  if (!selected.value || locked.value) return;
+  const key = `comp:${svc.maDichVuTrongDon}:${comp.maThanhPhan}`;
+  if (!selected.value || isItemButtonDisabled(key)) return;
+  uncertainItemKey.value = key;
   try {
     await itemCommand.run(
       { maDichVuTrongDon: svc.maDichVuTrongDon, maThanhPhan: comp.maThanhPhan },
       bookingService.completeComboComponent,
     );
+    uncertainItemKey.value = null;
     message.value = `Đã hoàn tất bước ${comp.tenDichVu}.`;
     error.value = "";
     await load();
   } catch (e) {
+    if (!itemUncertain.value) uncertainItemKey.value = null;
     await handleFailure(e);
   }
 }
 
 async function completeExtra(svc) {
-  if (!selected.value || locked.value) return;
+  const key = `extra:${svc.maDichVuTrongDon}`;
+  if (!selected.value || isItemButtonDisabled(key)) return;
+  uncertainItemKey.value = key;
   try {
     await itemCommand.run(
       { maDichVuTrongDon: svc.maDichVuTrongDon, hanhDong: "COMPLETE" },
       bookingService.actExtraService,
     );
+    uncertainItemKey.value = null;
     message.value = `Đã hoàn tất ${svc.tenDichVu}.`;
     error.value = "";
     await load();
   } catch (e) {
+    if (!itemUncertain.value) uncertainItemKey.value = null;
     await handleFailure(e);
   }
 }
 
 async function perform() {
-  if (!selected.value || actionBusy.value || logBusy.value || itemBusy.value) return;
+  if (!selected.value || actionBusy.value || logBusy.value || itemBusy.value || logUncertain.value || itemUncertain.value) return;
   try {
     if (!actionUncertain.value && action.value === "PAUSE" && !note.value.trim()) {
       throw new Error("Nhập lý do tạm dừng.");
@@ -475,6 +587,8 @@ async function perform() {
       },
       bookingService.performCareAction,
     );
+    photo.value = null;
+    if (readyPhotoInput.value) readyPhotoInput.value.value = "";
     message.value = "Đã cập nhật trạng thái.";
     error.value = "";
     await load();
@@ -484,23 +598,40 @@ async function perform() {
 }
 
 async function addLog() {
-  if (!selected.value || actionBusy.value || logBusy.value || itemBusy.value) return;
+  if (!selected.value || actionBusy.value || logBusy.value || itemBusy.value || actionUncertain.value || itemUncertain.value) return;
   try {
-    if (!logUncertain.value && !logNote.value.trim() && !logPhoto.value) {
+    const hasPhoto = logPhoto.value instanceof File && logPhoto.value.size > 0;
+    const hasException = Number.isInteger(earlyPhotoExceptionId.value) && earlyPhotoExceptionId.value > 0;
+    const isEarly = earlyProof.value && selected.value.maLoaiPhong != null;
+    if (!logUncertain.value && isEarly) {
+      if (!hasPhoto && !hasException) {
+        throw new Error("Cần ảnh mới hoặc mã miễn ảnh đã duyệt.");
+      }
+    } else if (!logUncertain.value && !logNote.value.trim() && !logPhoto.value) {
       throw new Error("Nhập ghi chú hoặc chọn ảnh nhật ký.");
     }
-    await logCommand.run(
-      {
-        maChiTietDon: selected.value.maChiTietDon,
-        ghiChu: logNote.value || undefined,
-        anh: logPhoto.value ?? undefined,
-      },
-      bookingService.addCareLog,
-    );
+    const payload = {
+      maChiTietDon: selected.value.maChiTietDon,
+      ghiChu: logNote.value || undefined,
+      anh: logPhoto.value ?? undefined,
+    };
+    if (isEarly) {
+      payload.xacNhanHoanTatSom = true;
+      payload.maDichVuDaLam = [...doneServiceIds.value];
+      if (!hasPhoto && hasException) payload.maNgoaiLeAnh = earlyPhotoExceptionId.value;
+    }
+    const res = await logCommand.run(payload, bookingService.addCareLog);
+    if (isEarly && res?.data?.loaiNhatKy !== "CARE_EARLY_PROOF") {
+      throw new Error("Máy chủ chưa trả về nhật ký CARE_EARLY_PROOF. Vui lòng tải lại và kiểm tra phiên bản hệ thống.");
+    }
     logNote.value = "";
     logPhoto.value = null;
+    if (logPhotoInput.value) logPhotoInput.value.value = "";
+    earlyProof.value = false;
+    doneServiceIds.value = [];
+    earlyPhotoExceptionId.value = null;
     error.value = "";
-    message.value = "Đã lưu nhật ký.";
+    message.value = isEarly ? "Đã gửi xác nhận đón sớm." : "Đã lưu nhật ký.";
     await load();
   } catch (e) {
     await handleFailure(e);

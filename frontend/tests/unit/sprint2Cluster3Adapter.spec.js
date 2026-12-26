@@ -93,5 +93,26 @@ describe("sprint2Adapter — Cụm 3 (E42–E49)", () => {
       "/internal/booking-pets/15/return-cancelled",
       expect.objectContaining({ requestId: expect.any(String) }),
     );
+
+    await callOperation("returnCancelledPet", { maChiTietDon: 15, traTruocQuyetToan: true, lyDo: "Khách cần đón gấp" });
+    expect(http.post).toHaveBeenLastCalledWith(
+      "/internal/booking-pets/15/return-cancelled",
+      expect.objectContaining({ requestId: expect.any(String), traTruocQuyetToan: true, lyDo: "Khách cần đón gấp" }),
+    );
+
+    await expect(
+      callOperation("returnCancelledPet", { maChiTietDon: 15, traTruocQuyetToan: true, lyDo: "   " }),
+    ).rejects.toMatchObject({ errorCode: "VALIDATION_FAILED" });
+  });
+
+  it("getHotelStays calls GET /internal/hotel-stays with required nhom and pagination", async () => {
+    http.get.mockResolvedValue({ success: true, data: { items: [], trang: 2, kichThuocTrang: 10, tongSo: 15 } });
+    await callOperation("getHotelStays", { nhom: "QUA_HAN", trang: 2, kichThuocTrang: 10 });
+    expect(http.get).toHaveBeenCalledWith("/internal/hotel-stays", {
+      params: { nhom: "QUA_HAN", trang: 2, kichThuocTrang: 10 },
+    });
+    await expect(callOperation("getHotelStays", { nhom: "INVALID" })).rejects.toMatchObject({
+      errorCode: "VALIDATION_FAILED",
+    });
   });
 });
