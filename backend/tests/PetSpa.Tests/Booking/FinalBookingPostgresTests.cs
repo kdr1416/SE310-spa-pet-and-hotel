@@ -493,6 +493,8 @@ public sealed class FinalBookingPostgresTests
             Assert.Equal(x.Care is null ? null : 50_000m, pet.PhiChamSocMoiDem);
             Assert.True(JsonNode.DeepEquals(JsonSerializer.SerializeToNode(x.Care), pet.ViecChamSoc is null ? null : JsonNode.Parse(pet.ViecChamSoc)), pet.ViecChamSoc);
             Assert.Equal(0.5m, (decimal?)JsonNode.Parse(booking.ChinhSachSnapshot)!["tyLePhuThuCaTra"]);
+            // Frozen at booking: an admin moving the shift across 12:00 later must not change the invoice.
+            Assert.Equal((x.Case, x.Case is "V4" or "V7"), (x.Case, (bool?)JsonNode.Parse(booking.ChinhSachSnapshot)!["coPhuThuCaTra"]));
             // The medicine note is internal: not in the create response, its replay, or the stored creationResponse.
             foreach (var json in new[] { await created.Content.ReadAsStringAsync(), await replay.Content.ReadAsStringAsync(), booking.ChinhSachSnapshot })
             {
@@ -514,6 +516,7 @@ public sealed class FinalBookingPostgresTests
         var spaOnly = await verify.DonDatLichSet.SingleAsync(b => b.Id == spa);
         Assert.Equal((150_000m, (int?)null), (spaOnly.TongTamTinh, spaOnly.CaTraId));
         Assert.False(JsonNode.Parse(spaOnly.ChinhSachSnapshot)!.AsObject().ContainsKey("tyLePhuThuCaTra"));
+        Assert.False(JsonNode.Parse(spaOnly.ChinhSachSnapshot)!.AsObject().ContainsKey("coPhuThuCaTra"));
     }
 
     [Fact]
