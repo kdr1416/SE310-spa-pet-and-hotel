@@ -441,6 +441,37 @@ public class InvoicesEndpointTests
             line.ThanhTien == 900_000m);
     }
 
+    [Theory]
+    [InlineData(null, 450_000, "{\"tyLePhuThuCaTra\":0.5,\"coPhuThuCaTra\":false}")] // Unknown nights are not a same-day stay.
+    [InlineData(0, 450_000, "{}")] // No frozen rate: never assume 50%.
+    [InlineData(2, 450_000, "{\"coPhuThuCaTra\":true}")]
+    [InlineData(2, null, "{}")] // No frozen price: the current room price is not a substitute.
+    public async Task CreateInvoice_HotelWithoutFrozenPricing_Returns409(int? nights, int? frozenPrice, string policy)
+    {
+        var seed = new SeedRefs();
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            SeedBillingScenario(db, seed, PetCareState.READY);
+            var now = DateTimeOffset.UtcNow;
+            var room = new LoaiPhong { TenPhong = "Phòng VIP", GiaMoiDem = 450_000m, IsActive = true, CreatedAt = now, UpdatedAt = now };
+            db.LoaiPhongSet.Add(room);
+            db.SaveChanges();
+            var pet = db.ChiTietDonSet.Single();
+            pet.LoaiPhongId = room.Id;
+            pet.GiaPhongCamKet = pet.GiaPhongChot = frozenPrice;
+            pet.SoDemChot = nights;
+            db.DonDatLichSet.Single().ChinhSachSnapshot = policy;
+            db.SaveChanges();
+        });
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(seed.Cashier!));
+
+        using var response = await client.PostAsJsonAsync($"/api/internal/bookings/{seed.BookingId}/invoices", new { requestId = Guid.NewGuid() });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadFromJsonAsync<ApiResponse<InvoiceResponseDto>>(JsonOptions))!.ErrorCode.Should().Be("INVALID_TRANSITION");
+    }
+
     [Fact]
     public async Task CreateInvoice_WithComboFeesAndDeposit_CalculatesTotalsAndDeductsDeposit()
     {

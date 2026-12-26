@@ -3,6 +3,7 @@ using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Enums;
 using PetSpa.Core.Interfaces.Billing;
+using PetSpa.Core.Services;
 
 namespace PetSpa.Api.Services.Billing;
 
@@ -29,7 +30,10 @@ public sealed class BillingSettlementHelper : IBillingSettlementHelper
                 if (ReferenceEquals(current, pet)) total += settlements[line].Price;
                 else if (line.TrangThai != OrderServiceState.HUY) total += LinePrice(booking, current, line);
             }
-            total += RoomTotal(current, ReferenceEquals(current, pet) ? nightsStayed : null);
+            if (!current.LoaiPhongId.HasValue) continue;
+            var stay = StayCharge(booking, current, ReferenceEquals(current, pet) ? nightsStayed :
+                current.TrangThaiChamSoc == PetCareState.CANCELLED ? current.SoDemDaO ?? 0 : null);
+            total += stay.RoomAmount + stay.ReturnShiftSurcharge + stay.PrivateCareAmount;
         }
         total += booking.PhuPhiDonDatLichItems.Where(fee => fee.HuyAt is null).Sum(fee => ValidPrice(fee.SoTien));
         ValidPrice(total);
@@ -116,14 +120,32 @@ public sealed class BillingSettlementHelper : IBillingSettlementHelper
         return SnapshotPrice(line.BangGiaSizeSnapshot, size);
     }
 
-    private static decimal RoomTotal(ChiTietDon pet, int? targetNights)
+    // The one place that prices a stay after booking. It reads only what the booking froze, never current prices or shift hours.
+    // stoppedAfterNights is set only for a pet cancelled on its own (E47).
+    internal static StayPriceBreakdown StayCharge(DonDatLich booking, ChiTietDon pet, int? stoppedAfterNights = null)
     {
-        if (!pet.LoaiPhongId.HasValue) return 0m;
-        var nights = targetNights ?? (pet.TrangThaiChamSoc == PetCareState.CANCELLED ? pet.SoDemDaO ?? 0 :
-            pet.SoDemChot ?? throw new InvalidOperationException("Thiếu số đêm cam kết."));
-        if (nights == 0) return 0m;
+        // Never taken in, or stopped before the first midnight of a longer stay: free, unlike a same-day stay.
+        if (stoppedAfterNights.HasValue && (pet.CheckInAt is null || stoppedAfterNights == 0 && pet.SoDemChot != 0))
+            return new StayPriceBreakdown(0m, 0m, 0m);
+        var nights = stoppedAfterNights ?? pet.SoDemChot ?? throw new InvalidOperationException("Thiếu số đêm cam kết.");
         if (nights < 0) throw new InvalidOperationException("Số đêm âm.");
-        return ValidPrice(pet.GiaPhongChot ?? pet.GiaPhongCamKet ?? throw new InvalidOperationException("Thiếu giá phòng snapshot.")) * nights;
+        var nightlyRate = ValidPrice(pet.GiaPhongChot ?? pet.GiaPhongCamKet ?? throw new InvalidOperationException("Thiếu giá phòng snapshot."));
+        decimal? privateCareFee = pet.PhiChamSocMoiDem is { } fee ? ValidPrice(fee) : null;
+        decimal? rate = null;
+        var hasSurcharge = false;
+        try
+        {
+            using var policy = JsonDocument.Parse(booking.ChinhSachSnapshot);
+            if (policy.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                if (policy.RootElement.TryGetProperty("tyLePhuThuCaTra", out var savedRate) && savedRate.ValueKind == JsonValueKind.Number)
+                    rate = savedRate.GetDecimal();
+                hasSurcharge = stoppedAfterNights is null && policy.RootElement.TryGetProperty("coPhuThuCaTra", out var flag) && flag.ValueKind == JsonValueKind.True;
+            }
+        }
+        catch (JsonException exception) { throw new InvalidOperationException("Snapshot chính sách không hợp lệ.", exception); }
+        if (rate is null && (nights == 0 || hasSurcharge)) throw new InvalidOperationException("Thiếu tỷ lệ phụ thu trong snapshot.");
+        return StayPricing.Calculate(nightlyRate, nights, hasSurcharge, privateCareFee, rate ?? 0m);
     }
 
     private static SizeBand FrozenSize(DonDatLich booking, ChiTietDon pet)
