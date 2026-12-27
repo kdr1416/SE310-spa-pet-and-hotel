@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Trạng thái:** đã sửa theo hai lần review ngày 27/12/2026, Tuấn duyệt ngày 27/12/2026, đã triển khai theo cách Native trên `feat/work-schedule-screen` từ `68ceaec`. Còn đo hiệu năng trên máy chủ thật.
+**Trạng thái:** đã sửa theo hai lần review ngày 27/12/2026, Tuấn duyệt ngày 27/12/2026, đã triển khai theo cách Native trên `feat/work-schedule-screen` từ `68ceaec`. Đã đo hai API trên backend thật với PostgreSQL test cục bộ.
 
 **Goal:** Quản lý thấy ngay yêu cầu chờ duyệt và ca có khách chưa ai được duyệt, rồi duyệt lần lượt; nhân viên đăng ký một ca bằng một lần bấm.
 
@@ -341,7 +341,7 @@ Ba component mới, chưa gắn vào màn. Test bằng cách truyền props và 
 - [x] **Step 1:** Trong `frontend/`: `npm run test` và `npm run build`. Expected: tất cả thành công.
 - [x] **Step 2 (AC16):** chạy app với dữ liệu test ở 360×800, 768×1024, 1280×800. Ở mỗi cỡ: mở đợt, đăng ký, rút, đăng ký lại, duyệt, chuyển, hủy. Expected: `document.documentElement.scrollWidth <= clientWidth`, vùng bấm từ 44px, console không có lỗi. Ở 1280 mở khung phải: bảng cuộn được tới cột cuối, cột tên đứng yên. Ở 360 thử thêm một tên nhân viên dài và một ca tên dài.
 - [x] **Step 3 (AC16):** chỉ dùng bàn phím: nhân viên đăng ký và rút một ca; quản lý mở hàng chờ, duyệt hai ca, từ chối một ca, `Esc`. Expected: luôn thấy focus và focus về đúng chỗ.
-- [ ] **Step 4:** ghi thời gian E27 trong 90 ngày và `getStayAvailability`. Lần nào trên 2 giây thì báo Tuấn, chưa tự tối ưu.
+- [x] **Step 4:** ghi thời gian E27 trong 90 ngày và `getStayAvailability`. Lần nào trên 2 giây thì báo Tuấn, chưa tự tối ưu.
 - [x] **Step 5:** báo kết quả từng AC1–AC19; việc nào chưa chạy thì ghi rõ. Commit tài liệu khi Tuấn đồng ý.
 
 ## Kết quả kiểm tra ngày 27/12/2026
@@ -350,4 +350,18 @@ Ba component mới, chưa gắn vào màn. Test bằng cách truyền props và 
 - AC1–AC15 và AC17–AC19 đạt trong Vitest. Các test nằm ở `workSchedule.spec.js`, `StaffShiftGrid.spec.js`, `LiveScheduleWorkspace.spec.js`, `ScheduleAdminPanels.spec.js` và `ScheduleRosterAndCalendar.spec.js`.
 - AC16 đạt trong Chrome ở 360×800, 768×1024 và 1280×800. Dùng AppLayout và hai view thật với tài khoản, router và phản hồi API giả lập cục bộ, tắt thông báo booking trong môi trường kiểm tra. Đã mở đợt, đăng ký, rút, đăng ký lại, duyệt hai yêu cầu, từ chối, chuyển và hủy. Kiểm tra bàn phím, Esc, trả focus, vùng bấm 44px, tên dài, cuộn ngang trong bảng và cột tên cố định. Không có lỗi console hoặc tràn ngang trang.
 - Review độc lập toàn bộ thay đổi frontend từ `68ceaec` tới `ef5955d` phát hiện hai lỗi. Đã tái hiện và sửa việc ngày đang chọn bị ghi đè khi lật tuần nhanh và thông báo rỗng khi đợt hoặc hàng chờ chưa tải xong. Đã bổ sung test Esc ở chi tiết ca cho cả hai kiểu khung.
-- Task 7 bước 4 còn mở. Thời gian xử lý phản hồi giả lập E27 90 ngày là 2–30 ms và `getStayAvailability` là 3–22 ms. Các số này chỉ đo bộ giả lập cục bộ. Chưa có máy chủ test đang chạy với phiên đăng nhập để xác minh ngưỡng 2 giây trên dữ liệu thật.
+
+### Task 7 bước 4 · Đo API ngày 27/12/2026
+
+PetSpa.Api bản Release tại `5383e85` chạy trên Kestrel qua HTTP localhost với PostgreSQL 17 cục bộ trong môi trường Testing. Database tạm có 180 đăng ký của một nhân viên, 180 khung giờ và 90 đợt. Dải 90 ngày từ 27/12/2026 đến hết 26/03/2027. Dải 7 ngày kết thúc ngày 02/01/2027.
+
+Đo tuần tự từ lúc gửi GET đến khi nhận đủ nội dung HTTP, không tính thời gian đăng nhập và tạo dữ liệu. Mỗi trường hợp có một lượt đầu và 10 lượt lặp, dùng chung tiến trình máy chủ. Cả 44 lượt trả HTTP 200 và đủ số ngày. Không lượt nào vượt 2 giây.
+
+| API | Dữ liệu trả về | Lượt đầu (ms) | Trung vị 10 lượt sau (ms) | Chậm nhất trong 10 lượt sau (ms) |
+|---|---|---:|---:|---:|
+| E27 quản lý | 180 đăng ký, 90 ngày | 224,45 | 17,32 | 20,62 |
+| E27 nhân viên | 180 đăng ký, 90 ngày | 42,68 | 17,48 | 21,24 |
+| `getStayAvailability` | 90 ngày | 221,10 | 29,11 | 34,11 |
+| `getStayAvailability` | 7 ngày | 22,22 | 18,18 | 21,96 |
+
+Kết quả chỉ đại diện cho dữ liệu test cục bộ trên một máy. Chưa đo với Neon, nhiều nhân viên hoặc nhiều người dùng đồng thời.

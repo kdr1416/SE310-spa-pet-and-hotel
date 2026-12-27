@@ -1,6 +1,6 @@
 # Màn lịch làm việc · 27/12/2026
 
-**Trạng thái:** Đã triển khai frontend và kiểm tra AC1–AC19 bằng dữ liệu test. Chưa đo hiệu năng trên máy chủ thật. Tuấn duyệt ngày 27/12/2026, đã sửa theo hai lần review cùng ngày. Plan: [2026-12-27-work-schedule-screen-plan.md](../plans/2026-12-27-work-schedule-screen-plan.md). Hướng giao diện đã chốt qua bản xem trước cục bộ `docs/plans/2026-12-27-ba-man-hinh-preview.html`.
+**Trạng thái:** Đã triển khai frontend và kiểm tra AC1–AC19 bằng dữ liệu test. Đã đo E27 và `getStayAvailability` trên backend thật với PostgreSQL test cục bộ. Cả 44 lượt đều dưới 2 giây, xem Task 7 bước 4 trong plan. Tuấn duyệt ngày 27/12/2026, đã sửa theo hai lần review cùng ngày. Plan: [2026-12-27-work-schedule-screen-plan.md](../plans/2026-12-27-work-schedule-screen-plan.md). Hướng giao diện đã chốt qua bản xem trước cục bộ `docs/plans/2026-12-27-ba-man-hinh-preview.html`.
 
 - Code đối chiếu: `origin/feat/sprint3-enterprise-readiness` tại `ee2a153`. Khi triển khai đã đối chiếu lại đến `68ceaec`. Hai PR #114 và #115 không thay đổi API hay nghiệp vụ lịch.
 - Chỉ sửa frontend. Không đổi API, schema, quyền hay thư viện.
