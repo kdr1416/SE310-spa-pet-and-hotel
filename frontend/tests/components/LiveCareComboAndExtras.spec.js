@@ -86,7 +86,7 @@ describe("Cụm 2 components — Combo Care & CustomerLookupPanel", () => {
     await flushPromises();
 
     await wrapper.get('[data-testid="open-10"]').trigger("click");
-    expect(wrapper.get('[data-testid="action"] option[value="READY"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.get('[data-testid="act-ready-10"]').attributes("disabled")).toBeDefined();
     expect(wrapper.find('[data-testid="ready-blocked-hint"]').exists()).toBe(true);
 
     await wrapper.get('[data-testid="complete-comp-31"]').trigger("click");
@@ -95,11 +95,14 @@ describe("Cụm 2 components — Combo Care & CustomerLookupPanel", () => {
     expect(api.completeComboComponent).toHaveBeenCalledWith(
       expect.objectContaining({ maDichVuTrongDon: 20, maThanhPhan: 31, requestId: expect.any(String) }),
     );
-    expect(wrapper.get('[data-testid="action"] option[value="READY"]').attributes("disabled")).toBeUndefined();
+    expect(wrapper.get('[data-testid="act-ready-10"]').attributes("disabled")).toBeUndefined();
     wrapper.unmount();
   });
 
-  it("shows ngay/tenCa and allows completing both regular and extra single services via E21", async () => {
+  it("shows ngay/tenCa and allows completing both regular and extra single services via E21", async ({ onTestFinished }) => {
+    vi.useFakeTimers({toFake:["Date"]});
+    vi.setSystemTime(new Date("2026-12-27T00:00:00Z"));
+    onTestFinished(()=>vi.useRealTimers());
     const pet = {
       maChiTietDon: 11,
       tenThuCung: "Mun",
@@ -138,7 +141,7 @@ describe("Cụm 2 components — Combo Care & CustomerLookupPanel", () => {
     await flushPromises();
     await wrapper.get('[data-testid="open-11"]').trigger("click");
 
-    expect(wrapper.text()).toContain("2026-12-26");
+    expect(wrapper.text()).toContain("26/12");
     expect(wrapper.text()).toContain("Ca sáng");
     expect(wrapper.text()).toContain("Ca chiều");
     expect(wrapper.find('[data-testid="complete-extra-201"]').exists()).toBe(true);
@@ -185,7 +188,8 @@ describe("Cụm 2 components — Combo Care & CustomerLookupPanel", () => {
     await flushPromises();
     await wrapper.get('[data-testid="open-12"]').trigger("click");
 
-    await wrapper.get('[data-testid="action"]').setValue("READY");
+    await wrapper.get('[data-testid="act-ready-12"]').trigger("click");
+    await wrapper.get('[data-testid="photo-exception-toggle"]').trigger("click");
     await wrapper.get('[data-testid="photo-exception-id"]').setValue("99");
     await wrapper.get('[data-testid="action-form"]').trigger("submit");
     await flushPromises();

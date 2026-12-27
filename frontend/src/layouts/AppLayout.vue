@@ -88,7 +88,7 @@
                 class="group flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm transition-all duration-150"
                 :class="
                   isRouteActive(item.to)
-                    ? 'bg-sunset text-white font-black shadow-warm-md'
+                    ? 'bg-primary-600 text-white hover:bg-primary-700 font-black shadow-warm-md'
                     : 'text-stone-600 hover:bg-primary-50/70 hover:text-primary-700 hover:translate-x-1 font-semibold'
                 "
               >

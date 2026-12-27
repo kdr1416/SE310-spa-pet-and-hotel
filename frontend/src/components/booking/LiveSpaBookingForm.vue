@@ -332,7 +332,7 @@ const props = defineProps({
 });
 const emit = defineEmits(["created"]);
 
-const CARE_TASKS = { UONG_THUOC: "Uống thuốc", AN_RIENG: "Ăn theo chế độ riêng", DAO_CHOI: "Đi dạo hoặc chơi thêm", THEO_DOI_SAT: "Theo dõi sát" };
+import { CARE_TASKS } from "@/utils/careTasks";
 const SPECIES = { CHO: "Chó", MEO: "Mèo" };
 const NIGHTS_SHOWN = 14;
 

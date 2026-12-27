@@ -70,7 +70,7 @@ const routes = [
       {
         path: "care-tasks",
         component: () => import("@/views/staff/StaffCareTasksView.vue"),
-        meta: { capability: "CARE_UPDATE", title: "Thực hiện dịch vụ" },
+        meta: { capability: "CARE_UPDATE", title: "Việc spa hôm nay" },
       },
       {
         path: "reports",

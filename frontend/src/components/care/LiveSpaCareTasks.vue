@@ -1,665 +1,412 @@
 <template>
-  <div class="space-y-5" :aria-busy="loading || actionBusy || logBusy || itemBusy">
-    <div class="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h2 class="font-heading text-xl font-black text-slate-900">Công việc chăm sóc</h2>
-        <p class="muted text-sm">Theo dõi tiến độ chăm sóc thú cưng theo từng trạng thái và ca làm việc.</p>
+  <div class="care min-w-0 space-y-4 text-stone-900" :aria-busy="busy || loading">
+    <div v-if="message || alertText" class="pointer-events-none fixed inset-x-4 top-2 z-[1300] flex flex-col items-center gap-2">
+      <div v-if="message" role="status" class="pointer-events-auto flex max-w-full items-center gap-2 rounded-xl border border-emerald-200 bg-pastel-emerald py-1 pl-4 pr-1 text-sm font-semibold text-emerald-900 shadow-modal">
+        <span>{{ message }}</span>
+        <button type="button" class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-emerald-900 hover:bg-emerald-100"
+          aria-label="Đóng thông báo" @click="message = ''"><X :size="16" aria-hidden="true" /></button>
       </div>
-      <div class="flex flex-wrap items-center gap-2.5">
-        <label class="label !mb-0 flex items-center gap-2">
-          <span class="text-xs">Trạng thái:</span>
-          <select
-            :value="store.careQuery.trangThai ?? ''"
-            class="field !h-11 !py-0 text-xs"
-            :disabled="locked"
-            @change="load({ trangThai: $event.target.value || undefined })"
-          >
-            <option value="">Tất cả đang phục vụ</option>
-            <option
-              v-for="state in ['WAITING', 'IN_PROGRESS', 'PAUSED', 'READY']"
-              :key="state"
-              :value="state"
-            >
-              {{ formatEnumLabel("PetCareState", state) }}
-            </option>
-          </select>
-        </label>
-        <button type="button" class="btn !py-1.5 text-xs" :disabled="loading || locked" @click="load()">
-          Tải lại
-        </button>
+      <div v-if="alertText" role="alert" class="pointer-events-auto flex max-w-full items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 py-1 pl-4 pr-1 text-sm font-semibold text-rose-900 shadow-modal">
+        <span>{{ alertText }}</span>
+        <button type="button" class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-rose-900 hover:bg-rose-100"
+          aria-label="Đóng thông báo" @click="alertHidden = true"><X :size="16" aria-hidden="true" /></button>
       </div>
     </div>
-
-    <ErrorState
-      v-if="error"
-      ref="errorSummary"
-      :message="error"
-      :retryable="true"
-      @retry="load()"
-    />
-    <p
-      v-if="message"
-      role="status"
-      class="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-sm font-medium text-emerald-900"
-    >
-      {{ message }}
-    </p>
-
-    <!-- Thanh phân trang -->
-    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600">
-      <p role="status" class="font-medium">
-        Tổng <strong>{{ store.carePage.tongSo }}</strong> công việc · Trang {{ store.carePage.trang }}
-      </p>
-      <div class="flex items-center gap-2">
-        <button
-          type="button"
-          class="btn !py-1 !px-2.5 text-xs"
-          :disabled="loading || locked || store.carePage.trang <= 1"
-          @click="load({ trang: store.carePage.trang - 1 })"
-        >
-          Trang trước
-        </button>
-        <button
-          type="button"
-          class="btn !py-1 !px-2.5 text-xs"
-          :disabled="loading || locked || store.carePage.trang * store.carePage.kichThuocTrang >= store.carePage.tongSo"
-          @click="load({ trang: store.carePage.trang + 1 })"
-        >
-          Trang sau
-        </button>
-      </div>
+    <div class="grid items-start gap-5" :class="{'with-detail':wide && selected}">
+      <CareBoard :key="store.scopeEpoch" :pets="store.careTasks" :today="today" :now-ms="nowMs" :loading="loading"
+        :load-error="loadError" :locked="locked" :busy="busy" :is-admin="auth.isAdmin" :current-user-id="userId"
+        :can-act="canAct" :can-log="canLog" :open-form="form" :selected-id="selectedId" :confirm-filter="onFilter"
+        :failure="failure?.place==='actions' ? failure : null" :uncertain-id="pending?.place==='actions' && !pending.inDetail ? pending.id : null"
+        @act="act" @step="step" @form="setForm" @retry="retry" @open="open" @early="open($event,true)"
+        @form-dirty="formDirty = $event" @reload="load()" />
+      <component :is="wide ? 'aside' : Dialog" v-if="selected" :key="store.scopeEpoch+'-'+selectedId"
+        v-bind="wide ? {} : dialogProps" :class="wide ? 'side' : 'care-sheet'" @update:visible="!$event && close()"
+        @keydown.esc="onAsideEsc">
+        <CarePetDetail ref="detail" :pet="selected" :today="today" :locked="locked" :busy="busy"
+          :form="form?.inDetail && form.id===selectedId ? form.kind : null" :can-act="canAct" :can-log="canLog" :open-early="early"
+          :is-assignee="userId!=null && selected.maNhanVienPhuTrach===userId"
+          :error="failure?.id===selectedId && failure.place==='actions' ? failure.message : ''"
+          :log-error="failure?.id===selectedId && failure.place==='log' ? failure.message : ''"
+          :uncertain="pending?.id===selectedId && pending.place==='actions' && pending.inDetail"
+          :log-uncertain="pending?.id===selectedId && pending.place==='log'"
+          @close="close" @update:dirty="dirty=$event" @update:draft="detailDraft=$event" @form-dirty="formDirty=$event"
+          @act="act(selected,$event,true)" @log="log" @step="step(selected,$event,true)"
+          @form="setForm(selected,$event,true)" @retry="retry" />
+      </component>
     </div>
-
-    <LoadingState v-if="loading && !store.careTasks.length" message="Đang tải danh sách công việc chăm sóc…" />
-
-    <CareBoard
-      v-else
-      :pets="store.careTasks"
-      :selected-pet-id="selected?.maChiTietDon ?? null"
-      :locked="locked"
-      :is-admin="auth.isAdmin"
-      :current-user-id="auth.currentUser?.maNhanVien ?? auth.currentUser?.id ?? null"
-      @select="select"
-    />
-
-    <!-- Khung chi tiết thú cưng được chọn -->
-    <section
-      v-if="selected"
-      class="panel space-y-5 border-2 border-primary-200"
-      aria-labelledby="care-selected"
-    >
-      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-stone-200 pb-3">
-        <div class="space-y-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 id="care-selected" class="font-heading text-lg font-black text-slate-900">
-              {{ selected.tenThuCung }}
-            </h2>
-            <StatusBadge domain="PetCareState" :value="selected.trangThai" />
-          </div>
-          <div class="flex flex-wrap items-center gap-3 text-xs text-stone-500">
-            <span v-if="selected.canNangChot">Cân chốt: <strong>{{ selected.canNangChot }} kg</strong></span>
-            <span v-if="selected.tenLoaiPhong">Phòng: <strong>{{ selected.tenLoaiPhong }}</strong></span>
-            <span v-if="selected.ngayTraHotel" data-testid="care-selected-checkout">
-              Ngày trả phòng: <strong>{{ dateLabel(selected.ngayTraHotel) }}</strong>
-            </span>
-            <span v-if="selected.tinhTrangLong?.length">
-              Lông: <strong>{{ selected.tinhTrangLong.join(", ") }}</strong>
-            </span>
-          </div>
-          <div class="flex flex-wrap gap-2 pt-1 text-xs">
-            <span data-testid="care-selected-allergy" class="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">
-              <strong>Dị ứng:</strong> {{ selected.ghiChuDiUng?.trim() || "Chưa ghi nhận" }}
-            </span>
-            <span v-if="selectedHealthNote" data-testid="care-selected-health" class="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-rose-900">
-              <strong>Sức khỏe lúc nhận:</strong> {{ selectedHealthNote }}
-            </span>
-          </div>
-        </div>
-        <button type="button" class="btn !py-1.5 text-xs" :disabled="locked" @click="selected = null">
-          Đóng
-        </button>
+    <div v-if="page.tongSo>page.kichThuocTrang" class="flex flex-wrap items-center gap-2 text-sm">
+      <p>Trang {{ page.trang }} · {{ page.tongSo }} bé (đếm theo trang này)</p>
+      <button class="btn" :disabled="locked || page.trang<=1" @click="changePage(-1)">Trước</button>
+      <button class="btn" :disabled="locked || page.trang*page.kichThuocTrang>=page.tongSo" @click="changePage(1)">Sau</button>
+    </div>
+    <Dialog v-if="discardAction" :visible="true" modal header="Bỏ nội dung đang viết?"
+      :style="{ width: '24rem', maxWidth: '92vw' }" @update:visible="!$event && cancelDiscard()">
+      <p class="text-sm text-stone-700">Nội dung và ảnh chưa lưu sẽ mất.</p>
+      <div class="mt-4 flex justify-end gap-2">
+        <button type="button" class="btn" data-testid="discard-cancel" @click="cancelDiscard">Hủy</button>
+        <button type="button" class="btn-danger" data-testid="discard-confirm" @click="confirmDiscard">Bỏ</button>
       </div>
-
-      <p
-        v-if="actionUncertain || logUncertain || itemUncertain"
-        role="status"
-        class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900"
-      >
-        Chưa rõ kết quả từ máy chủ. Thử lại cùng yêu cầu để tránh ghi trùng.
-      </p>
-
-      <!-- Danh sách dịch vụ & thành phần Combo -->
-      <div v-if="selected.dichVu?.length" class="space-y-3">
-        <h3 class="text-sm font-bold text-slate-800">Danh sách dịch vụ & thành phần Combo</h3>
-        <article
-          v-for="svc in selected.dichVu"
-          :key="svc.maDichVuTrongDon"
-          class="rounded-xl border border-primary-100 bg-stone-50/50 p-3 space-y-2"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-2">
-              <strong class="text-sm text-slate-900">{{ svc.tenDichVu }}</strong>
-              <span v-if="svc.ngay || svc.tenCa" class="text-xs text-stone-500">
-                ({{ [svc.ngay, svc.tenCa].filter(Boolean).join(" · ") }})
-              </span>
-              <StatusBadge domain="OrderServiceState" :value="svc.trangThai" />
-            </div>
-            <button
-              v-if="auth.can('CARE_UPDATE') && !svc.thanhPhan?.length && svc.trangThai === 'CHO_THUC_HIEN' && selected.trangThai === 'IN_PROGRESS'"
-              type="button"
-              class="btn text-xs"
-              :data-testid="`complete-extra-${svc.maDichVuTrongDon}`"
-              :disabled="isItemButtonDisabled(`extra:${svc.maDichVuTrongDon}`)"
-              @click="completeExtra(svc)"
-            >
-              {{ itemUncertain && uncertainItemKey === `extra:${svc.maDichVuTrongDon}` ? "Thử lại hoàn tất dịch vụ" : "Hoàn tất dịch vụ" }}
-            </button>
-          </div>
-          <ul v-if="svc.thanhPhan?.length" class="space-y-1.5 border-t border-stone-200 pt-2 text-sm">
-            <li
-              v-for="comp in svc.thanhPhan"
-              :key="comp.maThanhPhan"
-              class="flex flex-wrap items-center justify-between gap-2"
-            >
-              <div class="flex items-center gap-2">
-                <span>{{ comp.tenDichVu }}</span>
-                <StatusBadge domain="OrderServiceState" :value="comp.trangThai" />
-              </div>
-              <button
-                v-if="auth.can('CARE_UPDATE') && comp.trangThai === 'CHO_THUC_HIEN' && selected.trangThai === 'IN_PROGRESS'"
-                type="button"
-                class="btn text-xs"
-                :data-testid="`complete-comp-${comp.maThanhPhan}`"
-                :disabled="isItemButtonDisabled(`comp:${svc.maDichVuTrongDon}:${comp.maThanhPhan}`)"
-                @click="completeComponent(svc, comp)"
-              >
-                {{ itemUncertain && uncertainItemKey === `comp:${svc.maDichVuTrongDon}:${comp.maThanhPhan}` ? "Thử lại hoàn tất bước" : "Hoàn tất bước" }}
-              </button>
-            </li>
-          </ul>
-        </article>
-      </div>
-
-      <!-- Form chuyển trạng thái -->
-      <form
-        v-if="auth.can('CARE_UPDATE') && actions.length"
-        data-testid="action-form"
-        class="space-y-3 rounded-xl border border-stone-200 bg-white p-4"
-        @submit.prevent="perform"
-      >
-        <fieldset :disabled="locked" class="grid gap-3 sm:grid-cols-2">
-          <legend class="text-sm font-bold text-slate-800">Cập nhật trạng thái chăm sóc</legend>
-          <label class="label">
-            Hành động
-            <select v-model="action" data-testid="action" class="field">
-              <option
-                v-for="value in actions"
-                :key="value"
-                :value="value"
-                :disabled="value === 'READY' && !canMarkReady"
-              >
-                {{ actionLabel(value) }}
-              </option>
-            </select>
-          </label>
-          <label class="label">
-            Ghi chú / lý do tạm dừng
-            <textarea v-model="note" class="field" maxlength="2000" :required="action === 'PAUSE'" />
-          </label>
-          <label v-if="action === 'READY'" class="label">
-            Ảnh thành phẩm (bắt buộc nếu chưa có ngoại lệ ảnh)
-            <input ref="readyPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" @change="setPhoto($event, false)" />
-          </label>
-          <label v-if="action === 'READY'" class="label">
-            Mã ngoại lệ ảnh Admin duyệt (nếu không có ảnh)
-            <input
-              v-model.number="photoExceptionId"
-              data-testid="photo-exception-id"
-              type="number"
-              min="1"
-              step="1"
-              class="field"
-              placeholder="VD: 123"
-            />
-          </label>
-        </fieldset>
-        <p
-          v-if="!canMarkReady && selected.trangThai === 'IN_PROGRESS'"
-          class="muted text-xs"
-          data-testid="ready-blocked-hint"
-        >
-          Hoàn tất tất cả thành phần Combo và dịch vụ phát sinh trước khi chuyển sang sẵn sàng bàn giao.
-        </p>
-        <button
-          class="btn-primary"
-          :disabled="actionBusy || logBusy || logUncertain || itemBusy || itemUncertain || (action === 'READY' && !canMarkReady)"
-        >
-          {{ actionUncertain ? "Thử lại yêu cầu" : "Xác nhận hành động" }}
-        </button>
-      </form>
-
-      <!-- Form thêm nhật ký & xác nhận đón sớm (E18) -->
-      <form
-        v-if="auth.can('PHOTO_UPLOAD')"
-        data-testid="log-form"
-        class="space-y-3 rounded-xl border border-stone-200 bg-white p-4"
-        @submit.prevent="addLog"
-      >
-        <fieldset :disabled="locked" class="grid gap-3 sm:grid-cols-2">
-          <legend class="text-sm font-bold text-slate-800">Thêm nhật ký chăm sóc</legend>
-          <label class="label">
-            Ghi chú
-            <textarea v-model="logNote" data-testid="log-note" class="field" maxlength="2000" />
-          </label>
-          <label class="label">
-            Ảnh nhật ký
-            <input ref="logPhotoInput" data-testid="log-photo-input" type="file" accept="image/jpeg,image/png,image/webp" @change="setPhoto($event, true)" />
-          </label>
-          <label
-            v-if="auth.can('CARE_UPDATE') && selected.trangThai === 'IN_PROGRESS' && selected.maLoaiPhong != null"
-            class="flex items-start gap-2 sm:col-span-2 text-sm"
-          >
-            <input v-model="earlyProof" data-testid="early-proof-toggle" type="checkbox" />
-            <span>Xác nhận hoàn tất sớm (để quầy chốt đón sớm)</span>
-          </label>
-          <template v-if="earlyProof">
-            <div class="space-y-1 sm:col-span-2">
-              <p class="text-xs font-medium text-stone-700">Chọn các buổi lẻ gốc đã làm (có thể để trống):</p>
-              <label
-                v-for="svc in pendingSingleServices"
-                :key="svc.maDichVuTrongDon"
-                class="flex items-center gap-2 text-sm"
-              >
-                <input
-                  v-model="doneServiceIds"
-                  type="checkbox"
-                  :value="svc.maDichVuTrongDon"
-                  :data-testid="`early-done-${svc.maDichVuTrongDon}`"
-                />
-                <span>
-                  {{ svc.tenDichVu }}
-                  <span v-if="svc.ngay || svc.tenCa" class="text-xs text-stone-500">
-                    ({{ [svc.ngay ? dateLabel(svc.ngay) : "", svc.tenCa].filter(Boolean).join(" · ") }})
-                  </span>
-                </span>
-              </label>
-            </div>
-            <label class="label sm:col-span-2">
-              Mã miễn ảnh Admin duyệt (nếu không có ảnh mới)
-              <input
-                v-model.number="earlyPhotoExceptionId"
-                data-testid="early-photo-exception-id"
-                type="number"
-                min="1"
-                step="1"
-                class="field"
-                placeholder="VD: 61"
-              />
-            </label>
-          </template>
-        </fieldset>
-        <button class="btn" :disabled="actionBusy || logBusy || actionUncertain || itemBusy || itemUncertain">
-          {{ logUncertain ? "Thử lại nhật ký" : (earlyProof ? "Gửi xác nhận đón sớm" : "Lưu nhật ký") }}
-        </button>
-      </form>
-
-      <!-- Lịch sử nhật ký -->
-      <div v-if="selected.nhatKy?.length" class="space-y-2">
-        <h3 class="text-sm font-bold text-slate-800">Nhật ký đã ghi nhận</h3>
-        <article
-          v-for="log in selected.nhatKy"
-          :key="log.maNhatKy"
-          class="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-2 text-xs"
-        >
-          <p class="flex flex-wrap items-center gap-2 text-slate-800">
-            <span
-              v-if="log.loaiNhatKy === 'CARE_EARLY_PROOF'"
-              data-testid="early-proof-badge"
-              class="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-800"
-            >
-              Bằng chứng đón sớm
-            </span>
-            <strong>{{ log.ghiChu || (log.loaiNhatKy === 'CARE_EARLY_PROOF' ? 'Chứng từ hoàn tất sớm' : 'Cập nhật hình ảnh') }}</strong>
-            <span class="text-stone-500"> · {{ formatDateTime(log.ghiNhanAt) }}</span>
-          </p>
-          <div v-if="log.anhUrl" class="h-48">
-            <StoredPhoto :blob="log.anhUrl" alt="Ảnh nhật ký chăm sóc" />
-          </div>
-        </article>
-      </div>
-    </section>
+    </Dialog>
   </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import Dialog from "primevue/dialog";
+import { X } from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
 import { bookingService } from "@/services/api/bookingService";
 import { useSpaCommand } from "@/composables/useSpaCommand";
-import { validateImage } from "@/utils/bookingRules";
-import { dateLabel } from "@/utils/dates";
-import { formatDateTime, formatEnumLabel } from "@/utils/formatters";
-import CareBoard from "@/components/care/CareBoard.vue";
-import ErrorState from "@/components/shared/ErrorState.vue";
-import LoadingState from "@/components/shared/LoadingState.vue";
-import StatusBadge from "@/components/shared/StatusBadge.vue";
-import StoredPhoto from "@/components/shared/StoredPhoto.vue";
+import { careGroup } from "@/utils/careTasks";
+import { localDate } from "@/utils/dates";
+import CareBoard from "./CareBoard.vue";
+import CarePetDetail from "./CarePetDetail.vue";
 
+const DEFAULT_QUERY = { kichThuocTrang: 100, trangThai: undefined, trang: 1 };
 const store = useWorkspaceStore();
 const auth = useAuthStore();
-
-const selected = ref(null);
+const userId = computed(() => auth.currentUser?.maNhanVien ?? auth.currentUser?.id ?? null);
+const canAct = computed(() => auth.can("CARE_UPDATE"));
+const canLog = computed(() => auth.can("PHOTO_UPLOAD"));
+const page = computed(() => store.carePage);
+const command = useSpaCommand();
+const { busy, uncertain } = command;
+const pending = shallowRef(null);
+const failure = ref(null);
+const locked = computed(() => busy.value || uncertain.value || loading.value);
+const nowMs = ref(Date.now());
+const today = computed(() => localDate(new Date(nowMs.value)));
+const media = window.matchMedia?.("(min-width: 901px)");
+const wide = ref(media?.matches ?? true);
 const loading = ref(false);
-const error = ref("");
-const errors = ref([]);
-const errorSummary = ref(null);
+const loadError = ref("");
+const notice = ref("");
 const message = ref("");
+const alertHidden = ref(false);
+const alertText = computed(() => alertHidden.value ? "" : [notice.value, loadError.value].filter(Boolean).join(" "));
+const selectedId = ref(null);
+const detail = ref(null);
+const early = ref(false);
+const selected = computed(() => store.careTasks.find(p => p.maChiTietDon === selectedId.value));
+const form = ref(null);
+const dirty = ref(false);
+const detailDraft = ref(false);
+const formDirty = ref(false);
+const discardAction = shallowRef(null);
+const sending = ref(false);
+const dialogProps = computed(() => ({
+  visible: true,
+  modal: true,
+  position: "bottom",
+  closable: !locked.value,
+  closeOnEscape: !locked.value && !discardAction.value,
+  showHeader: false,
+  "aria-label": "Chi tiết chăm sóc",
+  style: { width: "100%", maxHeight: "92dvh" },
+}));
+let opener;
+let timer;
+let read = 0;
+let sendTicket = 0;
+let stale = false;
+let lastScopeKey = store.scopeKey;
+const scopeVersion = ref(0);
 
-const action = ref("");
-const note = ref("");
-const photo = ref(null);
-const readyPhotoInput = ref(null);
-const photoExceptionId = ref(null);
-const logNote = ref("");
-const logPhoto = ref(null);
-const logPhotoInput = ref(null);
-const earlyProof = ref(false);
-const doneServiceIds = ref([]);
-const earlyPhotoExceptionId = ref(null);
-const uncertainItemKey = ref(null);
-
-const actionCommand = useSpaCommand();
-const logCommand = useSpaCommand();
-const itemCommand = useSpaCommand();
-const { busy: actionBusy, uncertain: actionUncertain } = actionCommand;
-const { busy: logBusy, uncertain: logUncertain } = logCommand;
-const { busy: itemBusy, uncertain: itemUncertain } = itemCommand;
-
-function clearSelectedContext() {
-  selected.value = null;
-  uncertainItemKey.value = null;
-  actionCommand.reset();
-  logCommand.reset();
-  itemCommand.reset();
-  action.value = "";
-  note.value = "";
-  photo.value = null;
-  if (readyPhotoInput.value) readyPhotoInput.value.value = "";
-  photoExceptionId.value = null;
-  logNote.value = "";
-  logPhoto.value = null;
-  if (logPhotoInput.value) logPhotoInput.value.value = "";
-  earlyProof.value = false;
-  doneServiceIds.value = [];
-  earlyPhotoExceptionId.value = null;
-}
-
-watch(
-  () => store.scopeEpoch,
-  () => {
-    clearSelectedContext();
-    message.value = "";
-    error.value = "";
-  },
-  { flush: "sync" },
-);
-
-const locked = computed(
-  () =>
-    actionBusy.value ||
-    logBusy.value ||
-    itemBusy.value ||
-    actionUncertain.value ||
-    logUncertain.value ||
-    itemUncertain.value,
-);
-
-function isItemButtonDisabled(key) {
-  if (actionBusy.value || logBusy.value || itemBusy.value) return true;
-  if (actionUncertain.value || logUncertain.value) return true;
-  if (itemUncertain.value) return uncertainItemKey.value !== key;
-  return false;
-}
-
-const actions = computed(
-  () => ({ WAITING: ["START"], PAUSED: ["RESUME"], IN_PROGRESS: ["PAUSE", "READY"] }[selected.value?.trangThai] ?? []),
-);
-
-const selectedHealthNote = computed(
-  () =>
-    selected.value?.ghiChuSucKhoe?.trim() ||
-    selected.value?.nhatKy?.find((log) => log.loaiNhatKy === "CHECK_IN")?.ghiChu?.trim() ||
-    "",
-);
-
-const pendingSingleServices = computed(() =>
-  (selected.value?.dichVu ?? []).filter(
-    (svc) => !svc.thanhPhan?.length && svc.trangThai === "CHO_THUC_HIEN" && svc.laPhatSinh !== true,
-  ),
-);
-
-const canMarkReady = computed(() => {
-  const services = selected.value?.dichVu ?? [];
-  for (const svc of services) {
-    if (Array.isArray(svc.thanhPhan) && svc.thanhPhan.length > 0) {
-      if (svc.thanhPhan.some((c) => c.trangThai !== "HOAN_TAT" && c.trangThai !== "HUY")) return false;
-    } else if (svc.trangThai === "CHO_THUC_HIEN" && svc.laPhatSinh) {
-      return false;
-    }
+function guardDiscard(hasUnsaved, run) {
+  if (hasUnsaved) {
+    discardAction.value = run;
+    return;
   }
-  return true;
+  run();
+}
+function cancelDiscard() {
+  discardAction.value = null;
+}
+function confirmDiscard() {
+  const run = discardAction.value;
+  discardAction.value = null;
+  run?.();
+}
+
+function setForm(pet, kind, inDetail = false) {
+  if (locked.value) return;
+  if (!kind) {
+    form.value = null;
+    formDirty.value = false;
+    return;
+  }
+  const switching = form.value && formDirty.value && (form.value.id !== pet.maChiTietDon || form.value.kind !== kind);
+  guardDiscard(Boolean(switching), () => {
+    formDirty.value = false;
+    form.value = { id: pet.maChiTietDon, kind, inDetail };
+  });
+}
+function clearSelection() {
+  selectedId.value = null;
+  form.value = null;
+  dirty.value = false;
+  detailDraft.value = false;
+  formDirty.value = false;
+  early.value = false;
+}
+function open(pet, showEarly = false) {
+  if (locked.value) return;
+  if (selectedId.value === pet.maChiTietDon) {
+    if (showEarly) {
+      early.value = true;
+      nextTick(() => detail.value?.showEarly());
+    }
+    return;
+  }
+  const losingDetail = detailDraft.value || Boolean(form.value?.inDetail && formDirty.value);
+  const losingOtherForm = Boolean(form.value && form.value.id !== pet.maChiTietDon && formDirty.value);
+  guardDiscard(losingDetail || losingOtherForm, () => {
+    if (form.value && form.value.id !== pet.maChiTietDon) {
+      form.value = null;
+      formDirty.value = false;
+    }
+    dirty.value = false;
+    detailDraft.value = false;
+    opener = showEarly ? document.querySelector(`[data-testid="care-card-${pet.maChiTietDon}"] [data-testid="early-open"]`) : null;
+    selectedId.value = pet.maChiTietDon;
+    early.value = showEarly;
+    if (showEarly) nextTick(() => detail.value?.showEarly());
+  });
+}
+function onAsideEsc(event) {
+  if (!wide.value || discardAction.value) return;
+  // Stop bubbling so a newly mounted confirm Dialog does not receive this same Escape event on document.
+  event.stopPropagation();
+  event.preventDefault();
+  close();
+}
+function close() {
+  if (locked.value) return;
+  const losingDetail = detailDraft.value || Boolean(form.value?.inDetail && formDirty.value);
+  guardDiscard(losingDetail, () => {
+    const id = selectedId.value;
+    selectedId.value = null;
+    dirty.value = false;
+    detailDraft.value = false;
+    early.value = false;
+    if (form.value?.inDetail) {
+      form.value = null;
+      formDirty.value = false;
+    }
+    nextTick(() => {
+      // Moving groups replaces the original card and its button.
+      const target = opener?.isConnected ? opener : document.querySelector(`[data-testid="open-${id}"]`);
+      target?.focus();
+    });
+  });
+}
+function onFilter(apply) {
+  if (locked.value) return;
+  guardDiscard(detailDraft.value || formDirty.value, () => {
+    clearSelection();
+    apply();
+  });
+}
+function reset() {
+  read++;
+  sendTicket++;
+  sending.value = false;
+  stale = false;
+  command.reset();
+  pending.value = null;
+  failure.value = null;
+  discardAction.value = null;
+  loading.value = false;
+  notice.value = "";
+  loadError.value = "";
+  message.value = "";
+  alertHidden.value = false;
+  opener = null;
+  clearSelection();
+}
+watch(() => store.scopeEpoch, () => {
+  reset();
+  // Store also bumps scopeEpoch on 403 without changing scopeKey; only reload on real session/grant changes.
+  if (store.scopeKey !== lastScopeKey) {
+    lastScopeKey = store.scopeKey;
+    scopeVersion.value++;
+  }
+}, { flush: "sync" });
+watch(scopeVersion, () => {
+  if (auth.isAuthenticated && canAct.value) {
+    load(DEFAULT_QUERY);
+  }
 });
+const denied = e => e.status===403 || ["FORBIDDEN","UNAUTHENTICATED"].includes(e.errorCode);
+const forbidden = "Bạn chỉ thao tác được trong ca đã duyệt và với bé được giao cho mình.";
 
-function actionLabel(code) {
-  return (
-    {
-      START: "Bắt đầu chăm sóc",
-      PAUSE: "Tạm dừng (phát sinh)",
-      RESUME: "Tiếp tục chăm sóc",
-      READY: "Hoàn tất & Sẵn sàng bàn giao",
-    }[code] ?? code
-  );
-}
-
-async function showError(e) {
-  error.value = e.message || "Không thể xử lý yêu cầu.";
-  errors.value = e.errors ?? [];
-  await nextTick();
-  errorSummary.value?.$el?.focus?.();
-}
-
-function select(pet) {
-  selected.value = { ...pet };
-  action.value = ({ WAITING: "START", PAUSED: "RESUME", IN_PROGRESS: "PAUSE" })[pet.trangThai] ?? "";
-  note.value = "";
-  photo.value = null;
-  if (readyPhotoInput.value) readyPhotoInput.value.value = "";
-  photoExceptionId.value = null;
-  logNote.value = "";
-  logPhoto.value = null;
-  if (logPhotoInput.value) logPhotoInput.value.value = "";
-  earlyProof.value = false;
-  doneServiceIds.value = [];
-  earlyPhotoExceptionId.value = null;
-  error.value = "";
-}
-
-async function load(query = {}) {
+async function load(query={}) {
+  const ticket = ++read;
+  const scope = store.scopeKey;
+  stale = false;
   loading.value = true;
+  loadError.value = "";
+  alertHidden.value = false;
   try {
     const response = await store.loadCareTasks(query);
-    if (response?.success === false) throw response;
-    if (selected.value && !locked.value) {
-      const current = store.careTasks.find((pet) => pet.maChiTietDon === selected.value.maChiTietDon);
-      if (current) {
-        selected.value = { ...current };
-        action.value = actions.value[0] ?? "";
-      } else {
-        clearSelectedContext();
-      }
+    if (response?.success===false) throw response;
+    if (ticket!==read) return;
+    if (selectedId.value!=null && !selected.value) clearSelection();
+    if (form.value && !store.careTasks.some(p=>p.maChiTietDon===form.value.id && p.trangThai==="IN_PROGRESS")) {
+      form.value = null;
+      formDirty.value = false;
     }
   } catch (e) {
-    if (e?.status === 403 || ["FORBIDDEN", "UNAUTHENTICATED"].includes(e?.errorCode)) {
-      clearSelectedContext();
+    if (scope!==store.scopeKey || (ticket!==read && !denied(e))) return;
+    if (denied(e)) {
       store.careTasks = [];
+      discardAction.value = null;
+      clearSelection();
+      notice.value = forbidden;
     }
-    await showError(e);
+    loadError.value = e.message || "Không tải được danh sách.";
   } finally {
-    loading.value = false;
+    if (ticket===read) loading.value = false;
   }
 }
+function changePage(delta) {
+  if (locked.value) return;
+  guardDiscard(detailDraft.value || formDirty.value, () => {
+    clearSelection();
+    load({ trang: page.value.trang + delta });
+  });
+}
 
-async function handleFailure(e) {
-  const isForbidden = e?.status === 403 || e?.errorCode === "FORBIDDEN";
-  if (isForbidden) {
-    const lostPetId = selected.value?.maChiTietDon;
-    clearSelectedContext();
-    if (lostPetId != null) {
-      store.careTasks = store.careTasks.filter((pet) => pet.maChiTietDon !== lostPetId);
+async function send(request) {
+  if (loading.value || busy.value || (uncertain.value && request!==pending.value)) return;
+  const {id,place,fields,api,success} = request;
+  const mySend = ++sendTicket;
+  sending.value = true;
+  failure.value = null;
+  notice.value = "";
+  message.value = "";
+  alertHidden.value = false;
+  try {
+    const result = await command.run(fields,api);
+    pending.value = null;
+    if (fields.xacNhanHoanTatSom && result.data?.loaiNhatKy!=="CARE_EARLY_PROOF") {
+      failure.value = {id,place,message:"Máy chủ chưa xác nhận bằng chứng đón sớm. Hãy tải lại."};
+      return;
     }
-  }
-  await showError(e);
-  if (isForbidden || ["INVALID_TRANSITION", "NOT_FOUND"].includes(e?.errorCode)) {
-    await load();
-  }
-}
-
-async function completeComponent(svc, comp) {
-  const key = `comp:${svc.maDichVuTrongDon}:${comp.maThanhPhan}`;
-  if (!selected.value || isItemButtonDisabled(key)) return;
-  uncertainItemKey.value = key;
-  try {
-    await itemCommand.run(
-      { maDichVuTrongDon: svc.maDichVuTrongDon, maThanhPhan: comp.maThanhPhan },
-      bookingService.completeComboComponent,
-    );
-    uncertainItemKey.value = null;
-    message.value = `Đã hoàn tất bước ${comp.tenDichVu}.`;
-    error.value = "";
-    await load();
-  } catch (e) {
-    if (!itemUncertain.value) uncertainItemKey.value = null;
-    await handleFailure(e);
-  }
-}
-
-async function completeExtra(svc) {
-  const key = `extra:${svc.maDichVuTrongDon}`;
-  if (!selected.value || isItemButtonDisabled(key)) return;
-  uncertainItemKey.value = key;
-  try {
-    await itemCommand.run(
-      { maDichVuTrongDon: svc.maDichVuTrongDon, hanhDong: "COMPLETE" },
-      bookingService.actExtraService,
-    );
-    uncertainItemKey.value = null;
-    message.value = `Đã hoàn tất ${svc.tenDichVu}.`;
-    error.value = "";
+    if (place==="log") {
+      detail.value?.clearDraft();
+      early.value = false;
+    } else if (form.value?.id===id) {
+      form.value = null;
+      formDirty.value = false;
+    }
+    message.value = success;
     await load();
   } catch (e) {
-    if (!itemUncertain.value) uncertainItemKey.value = null;
-    await handleFailure(e);
-  }
-}
-
-async function perform() {
-  if (!selected.value || actionBusy.value || logBusy.value || itemBusy.value || logUncertain.value || itemUncertain.value) return;
-  try {
-    if (!actionUncertain.value && action.value === "PAUSE" && !note.value.trim()) {
-      throw new Error("Nhập lý do tạm dừng.");
+    if (e.errorCode==="COMMAND_SCOPE_CHANGED") return;
+    if (uncertain.value && !denied(e)) {
+      pending.value = request;
+      return;
     }
-    if (!actionUncertain.value && action.value === "READY" && !canMarkReady.value) {
-      throw new Error("Hoàn tất tất cả thành phần Combo và dịch vụ phát sinh trước khi chuyển sẵn sàng bàn giao.");
-    }
-    const hasPhoto = photo.value instanceof File && photo.value.size > 0;
-    const hasException = Number.isInteger(photoExceptionId.value) && photoExceptionId.value > 0;
-    if (!actionUncertain.value && action.value === "READY" && !hasPhoto && !hasException) {
-      throw new Error("Chọn ảnh thành phẩm hợp lệ hoặc nhập mã ngoại lệ ảnh đã duyệt.");
-    }
-    await actionCommand.run(
-      {
-        maChiTietDon: selected.value.maChiTietDon,
-        hanhDong: action.value,
-        ghiChu: note.value || undefined,
-        anhThanhPham: photo.value ?? undefined,
-        maNgoaiLeAnh: !hasPhoto && hasException ? photoExceptionId.value : undefined,
-      },
-      bookingService.performCareAction,
-    );
-    photo.value = null;
-    if (readyPhotoInput.value) readyPhotoInput.value.value = "";
-    message.value = "Đã cập nhật trạng thái.";
-    error.value = "";
-    await load();
-  } catch (e) {
-    await handleFailure(e);
-  }
-}
-
-async function addLog() {
-  if (!selected.value || actionBusy.value || logBusy.value || itemBusy.value || actionUncertain.value || itemUncertain.value) return;
-  try {
-    const hasPhoto = logPhoto.value instanceof File && logPhoto.value.size > 0;
-    const hasException = Number.isInteger(earlyPhotoExceptionId.value) && earlyPhotoExceptionId.value > 0;
-    const isEarly = earlyProof.value && selected.value.maLoaiPhong != null;
-    if (!logUncertain.value && isEarly) {
-      if (!hasPhoto && !hasException) {
-        throw new Error("Cần ảnh mới hoặc mã miễn ảnh đã duyệt.");
+    pending.value = null;
+    command.reset();
+    if (denied(e)) {
+      discardAction.value = null;
+      if (selectedId.value===id) clearSelection();
+      if (form.value?.id===id) {
+        form.value = null;
+        formDirty.value = false;
       }
-    } else if (!logUncertain.value && !logNote.value.trim() && !logPhoto.value) {
-      throw new Error("Nhập ghi chú hoặc chọn ảnh nhật ký.");
+      store.careTasks = store.careTasks.filter(p=>p.maChiTietDon!==id);
+      notice.value = forbidden;
+      await load();
+      return;
     }
-    const payload = {
-      maChiTietDon: selected.value.maChiTietDon,
-      ghiChu: logNote.value || undefined,
-      anh: logPhoto.value ?? undefined,
-    };
-    if (isEarly) {
-      payload.xacNhanHoanTatSom = true;
-      payload.maDichVuDaLam = [...doneServiceIds.value];
-      if (!hasPhoto && hasException) payload.maNgoaiLeAnh = earlyPhotoExceptionId.value;
+    failure.value = {id,place,message:e.message || "Không thực hiện được."};
+    if (["INVALID_TRANSITION","NOT_FOUND"].includes(e.errorCode)) {
+      await load();
+      const updated = store.careTasks.find(p => p.maChiTietDon === id);
+      const compact = updated && ["READY", "STAYING"].includes(careGroup(updated, today.value));
+      if (failure.value && !notice.value && (!updated || (compact && selectedId.value !== id))) {
+        notice.value = failure.value.message;
+      }
     }
-    const res = await logCommand.run(payload, bookingService.addCareLog);
-    if (isEarly && res?.data?.loaiNhatKy !== "CARE_EARLY_PROOF") {
-      throw new Error("Máy chủ chưa trả về nhật ký CARE_EARLY_PROOF. Vui lòng tải lại và kiểm tra phiên bản hệ thống.");
-    }
-    logNote.value = "";
-    logPhoto.value = null;
-    if (logPhotoInput.value) logPhotoInput.value.value = "";
-    earlyProof.value = false;
-    doneServiceIds.value = [];
-    earlyPhotoExceptionId.value = null;
-    error.value = "";
-    message.value = isEarly ? "Đã gửi xác nhận đón sớm." : "Đã lưu nhật ký.";
-    await load();
-  } catch (e) {
-    await handleFailure(e);
+  } finally {
+    if (mySend === sendTicket) sending.value = false;
   }
 }
-
-function setPhoto(event, log) {
-  try {
-    const file = event.target.files?.[0];
-    if (file) validateImage(file);
-    if (log) logPhoto.value = file ?? null;
-    else photo.value = file ?? null;
-  } catch (e) {
-    if (log) logPhoto.value = null;
-    else photo.value = null;
-    event.target.value = "";
-    showError(e);
+function retry() {
+  if (pending.value) send(pending.value);
+}
+function act(pet,payload,inDetail=false) {
+  const labels = {START:"Đã bắt đầu làm",RESUME:"Đã làm tiếp",PAUSE:"Đã tạm dừng",READY:"Đã báo xong"};
+  const id = pet.maChiTietDon;
+  send({id,inDetail,place:"actions",fields:{maChiTietDon:id,...payload},api:bookingService.performCareAction,
+    success:labels[payload.hanhDong]+" "+pet.tenThuCung});
+}
+function step(pet,{svc,comp,name},inDetail=false) {
+  const fields = {maDichVuTrongDon:svc.maDichVuTrongDon};
+  if (comp) fields.maThanhPhan = comp.maThanhPhan;
+  else fields.hanhDong = "COMPLETE";
+  send({id:pet.maChiTietDon,inDetail,place:"actions",fields,
+    api:comp ? bookingService.completeComboComponent : bookingService.actExtraService,
+    success:`Đã hoàn tất ${comp ? "bước " : ""}${name}.`});
+}
+function log(payload) {
+  const id = selectedId.value;
+  send({id,place:"log",fields:{maChiTietDon:id,...payload},api:bookingService.addCareLog,
+    success:payload.xacNhanHoanTatSom ? "Đã gửi xác nhận đón sớm." : "Đã lưu nhật ký."});
+}
+const drafting = computed(() => locked.value || sending.value || !!form.value || dirty.value);
+function resize() {
+  if (!drafting.value) wide.value = media?.matches ?? true;
+}
+watch(drafting, isDrafting => {
+  if (isDrafting) return;
+  wide.value = media?.matches ?? true;
+  if (stale) {
+    stale = false;
+    load();
   }
-}
-
-function refresh() {
-  if (!locked.value) load();
-}
-
-onMounted(() => {
-  load();
-  window.addEventListener("petspa-workspace-updated", refresh);
 });
-
-onBeforeUnmount(() => window.removeEventListener("petspa-workspace-updated", refresh));
+function refresh(event) {
+  // Ignore self-dispatched workspace updates from send(), which already calls load().
+  if (sending.value && event?.type === "petspa-workspace-updated") return;
+  if (drafting.value) {
+    stale = true;
+    return;
+  }
+  load();
+}
+function visibility() {
+  if (!document.hidden) refresh();
+}
+onMounted(()=>{
+  load(DEFAULT_QUERY);
+  timer = setInterval(()=>nowMs.value=Date.now(),30000);
+  media?.addEventListener?.("change",resize);
+  window.addEventListener("petspa-workspace-updated",refresh);
+  document.addEventListener("visibilitychange",visibility);
+});
+onBeforeUnmount(()=>{
+  reset();
+  clearInterval(timer);
+  media?.removeEventListener?.("change",resize);
+  window.removeEventListener("petspa-workspace-updated",refresh);
+  document.removeEventListener("visibilitychange",visibility);
+});
 </script>
+
+<style scoped>
+.care, :global(.care-sheet) { overflow-wrap:anywhere; }
+.with-detail { grid-template-columns:minmax(0,1fr) 380px; }
+.side { @apply sticky top-20 max-h-[calc(100dvh-6rem)] overflow-auto rounded-2xl border border-app-border bg-app-surface p-5 shadow-card; }
+:global(.care-sheet) { border-radius:1.25rem 1.25rem 0 0; margin:0; }
+:global(.care-sheet .p-dialog-content) { padding:1.25rem; }
+.care :deep(button), :global(.care-sheet button) { min-height:44px; transition-duration:180ms; }
+.care :deep(button:disabled), :global(.care-sheet button:disabled) { cursor:not-allowed; opacity:1; @apply text-stone-600 bg-stone-100; }
+@media (prefers-reduced-motion:reduce) {
+  .care :deep(*), :global(.care-sheet *), :global(.care-sheet) { transition:none !important; animation:none !important; }
+}
+</style>

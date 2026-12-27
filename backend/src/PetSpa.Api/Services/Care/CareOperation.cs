@@ -415,7 +415,7 @@ internal static class CareProjection
             TenNhanVienPhuTrach = assigneeName ?? pet.NhanVien?.TenNhanVien,
             DichVu = pet.DichVuTrongDonChiTietDonItems.OrderBy(line => line.Id).Select(InternalOrderService).ToList(),
             NhatKy = pet.NhatKyChamSocChiTietDonItems.OrderBy(log => log.GhiNhanAt).ThenBy(log => log.Id)
-                .Select(log => Log(log, actor)).ToList(),
+                .Select(log => Log(log, actor, canSeeHealthNotes)).ToList(),
             NhanSom = pet.NhanSom,
             BanGiaoAt = pet.BanGiaoAt,
             TraLaiAt = pet.TraLaiAt,
@@ -496,11 +496,13 @@ internal static class CareProjection
             }).ToList()
     };
 
-    public static CareLog Log(NhatKyChamSoc log, NhanVien actor) => new()
+    public static CareLog Log(NhatKyChamSoc log, NhanVien actor, bool canSeeHealthNotes = true) => new()
     {
         MaNhatKy = log.Id,
         LoaiNhatKy = log.LoaiNhatKy,
-        GhiChu = log.GhiChu,
+        GhiChu = !canSeeHealthNotes && string.Equals(log.LoaiNhatKy, "CHECK_IN", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : log.GhiChu,
         CanNangTheoDoi = log.CanNangGhiNhan,
         TenTacGia = log.NhanVien?.TenNhanVien ?? (log.NhanVienId == actor.Id ? actor.TenNhanVien : string.Empty),
         GhiNhanAt = log.GhiNhanAt
