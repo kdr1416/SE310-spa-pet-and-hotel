@@ -31,7 +31,7 @@
     <div class="flex flex-wrap items-center gap-3">
       <div
         v-if="hasExplicitGrant(auth.user, 'BOOKING_APPROVE')"
-        class="inline-flex rounded-xl border border-stone-200 bg-white p-1"
+        class="inline-flex rounded-xl border border-app-border bg-app-surface p-1"
         role="tablist"
         aria-label="Chế độ xem quầy"
       >
@@ -39,7 +39,7 @@
           type="button"
           role="tab"
           class="min-h-11 rounded-lg px-3.5 text-sm font-bold transition-colors duration-150"
-          :class="viewMode === 'bookings' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-stone-50'"
+          :class="viewMode === 'bookings' ? 'bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-200' : 'text-stone-700 hover:bg-app-subtle'"
           :aria-selected="viewMode === 'bookings'"
           data-testid="tab-bookings"
           :disabled="detailBusy"
@@ -51,7 +51,7 @@
           type="button"
           role="tab"
           class="min-h-11 rounded-lg px-3.5 text-sm font-bold transition-colors duration-150"
-          :class="viewMode === 'stays' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-stone-50'"
+          :class="viewMode === 'stays' ? 'bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-200' : 'text-stone-700 hover:bg-app-subtle'"
           :aria-selected="viewMode === 'stays'"
           data-testid="tab-hotel-stays"
           :disabled="detailBusy"
@@ -63,7 +63,7 @@
 
       <div
         v-if="viewMode === 'bookings' && wide"
-        class="inline-flex rounded-xl border border-stone-200 bg-white p-1"
+        class="inline-flex rounded-xl border border-app-border bg-app-surface p-1"
         role="group"
         aria-label="Kiểu xem lịch"
       >
@@ -71,7 +71,7 @@
           type="button"
           data-testid="mode-day"
           class="min-h-11 rounded-lg px-3.5 text-sm font-bold transition-colors duration-150"
-          :class="effectiveMode === 'day' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-stone-50'"
+          :class="effectiveMode === 'day' ? 'bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-200' : 'text-stone-700 hover:bg-app-subtle'"
           :aria-pressed="effectiveMode === 'day'"
           @click="displayMode = 'day'"
         >
@@ -81,7 +81,7 @@
           type="button"
           data-testid="mode-week"
           class="min-h-11 rounded-lg px-3.5 text-sm font-bold transition-colors duration-150"
-          :class="effectiveMode === 'week' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-stone-50'"
+          :class="effectiveMode === 'week' ? 'bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-200' : 'text-stone-700 hover:bg-app-subtle'"
           :aria-pressed="effectiveMode === 'week'"
           @click="displayMode = 'week'"
         >

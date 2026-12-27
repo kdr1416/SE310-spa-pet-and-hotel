@@ -15,15 +15,15 @@
         class="inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors duration-150"
         :class="
           filter === stateKey
-            ? 'border-slate-900 bg-slate-900 text-white'
-            : 'border-stone-200 bg-white text-slate-700 hover:border-stone-300 hover:bg-stone-50'
+            ? 'border-teal-600 bg-teal-50 text-teal-800'
+            : 'border-app-border bg-app-surface text-stone-700 hover:border-stone-300 hover:bg-app-subtle'
         "
         @click="$emit('update:filter', stateKey)"
       >
         <span>{{ filterLabel(stateKey) }}</span>
         <span
           class="tabular-nums text-xs font-bold"
-          :class="filter === stateKey ? 'text-stone-200' : 'text-slate-500'"
+          :class="filter === stateKey ? 'text-teal-700' : 'text-stone-500'"
         >
           {{ stateCounts[stateKey] === null ? "–" : stateCounts[stateKey] }}
         </span>
@@ -95,10 +95,10 @@
         class="flex min-h-16 min-w-[92px] shrink-0 flex-col items-start justify-between rounded-xl border px-2.5 py-2 text-left transition-colors duration-150 md:min-w-0 lg:px-3"
         :class="
           day === date
-            ? 'border-slate-900 bg-slate-900 text-white'
+            ? 'border-teal-600 bg-teal-600 text-white'
             : date === today
-              ? 'border-teal-300 bg-teal-50/70 text-slate-900 hover:bg-teal-50'
-              : 'border-app-border bg-white text-slate-800 hover:border-stone-300 hover:bg-stone-50'
+              ? 'border-teal-300 bg-teal-50/70 text-teal-900 hover:bg-teal-50'
+              : 'border-app-border bg-app-surface text-stone-800 hover:border-stone-300 hover:bg-app-subtle'
         "
         @click="$emit('update:day', date)"
       >
@@ -108,14 +108,14 @@
         </span>
         <span
           class="mt-1 text-xs font-semibold tabular-nums"
-          :class="day === date ? 'text-stone-200' : 'text-slate-600'"
+          :class="day === date ? 'text-teal-50' : 'text-stone-600'"
         >
           {{ dayCountLabel(date) }}
         </span>
         <span
           v-if="dayPendingCount(date) > 0"
           class="mt-0.5 text-xs font-bold tabular-nums"
-          :class="day === date ? 'text-amber-300' : 'text-amber-800'"
+          :class="day === date ? 'rounded-md bg-pastel-amber px-1.5 py-0.5 text-amber-900' : 'text-amber-800'"
         >
           {{ dayPendingCount(date) }} chờ
         </span>
@@ -127,7 +127,7 @@
       v-if="failures.length > 0 && !allFailed"
       data-testid="calendar-missing"
       role="alert"
-      class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-pastel-amber px-4 py-3 text-sm font-semibold text-amber-900"
     >
       <span>Chưa tải được đơn {{ failedLabels }}. Số đơn đang thiếu.</span>
       <button type="button" class="btn min-h-11" :disabled="loading" @click="$emit('reload')">
@@ -410,12 +410,12 @@ function petSummary(pet, item) {
 
 function cardClass(item) {
   if (props.selectedId != null && item.maDon === props.selectedId) {
-    return "border-primary-500 bg-primary-50/40 ring-2 ring-primary-500/20";
+    return "border-primary-500 bg-pastel-orange ring-2 ring-primary-500/20";
   }
   if (item.trangThai === "CANCELLED") {
-    return "border-stone-200 bg-stone-50 text-slate-600 hover:border-stone-300";
+    return "border-stone-200 bg-stone-50 text-stone-600 hover:border-stone-300";
   }
-  return "border-stone-200 bg-white hover:border-stone-300 hover:bg-stone-50/60";
+  return "border-app-border bg-app-surface hover:border-stone-300 hover:bg-app-subtle";
 }
 
 function cellBookings(list, date) {
