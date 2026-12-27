@@ -48,6 +48,10 @@ public sealed class InternalBookingPet
     public int? SoDemChot { get; set; }
     public DateTimeOffset? CheckInAt { get; set; }
     public int? MaBangChungSanSang { get; set; }
+    public string? LoaiPet { get; set; }
+    public string? SizeDuKien { get; set; }
+    public string? GhiChuDiUng { get; set; }
+    public string? GhiChuDiUngTheoDon { get; set; }
     public InternalPrivateCareInfo? ChamSocRieng { get; set; }
 }
 
