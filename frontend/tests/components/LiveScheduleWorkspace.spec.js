@@ -5,6 +5,8 @@ import PrimeVue from "primevue/config";
 import { addDays } from "@/utils/dates";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const getSlots = vi.hoisted(() => vi.fn());
+vi.mock("@/services/api/adminConfigService", () => ({ adminConfigService: { getSlots } }));
 const scheduleApi = vi.hoisted(() => ({
   getWorkSchedule: vi.fn(),
   listShiftWindows: vi.fn(),
@@ -176,6 +178,10 @@ describe("LiveScheduleWorkspace v4 Master-Detail Board", () => {
   });
 
   it("AC2 admin closes the cancel dialog without sending", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2035-01-08T00:00:00Z"));
+    catalogApi.getStayAvailability.mockResolvedValue({ success: true, data: [] });
+    getSlots.mockResolvedValue({ success: true, data: [] });
     useAuthStore().user = {
       maNhanVien: 1, vaiTro: "ADMIN", dangHoatDong: true,
       quyen: ["SCHEDULE_REGISTER", "SCHEDULE_APPROVE", "SYSTEM_CONFIG"],
@@ -195,7 +201,7 @@ describe("LiveScheduleWorkspace v4 Master-Detail Board", () => {
     });
     try {
       await flushPromises();
-      await wrapper.get('[data-testid="cell-2035-01-09-1"]').trigger("click");
+      await wrapper.get('[data-testid="roster-shift-11"]').trigger("click");
       const cancel = wrapper.get('[data-testid="cancel-shift-11"]');
       const dialog = () => document.querySelector('[role="dialog"]');
       await cancel.trigger("click");
@@ -229,8 +235,12 @@ describe("LiveScheduleWorkspace v4 Master-Detail Board", () => {
     }
   });
 
-  it("allows ADMIN to open shift window (E54), approve (E29), and transfer (E55) from Inspector", async () => {
-    useAuthStore().user = { maNhanVien: 1, vaiTro: "ADMIN", dangHoatDong: true, quyen: [] };
+  it("allows ADMIN to open shift window (E54), approve (E29), and transfer (E55) from roster", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2035-01-08T00:00:00Z"));
+    catalogApi.getStayAvailability.mockResolvedValue({ success: true, data: [] });
+    getSlots.mockResolvedValue({ success: true, data: [] });
+    useAuthStore().user = { maNhanVien: 1, vaiTro: "ADMIN", dangHoatDong: true, quyen: ["SCHEDULE_REGISTER", "SCHEDULE_APPROVE", "SYSTEM_CONFIG"] };
     scheduleApi.getWorkSchedule.mockResolvedValue({
       success: true,
       data: [
@@ -242,8 +252,8 @@ describe("LiveScheduleWorkspace v4 Master-Detail Board", () => {
       success: true,
       data: { maDot: 3, tuNgay: "2035-01-15", denNgay: "2035-01-21", moAt: "2020-01-01T00:00:00Z", dongAt: "2040-01-01T00:00:00Z" },
     });
-    scheduleApi.decideShiftRegistration.mockResolvedValue({ success: true, data: { maDangKy: 10, trangThai: "APPROVED" } });
-    scheduleApi.transferShiftRegistration.mockResolvedValue({ success: true, data: { maDangKy: 11 } });
+    scheduleApi.decideShiftRegistration.mockResolvedValue({ success: true, data: { maDangKy: 10, trangThai: "APPROVED", maNhanVien: 2, tenNhanVien: null, ngay: "2035-01-08", maCa: 1, lyDoDieuChuyen: null } });
+    scheduleApi.transferShiftRegistration.mockResolvedValue({ success: true, data: { maDangKy: 11, maNhanVien: 2, tenNhanVien: null, ngay: "2035-01-09", maCa: 2, trangThai: "APPROVED", lyDoDieuChuyen: "Đổi ca" } });
 
     const wrapper = mount(LiveScheduleWorkspace, { props: { admin: true }, global: { plugins: [pinia] } });
     await flushPromises();
@@ -254,19 +264,16 @@ describe("LiveScheduleWorkspace v4 Master-Detail Board", () => {
     await flushPromises();
     expect(scheduleApi.createShiftWindow).toHaveBeenCalledWith(expect.objectContaining({ requestId: expect.any(String) }));
 
-    // Select open window 2 to inspect cells 2035-01-08 and 2035-01-09
-    await wrapper.get('[data-testid="window-tab-2"]').trigger("click");
-    await flushPromises();
-
-    await wrapper.get('[data-testid="cell-2035-01-08-1"]').trigger("click");
+    await wrapper.get('[data-testid="roster-shift-10"]').trigger("click");
     await wrapper.get('[data-testid="approve-10"]').trigger("click");
     await flushPromises();
     expect(scheduleApi.decideShiftRegistration).toHaveBeenCalledWith(
       expect.objectContaining({ maDangKy: 10, quyetDinh: "APPROVE", requestId: expect.any(String) }),
     );
 
-    await wrapper.get('[data-testid="cell-2035-01-09-1"]').trigger("click");
+    await wrapper.get('[data-testid="roster-shift-11"]').trigger("click");
     await wrapper.get('[data-testid="open-transfer-11"]').trigger("click");
+    await wrapper.get("select").setValue("2");
     await wrapper.get('[data-testid="transfer-reason"]').setValue("Đổi ca");
     await wrapper.get('[data-testid="transfer-shift-form"]').trigger("submit");
     await flushPromises();
@@ -593,6 +600,372 @@ describe("LiveScheduleWorkspace v4 Master-Detail Board", () => {
       await click("cell-2027-01-04-2");
       expect(register.mock.calls[1][0]).toEqual({ ngay: day, maCa: 2, requestId: expect.any(String) });
       expect(register.mock.calls[1][0].requestId).not.toBe(register.mock.calls[0][0].requestId);
+    });
+  });
+
+  describe("Manager schedule", () => {
+    const today = "2026-12-28";
+    const rights = ["SCHEDULE_REGISTER", "SCHEDULE_APPROVE", "SYSTEM_CONFIG"];
+    const account = { maNhanVien: 1, vaiTro: "ADMIN", dangHoatDong: true, quyen: rights };
+    const reg = { maDangKy: 11, maNhanVien: 2, tenNhanVien: "Lan", ngay: today, maCa: 1, trangThai: "PENDING", lyDoDieuChuyen: null, soPetDuocGan: 0 };
+    const approved = { ...reg, trangThai: "APPROVED", soPetDuocGan: 2 };
+    const slot = { ngay: today, maCa: 1, moNhanKhach: true, slotDaDat: 3, phutDaGiu: 60 };
+    const ok = data => ({ success: true, data });
+    const fail = { success: false, message: "Lỗi đọc" };
+    const read = scheduleApi.getWorkSchedule;
+    const decide = scheduleApi.decideShiftRegistration;
+    const transfer = scheduleApi.transferShiftRegistration;
+    const cancel = scheduleApi.cancelShiftRegistration;
+    const within = (list, q) => list.filter(r => r.ngay >= q.tuNgay && r.ngay <= q.denNgay);
+    let board, rows, slots, media, resize, readError;
+    const byId = id => board.find('[data-testid="' + id + '"]');
+    async function click(id) {
+      await byId(id).trigger("click");
+      await flushPromises();
+    }
+    async function esc() {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+      await flushPromises();
+    }
+    async function start({ narrow = false, grants = rights, real = false } = {}) {
+      media.matches = narrow;
+      useAuthStore().user = { ...account, quyen: grants };
+      board = mount(LiveScheduleWorkspace, { props: { admin: true }, attachTo: document.body,
+        global: { plugins: [pinia, PrimeVue], stubs: real ? { transition: false } : { Dialog: dialogStub } } });
+      await flushPromises();
+    }
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-28T03:00:00Z"));
+      media = { matches: false, addEventListener: (_, fn) => { resize = fn; }, removeEventListener: vi.fn() };
+      vi.stubGlobal("matchMedia", () => media);
+      rows = [reg];
+      slots = [slot];
+      readError = "";
+      catalogApi.getStayAvailability.mockResolvedValue(ok([]));
+      scheduleApi.listShiftWindows.mockResolvedValue(ok([{
+        maDot: 1, tuNgay: today, denNgay: "2027-01-03", moAt: "2026-12-10T00:00:00Z", dongAt: "2026-12-20T00:00:00Z",
+      }]));
+      read.mockImplementation(async q => q.denNgay === readError ? fail : ok(within(rows, q)));
+      getSlots.mockImplementation(async q => ok(within(slots, q)));
+    });
+    afterEach(() => {
+      board?.unmount();
+      board = null;
+      vi.unstubAllGlobals();
+    });
+
+    it("AC1 AC3 opens both ranges without stealing focus, counts across weeks and filters", async () => {
+      rows = [0, 1, 2, 3, 21].map((n, i) => ({ ...reg, ngay: addDays(today, n), maDangKy: 11 + i }));
+      slots.push({ ...slot, ngay: "2027-01-05" });
+      const focus = document.activeElement;
+      await start();
+      expect(document.activeElement).toBe(focus);
+      for (const fn of [read, getSlots]) {
+        expect(fn).toHaveBeenCalledTimes(2);
+        expect(fn).toHaveBeenCalledWith({ tuNgay: today, denNgay: "2027-01-03" });
+      }
+      expect(read).toHaveBeenCalledWith({ tuNgay: today, denNgay: "2027-03-27" });
+      expect(getSlots).toHaveBeenCalledWith({ tuNgay: today, denNgay: "2027-01-27" });
+      expect(byId("approve-15").exists()).toBe(true);
+      await click("filter-shift-2");
+      const strip = byId("alert-strip").text();
+      expect(strip).toContain("5 yêu cầu chờ duyệt");
+      expect(strip).toContain("2 ca có khách nhưng chưa ai được duyệt");
+      expect(strip).toContain("Xem và duyệt");
+      await click("nav-next-period");
+      await click("show-uncovered");
+      expect(byId("filter-shift-all").attributes("aria-pressed")).toBe("true");
+      expect(byId("roster-count-2026-12-28-1").text()).toContain("Thiếu");
+      expect(board.findComponent({ name: "AdminRosterMatrix" }).props("selectedDay")).toBe(today);
+    });
+
+    it.each([true, false])("empty queue with rejected rows %s", async hasRejected => {
+      rows = hasRejected ? [{ ...reg, trangThai: "REJECTED" }] : [];
+      await start();
+      expect(board.text().match(/Không có yêu cầu chờ duyệt/g)).toHaveLength(1);
+      expect(byId("pane-title").text()).toBe("Chờ duyệt (0)");
+      expect(byId("open-queue").exists()).toBe(hasRejected);
+      if (hasRejected) {
+        expect(byId("open-queue").text()).toContain("Xem yêu cầu đã từ chối");
+        await click("open-queue");
+        expect(byId("rejected-list").text()).toContain("Đã từ chối (1)");
+      }
+    });
+
+    it.each(["SCHEDULE_REGISTER", "SCHEDULE_APPROVE"])("AC9 missing %s", async grant => {
+      await start({ grants: rights.filter(g => g !== grant) });
+      if (grant === "SCHEDULE_REGISTER") {
+        expect(read).not.toHaveBeenCalled();
+        expect(board.text()).toContain("Tài khoản chưa được cấp quyền xem lịch");
+      } else {
+        expect(board.find("table").exists()).toBe(true);
+        expect(board.find("aside").exists()).toBe(false);
+        expect(byId("alert-strip").exists()).toBe(false);
+        expect(byId("toggle-window-form").exists()).toBe(false);
+      }
+    });
+
+    it.each(["no grant", "reject", "failure"])("AC9 one unknown demand notice on %s", async mode => {
+      if (mode === "reject") getSlots.mockRejectedValue(fail);
+      if (mode === "failure") getSlots.mockResolvedValue(fail);
+      await start({ grants: mode === "no grant" ? rights.slice(0, 2) : rights });
+      if (mode === "no grant") expect(getSlots).not.toHaveBeenCalled();
+      expect(board.text().match(/Chưa kiểm tra được tình trạng đặt khách/g)).toHaveLength(1);
+      expect(board.text()).not.toMatch(/Thiếu|đủ/);
+      expect(byId("roster-shift-11").exists()).toBe(true);
+    });
+
+    it("failed shift metadata preserves queue without coverage claims", async () => {
+      catalogApi.getBookingOptions.mockRejectedValue(fail);
+      await start();
+      expect(board.text()).toContain("Chưa tải được giờ ca");
+      expect(byId("approve-11").exists()).toBe(true);
+      expect(board.text()).not.toContain("Thiếu");
+    });
+
+    it.each(["2027-01-03", "2027-03-27"])("independent errors for range ending %s", async end => {
+      readError = end;
+      await start();
+      if (end === "2027-03-27") {
+        expect(byId("alert-strip").text()).not.toMatch(/\d/);
+        expect(board.text()).toContain("Chưa tải được danh sách chờ duyệt");
+        expect(byId("roster-count-2026-12-28-1").text()).toContain("Thiếu");
+      } else {
+        expect(board.find("table").exists()).toBe(false);
+        expect(byId("alert-strip").text()).toContain("1 yêu cầu chờ duyệt");
+        expect(byId("approve-11").exists()).toBe(true);
+      }
+    });
+
+    it("narrow starts closed", async () => {
+      await start({ narrow: true });
+      expect(byId("pane-title").exists()).toBe(false);
+      expect(byId("strip-2026-12-28").exists()).toBe(true);
+    });
+
+    it("shrinks 14 days without reloading, resets selected day and advances 7", async () => {
+      slots = [{ ...slot, ngay: "2027-01-06" }];
+      await start();
+      await click("roster-span-14");
+      expect(read).toHaveBeenLastCalledWith({ tuNgay: today, denNgay: "2027-01-10" });
+      expect(read).toHaveBeenCalledTimes(3);
+      await click("show-uncovered");
+      expect(board.findComponent({ name: "AdminRosterMatrix" }).props("selectedDay")).toBe("2027-01-06");
+      media.matches = true;
+      resize(media);
+      await flushPromises();
+      expect(read).toHaveBeenCalledTimes(3);
+      expect(byId("strip-2026-12-28").attributes("aria-pressed")).toBe("true");
+      await click("nav-next-period");
+      expect(read).toHaveBeenLastCalledWith({ tuNgay: "2027-01-04", denNgay: "2027-01-10" });
+    });
+
+    it("preserves reason on resize and restores focus on Escape", async () => {
+      rows = [approved];
+      await start();
+      const opener = byId("roster-shift-11").element;
+      opener.focus();
+      await click("roster-shift-11");
+      expect(document.activeElement).toBe(byId("pane-title").element);
+      await click("open-transfer-11");
+      await byId("transfer-reason").setValue("Đang gõ");
+      media.matches = true;
+      resize(media);
+      await flushPromises();
+      expect(byId("transfer-reason").element.value).toBe("Đang gõ");
+      await esc();
+      expect(byId("pane-title").exists()).toBe(false);
+      expect(document.activeElement).toBe(byId("roster-shift-11").element);
+    });
+
+    it("AC17 closes pane on account change", async () => {
+      await start();
+      await click("roster-shift-11");
+      useAuthStore().user = { ...account, maNhanVien: 5, quyen: [] };
+      await flushPromises();
+      expect(byId("pane-title").exists()).toBe(false);
+      expect(board.text()).not.toContain("Lan");
+    });
+
+    function dto(row) {
+      const { maDangKy, maNhanVien, ngay, maCa, trangThai } = row;
+      return { maDangKy, maNhanVien, ngay, maCa, trangThai, tenNhanVien: null, lyDoDieuChuyen: null };
+    }
+    function respondToDecision() {
+      decide.mockImplementation(async ({ maDangKy, quyetDinh }) => {
+        const changed = { ...rows.find(r => r.maDangKy === maDangKy),
+          trangThai: quyetDinh === "APPROVE" ? "APPROVED" : "REJECTED" };
+        rows = rows.map(r => r.maDangKy === maDangKy ? changed : r);
+        return ok(dto(changed));
+      });
+    }
+
+    it("AC1 AC8 approves after deadline, focuses next item then heading", async () => {
+      rows = [11, 12, 13].map(id => ({ ...reg, maDangKy: id, maNhanVien: id }));
+      respondToDecision();
+      await start();
+      await click("approve-11");
+      expect(decide).toHaveBeenCalledExactlyOnceWith({ maDangKy: 11, quyetDinh: "APPROVE", requestId: expect.any(String) });
+      expect(board.get('[role="status"]').text()).toBe("Đã duyệt ca sáng 28/12 của Lan");
+      expect(byId("approve-11").exists()).toBe(false);
+      expect(board.get("table").text()).toContain("Lan");
+      expect(board.text()).not.toMatch(/Thiếu|chưa ai được duyệt|đủ/);
+      expect(document.activeElement).toBe(byId("approve-12").element);
+      await click("approve-12");
+      await click("approve-13");
+      expect(document.activeElement).toBe(byId("pane-title").element);
+    });
+
+    it("keeps local approval, name and assigned count if refresh fails", async () => {
+      rows = [{ ...reg, soPetDuocGan: 2 }];
+      respondToDecision();
+      await start();
+      read.mockRejectedValue(fail);
+      await click("approve-11");
+      expect(byId("approve-11").exists()).toBe(false);
+      expect(byId("roster-shift-11").text()).toContain("2 bé");
+      expect(board.get("table").text()).toContain("Lan");
+      expect(byId("roster-count-2026-12-28-1").text()).toContain("Sáng 1");
+    });
+
+    it("AC2 AC15 validates rejection then trims and moves to rejected", async () => {
+      respondToDecision();
+      await start();
+      await click("reject-11");
+      await board.get('form button[type="button"]').trigger("click");
+      expect(decide).not.toHaveBeenCalled();
+      await click("reject-11");
+      const form = board.get("form");
+      expect(form.text()).toContain("Nếu từ chối, nhân viên không thể đăng ký lại ca này.");
+      for (const value of ["", "   ", "a".repeat(1001)]) {
+        await form.get("textarea").setValue(value);
+        await form.trigger("submit");
+        expect(decide).not.toHaveBeenCalled();
+      }
+      await form.get("textarea").setValue("  Đủ người  ");
+      await form.trigger("submit");
+      await flushPromises();
+      expect(decide).toHaveBeenCalledExactlyOnceWith({ maDangKy: 11, quyetDinh: "REJECT", lyDo: "Đủ người", requestId: expect.any(String) });
+      expect(byId("rejected-list").text()).toContain("Đã từ chối (1)");
+      expect(byId("approve-11").exists()).toBe(false);
+    });
+
+    it.each(["only", "others", "unknown"])("cancellation warning and capacity refusal: %s", async mode => {
+      rows = [approved];
+      if (mode === "others") rows.push({ ...approved, maDangKy: 12, maNhanVien: 3 });
+      if (mode === "unknown") getSlots.mockResolvedValue(fail);
+      cancel.mockRejectedValue({ ...fail, errorCode: "CAPACITY_EXCEEDED", message: "Không thể hủy ca này" });
+      await start();
+      await click("roster-shift-11");
+      await click("cancel-shift-11");
+      expect(board.get("form").text().includes("Ca này đã có khách và chỉ có một người được duyệt.")).toBe(mode === "only");
+      await board.get("form").trigger("submit");
+      await flushPromises();
+      expect(byId("roster-shift-11").exists()).toBe(true);
+      expect(board.get("aside [role=alert]").text()).toContain("Không thể hủy ca này");
+      expect(board.find("form").exists()).toBe(false);
+    });
+
+    it.each([true, false])("transfer preserves draft on failure, clears old count on success %s", async success => {
+      rows = [approved];
+      await start();
+      await click("roster-shift-11");
+      await click("open-transfer-11");
+      await board.get("select").setValue("2");
+      await byId("transfer-reason").setValue(" Bận học ");
+      if (success) {
+        transfer.mockResolvedValue(ok({ ...dto(approved), maCa: 2, lyDoDieuChuyen: "Bận học" }));
+        read.mockResolvedValue(fail);
+      } else transfer.mockRejectedValue({ ...fail, errorCode: "INVALID_TRANSITION" });
+      await byId("transfer-shift-form").trigger("submit");
+      await flushPromises();
+      expect(transfer).toHaveBeenCalledExactlyOnceWith({ maDangKy: 11, maCa: 2, ngay: today, lyDo: "Bận học", requestId: expect.any(String) });
+      if (success) {
+        expect(byId("pane-title").exists()).toBe(false);
+        expect(byId("roster-shift-11").text()).toContain("Chiều");
+        expect(byId("roster-shift-11").text()).not.toContain("2 bé");
+        expect(byId("roster-count-2026-12-28-1").text()).toContain("Thiếu");
+      } else {
+        expect(byId("transfer-reason").element.value).toBe(" Bận học ");
+        expect(byId("roster-shift-11").text()).toContain("Sáng");
+      }
+    });
+
+    it.each(["INVALID_TRANSITION", "NOT_FOUND"])("AC12 %s refreshes both and retains only server error", async errorCode => {
+      await start();
+      if (errorCode === "NOT_FOUND") rows = [];
+      decide.mockRejectedValue({ ...fail, errorCode, message: "Ca đã thay đổi" });
+      await click("approve-11");
+      expect(read).toHaveBeenCalledTimes(4);
+      expect(getSlots).toHaveBeenCalledTimes(4);
+      expect(board.get("aside [role=alert]").text()).toBe("Ca đã thay đổi");
+      expect(board.text()).not.toContain("Đã duyệt");
+      expect(byId("reject-11").exists()).toBe(errorCode !== "NOT_FOUND");
+      if (errorCode !== "NOT_FOUND") expect(byId("reject-11").element.disabled).toBe(false);
+    });
+
+    it("AC11 prevents another action and reuses the same request ID", async () => {
+      respondToDecision();
+      decide.mockRejectedValueOnce(fail);
+      await start();
+      await click("approve-11");
+      expect(byId("reject-11").element.disabled).toBe(true);
+      await click("command-retry");
+      expect(decide).toHaveBeenCalledTimes(2);
+      expect(decide.mock.calls[1]).toEqual(decide.mock.calls[0]);
+    });
+
+    it.each([false, true])("AC2 nested Escape, lock and focus in narrow=%s", async narrow => {
+      const pending = Promise.withResolvers();
+      decide.mockReturnValueOnce(pending.promise);
+      rows.push({ ...reg, maDangKy: 12, maNhanVien: 3 });
+      await start({ narrow, real: true });
+      await click("open-queue");
+      const element = id => document.querySelector('[data-testid="' + id + '"]');
+      const press = async id => { element(id).click(); await flushPromises(); };
+      await press("reject-11");
+      expect(document.querySelector("textarea")).toBeTruthy();
+      await esc();
+      expect(document.querySelector("textarea")).toBeNull();
+      expect(element("pane-title")).toBeTruthy();
+      expect(decide).not.toHaveBeenCalled();
+      await press("approve-11");
+      await esc();
+      for (const id of ["close-pane", "roster-shift-12", "nav-next-period", "nav-today", "toggle-window-form", ...(narrow ? [] : ["roster-span-14"])]) {
+        expect(element(id).disabled).toBe(true);
+        await press(id);
+      }
+      expect(element("pane-title").textContent).toContain("Chờ duyệt");
+      expect(read).toHaveBeenCalledTimes(2);
+      rows = [approved];
+      pending.resolve(ok(dto(approved)));
+      await flushPromises();
+    });
+
+    it("AC17 closes the reason dialog as permissions change", async () => {
+      await start();
+      await click("reject-11");
+      expect(board.find("textarea").exists()).toBe(true);
+      useAuthStore().user = { ...account, quyen: ["SCHEDULE_REGISTER"] };
+      await flushPromises();
+      expect(board.find("textarea").exists()).toBe(false);
+      expect(byId("pane-title").exists()).toBe(false);
+    });
+
+    it("opens a window in Vietnam time, reloads and closes", async () => {
+      await start();
+      await click("toggle-window-form");
+      const window = { maDot: 2, tuNgay: "2027-01-04", denNgay: "2027-01-10",
+        moAt: today + "T08:00:00+07:00", dongAt: "2027-01-02T18:00:00+07:00" };
+      scheduleApi.createShiftWindow.mockResolvedValue(ok(window));
+      scheduleApi.listShiftWindows.mockResolvedValue(ok([window]));
+      await byId("shift-window-form").trigger("submit");
+      await flushPromises();
+      expect(scheduleApi.createShiftWindow).toHaveBeenCalledWith(expect.objectContaining({ moAt: window.moAt, dongAt: window.dongAt }));
+      expect(scheduleApi.listShiftWindows).toHaveBeenCalledTimes(2);
+      expect(byId("pane-title").exists()).toBe(false);
+      expect(byId("window-lines").text()).toContain("04/01–10/01");
     });
   });
 });
