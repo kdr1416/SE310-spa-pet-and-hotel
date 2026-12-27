@@ -341,7 +341,7 @@
               </template>
               <template v-else-if="item.trangThai === 'APPROVED'">
                 <button type="button" class="btn !py-1 !px-2.5 text-xs" :data-testid="`open-transfer-${item.maDangKy}`" :disabled="busy" @click="openTransfer(item)">Điều chuyển</button>
-                <button type="button" class="btn-danger !py-1 !px-2.5 text-xs" :data-testid="`cancel-shift-${item.maDangKy}`" :disabled="busy" @click="cancelRegistration(item)">Hủy ca</button>
+                <button type="button" class="btn-danger !py-1 !px-2.5 text-xs" :data-testid="`cancel-shift-${item.maDangKy}`" :disabled="busy" @click="openWithdrawal(item)">Hủy ca</button>
               </template>
             </div>
           </article>
@@ -421,11 +421,14 @@
     <ConfirmReasonDialog
       v-if="withdrawTarget"
       :visible="true"
-      title="Rút yêu cầu ca"
-      :description="`Rút yêu cầu ${shiftLabel(withdrawTarget.maCa)} ngày ${fmtShort(withdrawTarget.ngay)}?`"
-      reason-label="Lý do rút ca"
+      :title="admin ? 'Hủy ca này' : 'Rút yêu cầu ca'"
+      :description="admin
+        ? `Hủy ${shiftLabel(withdrawTarget.maCa)} ngày ${fmtShort(withdrawTarget.ngay)} của ${employeeLabel(withdrawTarget)}?`
+        : `Rút yêu cầu ${shiftLabel(withdrawTarget.maCa)} ngày ${fmtShort(withdrawTarget.ngay)}?`"
+      :reason-label="admin ? 'Lý do hủy ca' : 'Lý do rút ca'"
+      cancel-label="Quay lại"
       :reason-required="false"
-      :confirm-label="cancelUncertain ? 'Thử lại' : 'Xác nhận rút ca'"
+      :confirm-label="cancelUncertain ? 'Thử lại' : admin ? 'Hủy ca này' : 'Xác nhận rút ca'"
       :busy="busy"
       :uncertain="cancelUncertain"
       :error="error"
@@ -438,6 +441,7 @@
       title="Từ chối yêu cầu đăng ký ca"
       :description="rejectTarget ? `Từ chối đăng ký của ${employeeLabel(rejectTarget)} (${weekdayShort(rejectTarget.ngay)} · ${shiftLabel(rejectTarget.maCa)}).` : ''"
       reason-label="Lý do từ chối"
+      cancel-label="Quay lại"
       confirm-label="Xác nhận từ chối"
       :busy="busy"
       @confirm="confirmReject"
@@ -830,12 +834,8 @@ async function confirmReject(reasonText) {
   await decide(target, "REJECT", reasonText);
 }
 
-async function decide(item, quyetDinh, explicitReason) {
+async function decide(item, quyetDinh, lyDo) {
   if (busy.value) return;
-  const lyDo =
-    quyetDinh === "REJECT"
-      ? (explicitReason ?? window.prompt("Lý do từ chối (tùy chọn):") ?? undefined)
-      : undefined;
   error.value = "";
   message.value = "";
   try {
@@ -855,7 +855,7 @@ function openWithdrawal(item) {
 
 async function cancelRegistration(item, reason) {
   if (busy.value) return;
-  const lyDo = props.admin ? (window.prompt("Lý do hủy ca (tùy chọn):") ?? undefined) : reason || undefined;
+  const lyDo = reason || undefined;
   error.value = "";
   message.value = "";
   try {
@@ -864,7 +864,7 @@ async function cancelRegistration(item, reason) {
     message.value = props.admin ? "Đã hủy ca làm việc. Nhân viên có thể yêu cầu lại." : "Đã hủy yêu cầu ca đang chờ.";
     await loadSchedule();
   } catch (e) {
-    if (!props.admin && !cancelUncertain.value) {
+    if (!cancelUncertain.value) {
       withdrawTarget.value = null;
       await loadSchedule();
     }

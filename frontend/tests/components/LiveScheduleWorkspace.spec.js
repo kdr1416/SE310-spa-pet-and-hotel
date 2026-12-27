@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
+import PrimeVue from "primevue/config";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const scheduleApi = vi.hoisted(() => ({
@@ -169,6 +170,60 @@ describe("LiveScheduleWorkspace v4 Master-Detail Board", () => {
       expect.objectContaining({ maDangKy: 10, requestId: expect.any(String) }),
     );
     wrapper.unmount();
+  });
+
+  it("AC2 admin closes the cancel dialog without sending", async () => {
+    useAuthStore().user = {
+      maNhanVien: 1, vaiTro: "ADMIN", dangHoatDong: true,
+      quyen: ["SCHEDULE_REGISTER", "SCHEDULE_APPROVE", "SYSTEM_CONFIG"],
+    };
+    const reg = {
+      maDangKy: 11, maNhanVien: 2, ngay: "2035-01-09", maCa: 1,
+      trangThai: "APPROVED", lyDoDieuChuyen: null, tenNhanVien: "An", soPetDuocGan: 0,
+    };
+    scheduleApi.getWorkSchedule.mockResolvedValue({ success: true, data: [reg] });
+    scheduleApi.cancelShiftRegistration.mockResolvedValue({
+      success: true, data: { maDangKy: 11, maNhanVien: 2, ngay: reg.ngay, maCa: 1,
+        trangThai: "APPROVED", lyDoDieuChuyen: null, tenNhanVien: null },
+    });
+    const prompt = vi.spyOn(window, "prompt").mockReturnValue(null);
+    const wrapper = mount(LiveScheduleWorkspace, {
+      props: { admin: true }, global: { plugins: [pinia, PrimeVue], stubs: { transition: false } },
+    });
+    try {
+      await flushPromises();
+      await wrapper.get('[data-testid="cell-2035-01-09-1"]').trigger("click");
+      const cancel = wrapper.get('[data-testid="cancel-shift-11"]');
+      const dialog = () => document.querySelector('[role="dialog"]');
+      await cancel.trigger("click");
+      expect(scheduleApi.cancelShiftRegistration).not.toHaveBeenCalled();
+      const back = dialog().querySelector('form button[type="button"]');
+      expect(back.textContent.trim()).toBe("Quay lại");
+      back.click();
+      await flushPromises();
+      expect(dialog()).toBeNull();
+      expect(scheduleApi.cancelShiftRegistration).not.toHaveBeenCalled();
+
+      await cancel.trigger("click");
+      expect(dialog()).toBeTruthy();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape" }));
+      await flushPromises();
+      expect(dialog()).toBeNull();
+      expect(scheduleApi.cancelShiftRegistration).not.toHaveBeenCalled();
+
+      await cancel.trigger("click");
+      const confirm = dialog().querySelector('button[type="submit"]');
+      expect(confirm.textContent.trim()).toBe("Hủy ca này");
+      confirm.click();
+      await flushPromises();
+      expect(scheduleApi.cancelShiftRegistration).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ maDangKy: 11, lyDo: undefined }),
+      );
+      expect(prompt).not.toHaveBeenCalled();
+    } finally {
+      wrapper.unmount();
+      prompt.mockRestore();
+    }
   });
 
   it("allows ADMIN to open shift window (E54), approve (E29), and transfer (E55) from Inspector", async () => {
