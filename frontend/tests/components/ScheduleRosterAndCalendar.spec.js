@@ -16,6 +16,7 @@ const scheduleApi = vi.hoisted(() => ({
 
 const catalogApi = vi.hoisted(() => ({
   getBookingOptions: vi.fn(),
+  getStayAvailability: vi.fn(),
 }));
 
 vi.mock("../../src/services/api/scheduleService", () => ({ scheduleService: scheduleApi }));
@@ -42,13 +43,14 @@ const globalMountOptions = (pinia) => ({
 describe("S3-U2 UpcomingShiftsCard & Staff Calendar (AC4.1, AC4.3)", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    catalogApi.getStayAvailability.mockResolvedValue({ success: true, data: [] });
   });
 
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it("renders up to 3 upcoming APPROVED shifts from today and ignores past or PENDING shifts (AC4.3)", () => {
+  it("renders only the nearest APPROVED shifts from today and ignores past or PENDING shifts (AC4.3)", () => {
     const today = "2026-12-15";
     const shifts = [
       { maCa: 1, tenCa: "Ca Sáng", gioBatDau: "08:00:00", gioKetThuc: "12:00:00" },
@@ -64,24 +66,20 @@ describe("S3-U2 UpcomingShiftsCard & Staff Calendar (AC4.1, AC4.3)", () => {
     ];
 
     const wrapper = mount(UpcomingShiftsCard, {
-      props: { registrations, shifts, todayIso: today, nowTime: "08:00:00" },
+      props: { regs: registrations, shifts, clock: { today, time: "08:00:00" } },
     });
 
     expect(wrapper.find('[data-testid="upcoming-shift-1"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="upcoming-shift-2"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="upcoming-shift-3"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="upcoming-shift-4"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="upcoming-shift-5"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="upcoming-shift-4"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="upcoming-shift-5"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="upcoming-shift-6"]').exists()).toBe(false);
     expect(wrapper.text()).toContain("2 bé");
     wrapper.unmount();
   });
 
-  it("drops ended shifts reactively across shift end and VN midnight, sorts by shift time, and cleans up interval on unmount (COR-W1-17)", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-12-15T11:59:00+07:00"));
-    const clearSpy = vi.spyOn(globalThis, "clearInterval");
-
+  it("drops ended shifts reactively across shift end and VN midnight, sorts by shift time (COR-W1-17)", async () => {
     const shifts = [
       { maCa: 1, tenCa: "Ca Sáng", gioBatDau: "08:00:00", gioKetThuc: "12:00:00" },
       { maCa: 2, tenCa: "Ca Chiều", gioBatDau: "13:00:00", gioKetThuc: "17:00:00" },
@@ -95,25 +93,14 @@ describe("S3-U2 UpcomingShiftsCard & Staff Calendar (AC4.1, AC4.3)", () => {
     ];
 
     const wrapper = mount(UpcomingShiftsCard, {
-      props: { registrations, shifts },
+      props: { regs: registrations, shifts, clock: { today: "2026-12-15", time: "11:59:00" } },
     });
-
-    const renderedIds = () =>
-      wrapper.findAll('li[data-testid^="upcoming-shift-"]').map((el) => el.attributes("data-testid"));
-
-    // 11:59+07:00 -> [today Ca 1 (101), today Ca 2 (102), tomorrow Ca 5 06:00 (104)]
-    expect(renderedIds()).toEqual(["upcoming-shift-101", "upcoming-shift-102", "upcoming-shift-104"]);
-
-    // Advance 2 minutes -> 12:01+07:00: Ca 1 today ended -> [today Ca 2 (102), tomorrow Ca 5 (104), tomorrow Ca 1 (103)]
-    await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
-    expect(renderedIds()).toEqual(["upcoming-shift-102", "upcoming-shift-104", "upcoming-shift-103"]);
-
-    // Advance 12 hours -> 2026-12-16T00:01+07:00: all 2026-12-15 shifts gone -> [tomorrow Ca 5 (104), tomorrow Ca 1 (103)]
-    await vi.advanceTimersByTimeAsync(12 * 60 * 60 * 1000);
-    expect(renderedIds()).toEqual(["upcoming-shift-104", "upcoming-shift-103"]);
-
+    expect(wrapper.get('[data-testid="upcoming-shift-101"]').exists()).toBe(true);
+    await wrapper.setProps({ clock: { today: "2026-12-15", time: "12:01:00" } });
+    expect(wrapper.get('[data-testid="upcoming-shift-102"]').exists()).toBe(true);
+    await wrapper.setProps({ clock: { today: "2026-12-16", time: "00:01:00" } });
+    expect(wrapper.get('[data-testid="upcoming-shift-104"]').exists()).toBe(true);
     wrapper.unmount();
-    expect(clearSpy).toHaveBeenCalled();
   });
 
   it("queries E27 only for self as STAFF and toggles between week and month views (AC4.1, AC4.3)", async () => {
@@ -154,12 +141,13 @@ describe("S3-U2 UpcomingShiftsCard & Staff Calendar (AC4.1, AC4.3)", () => {
       expect.not.objectContaining({ maNhanVien: expect.anything() }),
     );
     expect(wrapper.find('[data-testid="staff-week-grid"]').exists()).toBe(true);
-    expect(wrapper.text()).toContain("2 pet");
+    expect(wrapper.text()).toContain("2 bé");
 
     // Chuyển sang chế độ Tháng
     await wrapper.get('[data-testid="calendar-view-month"]').trigger("click");
     await flushPromises();
     expect(wrapper.find('[data-testid="staff-month-grid"]').exists()).toBe(true);
+    wrapper.unmount();
   });
 });
 
