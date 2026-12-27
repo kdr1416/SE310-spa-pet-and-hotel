@@ -1,907 +1,734 @@
 <template>
-  <div class="space-y-5" :aria-busy="loading || busy">
-    <div class="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h2 class="font-heading text-lg font-extrabold tracking-tight text-slate-900">
-          {{ admin ? "Lịch làm việc nhân viên" : "Lịch làm việc của bạn" }}
-        </h2>
-        <p class="muted text-sm">
-          {{ admin
-            ? "Chọn đợt đăng ký hoặc khung ngày roster để duyệt, điều chuyển hoặc theo dõi ca thiếu người."
-            : "Xem ca sắp tới, chuyển đổi lịch tuần/tháng và bấm vào từng ô Ngày × Ca để đăng ký ca." }}
-        </p>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <!-- Chuyển chế độ Tuần / Tháng cho Staff (R4.1) -->
-        <div
-          v-if="!admin"
-          role="group"
-          aria-label="Chế độ xem lịch"
-          class="inline-flex rounded-xl border border-stone-200 bg-stone-100 p-0.5"
-        >
-          <button
-            type="button"
-            data-testid="calendar-view-week"
-            class="min-h-11 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
-            :class="calendarView === 'week' ? 'bg-white text-slate-900 shadow-2xs' : 'text-stone-600 hover:text-slate-900'"
-            :aria-pressed="calendarView === 'week'"
-            @click="switchCalendarView('week')"
-          >
-            Tuần
-          </button>
-          <button
-            type="button"
-            data-testid="calendar-view-month"
-            class="min-h-11 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
-            :class="calendarView === 'month' ? 'bg-white text-slate-900 shadow-2xs' : 'text-stone-600 hover:text-slate-900'"
-            :aria-pressed="calendarView === 'month'"
-            @click="switchCalendarView('month')"
-          >
-            Tháng
+  <section class="schedule min-w-0 space-y-4 text-sm text-slate-800">
+    <p v-if="!canView" role="alert">Tài khoản chưa được cấp quyền xem lịch</p>
+    <template v-else>
+      <header class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="font-heading text-lg font-extrabold text-slate-900">{{ admin ? "Lịch làm việc nhân viên" : "Lịch làm việc của bạn" }}</h2>
+        <button v-if="canManage" type="button" class="btn" :disabled="locked || initializing"
+          data-testid="toggle-window-form" @click="openPane({ kind: 'window' })">Mở đợt đăng ký</button>
+        <div v-if="!admin" role="group" aria-label="Kiểu xem" class="flex rounded-xl bg-stone-100 p-1">
+          <button v-for="mode in ['week', 'month']" :key="mode" type="button"
+            class="rounded-lg px-4 font-semibold" :data-testid="'calendar-view-' + mode"
+            :aria-pressed="calendarView === mode" :disabled="locked || initializing"
+            @click="changeView(mode)">
+            {{ mode === "week" ? "Tuần" : "Tháng" }}
           </button>
         </div>
-
-        <button
-          v-if="admin && auth.can('SCHEDULE_APPROVE')"
-          type="button"
-          class="btn-primary"
-          data-testid="toggle-window-form"
-          @click="showWindowForm = !showWindowForm"
-        >
-          {{ showWindowForm ? "Đóng form mở đợt" : "+ Mở đợt đăng ký" }}
-        </button>
-        <button type="button" class="btn" :disabled="loading" @click="reloadAll">Tải lại</button>
-      </div>
-    </div>
-
-    <ErrorState v-if="error" :message="error" :retryable="true" @retry="reloadAll" />
-    <p
-      v-if="message"
-      role="status"
-      class="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-900"
-    >
-      {{ message }}
-    </p>
-
-    <!-- Thẻ Ca sắp tới cho Staff (R4.1, AC4.3) -->
-    <UpcomingShiftsCard
-      v-if="!admin"
-      :registrations="items"
-      :shifts="shiftRows"
-    />
-
-    <!-- Admin: Open Shift Window (E54) -->
-    <section
-      v-if="admin && auth.can('SCHEDULE_APPROVE') && showWindowForm"
-      data-testid="shift-window-section"
-      class="panel space-y-4"
-    >
-      <h3 class="text-sm font-semibold">Mở đợt đăng ký ca mới</h3>
-      <form data-testid="shift-window-form" class="grid gap-3 sm:grid-cols-2 md:grid-cols-4" @submit.prevent="submitWindow">
-        <label class="label">Từ ngày *<input v-model="windowForm.tuNgay" data-testid="window-from" type="date" class="field" required :disabled="busy" /></label>
-        <label class="label">Đến ngày *<input v-model="windowForm.denNgay" data-testid="window-to" type="date" class="field" required :disabled="busy" /></label>
-        <label class="label">Mở đăng ký *<input v-model="windowForm.moAt" data-testid="window-open" type="datetime-local" class="field" required :disabled="busy" /></label>
-        <label class="label">Đóng đăng ký *<input v-model="windowForm.dongAt" data-testid="window-close" type="datetime-local" class="field" required :disabled="busy" /></label>
-        <button type="submit" class="btn-primary sm:col-span-2 md:col-span-4 justify-self-start" :disabled="busy">
-          {{ windowUncertain ? "Thử lại mở đợt" : "Tạo đợt đăng ký ca" }}
-        </button>
-      </form>
-    </section>
-
-    <!-- Ascending Shift Windows Strip -->
-    <div v-if="sortedWindows.length" data-testid="window-strip" class="flex gap-2 overflow-x-auto pb-1">
-      <button
-        v-for="w in sortedWindows"
-        :key="w.maDot"
-        type="button"
-        class="min-w-[190px] shrink-0 rounded-lg border px-3.5 py-2.5 text-left transition-colors"
-        :class="selectedWindowId === w.maDot ? 'border-slate-900 bg-white ring-1 ring-slate-900' : 'border-stone-200 bg-white hover:border-stone-400'"
-        :data-testid="`window-tab-${w.maDot}`"
-        @click="selectWindow(w)"
-      >
-        <div class="flex items-center justify-between gap-2 text-xs font-semibold text-slate-900 tabular-nums">
-          <span>{{ fmtShort(w.tuNgay) }} – {{ fmtShort(w.denNgay) }}</span>
-          <span class="inline-flex items-center gap-1 font-medium text-stone-600">
-            <span class="h-1.5 w-1.5 rounded-full" :class="windowState(w).dot"></span>
-            {{ windowState(w).label }}
-          </span>
+      </header>
+      <p v-if="initializing" role="status">Đang tải lịch…</p>
+      <template v-else>
+        <UpcomingShiftsCard v-if="!admin" :regs="upcoming" :shifts="allShifts" :clock="clock"
+          :failed="upcomingError || shiftsError" @retry="retryUpcoming" />
+        <p v-if="!windowsReady" role="status">Đang tải đợt đăng ký…</p>
+        <div v-else-if="windowsError" role="alert">
+          Chưa tải được đợt đăng ký
+          <button type="button" class="btn" @click="loadWindows">Tải lại</button>
         </div>
-        <p class="mt-1 text-[11px] text-stone-500 tabular-nums">Đóng: {{ formatDateTime(w.dongAt) }}</p>
-      </button>
-    </div>
-
-    <!-- Admin: Bảng Roster nhân viên × ngày (R4.2, AC4.4, AC4.5) -->
-    <AdminRosterMatrix
-      v-if="admin && auth.can('SCHEDULE_APPROVE')"
-      :days="rosterDays"
-      :shifts="shiftRows"
-      :registrations="items"
-      :open-slots="openSlots"
-      :span-days="rosterSpanDays"
-      :busy="busy"
-      :today-iso="today"
-      @change-span="changeRosterSpan"
-      @quick-approve="decide($event, 'APPROVE')"
-      @quick-reject="openRejectDialog"
-    />
-
-    <!-- Master-Detail Board (Tuần / Tháng) -->
-    <div class="grid items-start gap-4 lg:grid-cols-[1fr_320px]">
-      <div class="space-y-4 min-w-0">
-        <section class="panel space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 class="text-sm font-semibold tabular-nums">
-                {{ calendarView === "month"
-                  ? `Tháng ${boardRange.tuNgay.slice(5, 7)}/${boardRange.tuNgay.slice(0, 4)}`
-                  : `Tuần ${fmtShort(boardRange.tuNgay)} – ${fmtShort(boardRange.denNgay)}` }}
-              </h3>
-              <p class="muted text-xs">
-                {{ isSelectedWindowClosed
-                  ? (admin ? "Đợt đã đóng — chỉ hiển thị các ca đã chốt." : "Đợt đã đóng. Bạn vẫn có thể rút ca đang chờ duyệt.")
-                  : "Bấm vào một ô Ngày × Ca để thao tác ở khung chi tiết bên phải." }}
-              </p>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-2 text-xs text-stone-600">
-              <!-- Điều hướng kỳ trước / sau bằng bàn phím (Tab + Enter - AC4.5) -->
-              <div class="inline-flex items-center gap-1">
-                <button
-                  type="button"
-                  data-testid="nav-prev-period"
-                  class="btn !py-1 !px-2.5 text-xs"
-                  :disabled="loading"
-                  @click="shiftPeriod(-1)"
-                >
-                  ← Kỳ trước
-                </button>
-                <button
-                  type="button"
-                  data-testid="nav-next-period"
-                  class="btn !py-1 !px-2.5 text-xs"
-                  :disabled="loading"
-                  @click="shiftPeriod(1)"
-                >
-                  Kỳ sau →
-                </button>
-              </div>
-
-              <label v-if="admin && auth.isAdmin" class="inline-flex items-center gap-1.5">
-                <span>Lọc mã NV:</span>
-                <input
-                  v-model.number="filterEmployeeId"
-                  data-testid="filter-employee"
-                  type="number"
-                  min="1"
-                  step="1"
-                  class="field !h-7 !w-20 !py-0 text-xs"
-                  placeholder="Tất cả"
-                  @change="loadSchedule"
-                />
-              </label>
-            </div>
-          </div>
-
-          <!-- Chế độ Lịch Tháng (R4.1) -->
-          <div v-if="!admin && calendarView === 'month'" data-testid="staff-month-grid" class="grid grid-cols-7 gap-1.5 text-xs">
-            <div
-              v-for="dow in ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']"
-              :key="dow"
-              class="rounded bg-stone-100 py-1.5 text-center font-bold text-stone-600"
-            >
-              {{ dow }}
-            </div>
-            <div
-              v-for="(cell, idx) in monthCells"
-              :key="idx"
-              class="min-h-[96px] rounded-xl border p-1.5 transition-colors"
-              :class="
-                !cell.date
-                  ? 'border-transparent bg-stone-50/40'
-                  : cell.date === selectedCell.ngay
-                    ? 'border-orange-500 bg-orange-50/50'
-                    : 'border-stone-200 bg-white'
-              "
-            >
-              <template v-if="cell.date">
-                <div class="mb-1 flex items-center justify-between text-[11px] font-bold tabular-nums">
-                  <span :class="cell.date === today ? 'rounded bg-orange-600 px-1.5 text-white' : 'text-slate-700'">
-                    {{ cell.dayNum }}
-                  </span>
-                </div>
-                <div class="space-y-1">
-                  <button
-                    v-for="reg in dayRegistrations(cell.date)"
-                    :key="reg.maDangKy"
-                    type="button"
-                    class="w-full rounded border px-1.5 py-1 text-left text-[11px]"
-                    :class="
-                      reg.trangThai === 'APPROVED'
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
-                        : reg.trangThai === 'REJECTED'
-                          ? 'border-rose-200 bg-rose-50 text-rose-950'
-                          : 'border-amber-200 bg-amber-50 text-amber-950'
-                    "
-                    @click="selectCell(cell.date, reg.maCa)"
-                  >
-                    <div class="font-bold truncate">{{ shiftLabel(reg.maCa) }}</div>
-                    <div class="text-[10px] text-stone-600">
-                      {{ formatEnumLabel("ShiftRegistrationState", reg.trangThai) }}<template v-if="reg.trangThai !== 'REJECTED'"> · {{ reg.soPetDuocGan ?? 0 }} pet</template>
-                    </div>
-                  </button>
-                </div>
-              </template>
-            </div>
-          </div>
-
-          <!-- Chế độ Lịch Tuần (mặc định) -->
-          <div v-else class="overflow-x-auto" data-testid="staff-week-grid">
-            <table class="w-full min-w-[640px] table-fixed border-collapse text-xs">
-              <thead>
-                <tr class="bg-stone-100/80 text-left text-stone-600">
-                  <th class="w-28 border border-stone-200 px-2.5 py-2 font-semibold">Ca</th>
-                  <th
-                    v-for="day in boardDays"
-                    :key="day"
-                    class="border border-stone-200 px-2 py-2 font-semibold tabular-nums"
-                    :class="day === today ? 'bg-orange-50 text-orange-800' : ''"
-                  >
-                    {{ weekdayShort(day) }}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="shift in shiftRows" :key="shift.maCa">
-                  <td class="border border-stone-200 bg-stone-50/70 p-2.5 align-top">
-                    <div class="font-semibold text-slate-900">{{ shift.tenCa }}</div>
-                    <div class="text-[11px] text-stone-500 tabular-nums">
-                      {{ shift.gioBatDau?.slice(0, 5) }}–{{ shift.gioKetThuc?.slice(0, 5) }}
-                    </div>
-                  </td>
-                  <td
-                    v-for="day in boardDays"
-                    :key="`${day}-${shift.maCa}`"
-                    class="h-24 cursor-pointer border border-stone-200 p-1.5 align-top transition-colors"
-                    :class="selectedCell.ngay === day && selectedCell.maCa === shift.maCa
-                      ? 'bg-orange-50/70 ring-2 ring-inset ring-orange-600'
-                      : 'bg-white hover:bg-stone-50'"
-                    :data-testid="`cell-${day}-${shift.maCa}`"
-                    @click="selectCell(day, shift.maCa)"
-                  >
-                    <div
-                      v-for="item in cellItems(day, shift.maCa)"
-                      :key="item.maDangKy"
-                      class="mb-1 space-y-0.5 rounded border px-1.5 py-1 text-[11px]"
-                      :class="item.trangThai === 'APPROVED'
-                        ? 'border-emerald-200 bg-emerald-50/60 text-emerald-950'
-                        : item.trangThai === 'REJECTED'
-                          ? 'border-rose-200 bg-rose-50/70 text-rose-950'
-                          : 'border-amber-200 bg-amber-50/70 text-amber-950'"
-                    >
-                      <div class="flex items-center justify-between gap-1 font-semibold">
-                        <span class="truncate">
-                          {{ admin ? employeeLabel(item) : formatEnumLabel("ShiftRegistrationState", item.trangThai) }}
-                        </span>
-                      </div>
-                      <div v-if="item.trangThai !== 'REJECTED'" class="text-[10px] text-stone-600 tabular-nums">
-                        Gán: <strong>{{ item.soPetDuocGan ?? 0 }}</strong> pet
-                      </div>
-                    </div>
-                    <span v-if="!cellItems(day, shift.maCa).length" class="text-[11px] text-stone-400">—</span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <!-- Rejected items tucked cleanly away from open board -->
-        <details v-if="!isSelectedWindowClosed" data-testid="rejected-drawer" class="panel !py-3">
-          <summary class="cursor-pointer text-xs font-semibold text-stone-600">
-            Yêu cầu đã từ chối ({{ rejectedItems.length }})
-          </summary>
-          <div v-if="rejectedItems.length" class="mt-3 divide-y divide-stone-200 border-t border-stone-200 text-xs">
-            <div v-for="item in rejectedItems" :key="item.maDangKy" class="flex flex-wrap items-center justify-between gap-2 py-2">
-              <span class="tabular-nums">
-                <strong>{{ admin ? employeeLabel(item) + " · " : "" }}{{ fmtShort(item.ngay) }}</strong> · {{ shiftLabel(item.maCa) }}
-              </span>
-              <StatusBadge domain="ShiftRegistrationState" value="REJECTED" />
-            </div>
-          </div>
-          <p v-else class="mt-2 text-xs text-stone-500">Không có yêu cầu bị từ chối trong khoảng này.</p>
-        </details>
-      </div>
-
-      <!-- Right Inspector Panel -->
-      <aside class="panel sticky top-20 space-y-4" data-testid="schedule-inspector">
-        <div class="border-b border-stone-200 pb-3">
-          <p class="text-xs text-stone-500 tabular-nums">{{ weekdayShort(selectedCell.ngay) }} · {{ shiftHours(selectedCell.maCa) }}</p>
-          <h3 class="text-sm font-semibold text-slate-900">{{ shiftLabel(selectedCell.maCa) }}</h3>
+        <div v-else data-testid="window-lines" class="flex items-start gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sky-900">
+          <CalendarDays :size="18" aria-hidden="true" class="shrink-0" />
+          <div><p v-for="(line, i) in windowLines(windows, clock.ms)" :key="i">{{ line }}</p></div>
         </div>
-
-        <!-- Admin Inspector -->
-        <template v-if="admin && auth.can('SCHEDULE_APPROVE')">
-          <p v-if="!selectedCellItems.length" class="muted text-xs">Chưa có nhân viên đăng ký ca này.</p>
-          <article
-            v-for="item in selectedCellItems"
-            :key="item.maDangKy"
-            class="rounded-lg border p-3 space-y-2 text-xs"
-            :class="item.trangThai === 'APPROVED' ? 'border-emerald-200 bg-emerald-50/60' : 'border-amber-200 bg-amber-50/60'"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <strong class="text-slate-900">{{ employeeLabel(item) }}</strong>
-              <StatusBadge domain="ShiftRegistrationState" :value="item.trangThai" />
-            </div>
-            <p class="text-stone-600">Thú cưng được gán: <strong>{{ item.soPetDuocGan ?? 0 }}</strong> bé</p>
-            <p v-if="item.lyDoDieuChuyen" class="text-stone-500">Điều chuyển: {{ item.lyDoDieuChuyen }}</p>
-            <div v-if="!isSelectedWindowClosed" class="flex flex-wrap gap-1.5 pt-1">
-              <template v-if="item.trangThai === 'PENDING'">
-                <button type="button" class="btn-primary !py-1 !px-2.5 text-xs" :data-testid="`approve-${item.maDangKy}`" :disabled="busy" @click="decide(item, 'APPROVE')">Duyệt</button>
-                <button type="button" class="btn-danger !py-1 !px-2.5 text-xs" :data-testid="`reject-${item.maDangKy}`" :disabled="busy" @click="openRejectDialog(item)">Từ chối</button>
-              </template>
-              <template v-else-if="item.trangThai === 'APPROVED'">
-                <button type="button" class="btn !py-1 !px-2.5 text-xs" :data-testid="`open-transfer-${item.maDangKy}`" :disabled="busy" @click="openTransfer(item)">Điều chuyển</button>
-                <button type="button" class="btn-danger !py-1 !px-2.5 text-xs" :data-testid="`cancel-shift-${item.maDangKy}`" :disabled="busy" @click="cancelRegistration(item)">Hủy ca</button>
-              </template>
-            </div>
-          </article>
-
-          <form v-if="transferTarget" data-testid="transfer-shift-form" class="rounded-lg border border-stone-300 bg-stone-50 p-3 space-y-2.5" @submit.prevent="submitTransfer">
-            <h4 class="text-xs font-semibold">Điều chuyển {{ employeeLabel(transferTarget) }}</h4>
-            <label class="label">Ngày mới *<input v-model="transferForm.ngay" data-testid="transfer-date" type="date" class="field !h-8 text-xs" required :disabled="busy" /></label>
-            <label class="label">Ca mới *
-              <select v-model.number="transferForm.maCa" data-testid="transfer-shift" class="field !h-8 text-xs" required :disabled="busy">
-                <option v-for="s in shiftRows" :key="s.maCa" :value="s.maCa">{{ s.tenCa }}</option>
-              </select>
-            </label>
-            <label class="label">Lý do điều chuyển *<input v-model="transferForm.lyDo" data-testid="transfer-reason" class="field !h-8 text-xs" maxlength="1000" required :disabled="busy" /></label>
-            <div class="flex gap-2">
-              <button type="submit" class="btn-primary !py-1 text-xs" :disabled="busy">{{ transferUncertain ? "Thử lại" : "Xác nhận" }}</button>
-              <button type="button" class="btn !py-1 text-xs" :disabled="busy" @click="transferTarget = null">Đóng</button>
-            </div>
-          </form>
-        </template>
-
-        <!-- Staff Inspector -->
-        <template v-else-if="!admin && auth.can('SCHEDULE_REGISTER')">
-          <div data-testid="shift-register-section" class="space-y-3">
-            <article
-              v-if="selectedCellItems[0]?.trangThai === 'REJECTED'"
-              class="rounded-lg border border-rose-200 bg-rose-50/60 p-3 space-y-2 text-xs"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <strong class="text-slate-900">Yêu cầu đã bị từ chối</strong>
-                <StatusBadge domain="ShiftRegistrationState" value="REJECTED" />
-              </div>
-              <p class="text-stone-600">Admin đã từ chối yêu cầu này nên bạn không thể đăng ký lại ca này. Hãy chọn ca khác hoặc liên hệ Admin.</p>
-            </article>
-            <article
-              v-else-if="selectedCellItems.length"
-              class="rounded-lg border p-3 space-y-2 text-xs"
-              :class="selectedCellItems[0].trangThai === 'APPROVED' ? 'border-emerald-200 bg-emerald-50/60' : 'border-amber-200 bg-amber-50/60'"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <strong class="text-slate-900">
-                  {{ selectedCellItems[0].trangThai === "APPROVED" ? "Ca đã được Admin chốt" : "Yêu cầu đang chờ duyệt" }}
-                </strong>
-                <StatusBadge domain="ShiftRegistrationState" :value="selectedCellItems[0].trangThai" />
-              </div>
-              <p class="text-stone-600">Thú cưng được gán: <strong>{{ selectedCellItems[0].soPetDuocGan ?? 0 }}</strong> bé</p>
-              <p v-if="selectedCellItems[0].lyDoDieuChuyen" class="text-stone-500">Điều chuyển: {{ selectedCellItems[0].lyDoDieuChuyen }}</p>
-              <p v-if="selectedCellItems[0].trangThai === 'APPROVED'" class="text-stone-500">Ca đã chốt không thể tự hủy.</p>
-              <button
-                v-else-if="selectedCellItems[0].trangThai === 'PENDING' && selectedCellItems[0].maNhanVien === auth.user.maNhanVien"
-                type="button"
-                class="btn-danger !py-1 !px-2.5 text-xs"
-                :data-testid="`cancel-shift-${selectedCellItems[0].maDangKy}`"
-                :disabled="busy"
-                @click="openWithdrawal(selectedCellItems[0])"
-              >
-                Rút yêu cầu ca
-              </button>
-            </article>
-            <div v-else-if="!isSelectedWindowClosed" class="space-y-2">
-              <p class="muted text-xs">Bạn chưa đăng ký ca này.</p>
-              <button
-                type="button"
-                class="btn-primary w-full justify-center"
-                data-testid="register-selected-cell"
-                :disabled="busy"
-                @click="registerSelectedCell"
-              >
-                {{ registerUncertain ? "Thử lại yêu cầu ca" : "+ Yêu cầu làm ca này" }}
-              </button>
-            </div>
-            <p v-else class="muted text-xs">Đợt đăng ký này đã đóng.</p>
+        <div v-if="canManage" data-testid="alert-strip" class="flex flex-wrap items-center gap-3 rounded-xl border border-stone-200 bg-white p-3">
+          <span v-if="!upcomingReady" role="status">Đang tải danh sách chờ duyệt…</span>
+          <template v-else-if="upcomingError">
+            <button type="button" class="btn" data-testid="open-queue" :disabled="locked"
+              @click="openPane({ kind: 'queue' })">Chưa tải được danh sách chờ duyệt</button>
+          </template>
+          <template v-else>
+            <strong>{{ queue.length ? queue.length + " yêu cầu chờ duyệt" : "Không có yêu cầu chờ duyệt" }}</strong>
+            <span v-if="uncovered.length" class="font-semibold text-rose-800">{{ uncovered.length }} ca có khách nhưng chưa ai được duyệt</span>
+            <button v-if="uncovered.length" type="button" class="btn" data-testid="show-uncovered"
+              :disabled="locked" @click="showUncovered">Xem ca thiếu</button>
+            <button v-if="queue.length || rejected.length" type="button" class="btn-primary" data-testid="open-queue"
+              :disabled="locked" @click="openPane({ kind: 'queue' })">{{ queue.length ? "Xem và duyệt" : "Xem yêu cầu đã từ chối" }}</button>
+          </template>
+        </div>
+        <p v-if="admin && unknownDemand" role="alert">Chưa kiểm tra được tình trạng đặt khách</p>
+        <nav class="flex flex-wrap items-center gap-2" aria-label="Chuyển ngày">
+          <button type="button" class="btn" data-testid="nav-prev-period" aria-label="Kỳ trước"
+            :disabled="locked" @click="movePeriod(-1)"><ChevronLeft :size="18" /></button>
+          <strong class="tabular-nums">{{ periodLabel }}</strong>
+          <button type="button" class="btn" data-testid="nav-next-period" aria-label="Kỳ sau"
+            :disabled="locked" @click="movePeriod(1)"><ChevronRight :size="18" /></button>
+          <button type="button" class="btn" data-testid="nav-today" :disabled="locked"
+            @click="showPeriod(clock.today)">Hôm nay</button>
+          <div v-if="admin && !narrow" role="group" aria-label="Số ngày" class="flex gap-1">
+            <button v-for="n in [7,14]" :key="n" class="btn" type="button" :disabled="locked"
+              :aria-pressed="span === n" :data-testid="'roster-span-' + n" @click="changeSpan(n)">{{ n }} ngày</button>
           </div>
-        </template>
-      </aside>
-    </div>
-
-    <ConfirmReasonDialog
-      v-if="withdrawTarget"
-      :visible="true"
-      title="Rút yêu cầu ca"
-      :description="`Rút yêu cầu ${shiftLabel(withdrawTarget.maCa)} ngày ${fmtShort(withdrawTarget.ngay)}?`"
-      reason-label="Lý do rút ca"
-      :reason-required="false"
-      :confirm-label="cancelUncertain ? 'Thử lại' : 'Xác nhận rút ca'"
-      :busy="busy"
-      :uncertain="cancelUncertain"
-      :error="error"
-      @cancel="withdrawTarget = null"
-      @confirm="cancelRegistration(withdrawTarget, $event)"
-    />
-    <!-- Dialog xác nhận từ chối ca bắt buộc nhập lý do (R4.2, R6.4) -->
-    <ConfirmReasonDialog
-      v-model:visible="rejectDialogOpen"
-      title="Từ chối yêu cầu đăng ký ca"
-      :description="rejectTarget ? `Từ chối đăng ký của ${employeeLabel(rejectTarget)} (${weekdayShort(rejectTarget.ngay)} · ${shiftLabel(rejectTarget.maCa)}).` : ''"
-      reason-label="Lý do từ chối"
-      confirm-label="Xác nhận từ chối"
-      :busy="busy"
-      @confirm="confirmReject"
-    />
-  </div>
+        </nav>
+        <div v-if="admin" role="group" aria-label="Lọc ca" class="flex flex-wrap gap-2">
+          <button v-for="s in [{ maCa: null, tenCa: 'Mọi ca' }, ...allShifts]" :key="s.maCa ?? 'all'"
+            type="button" class="btn max-w-full" :disabled="locked" :aria-pressed="filter === s.maCa"
+            :data-testid="'filter-shift-' + (s.maCa ?? 'all')" @click="filter = s.maCa">{{ s.tenCa }}</button>
+        </div>
+        <div v-if="shiftsError" role="alert">
+          Chưa tải được giờ ca
+          <button type="button" data-testid="shifts-retry" class="btn" @click="loadShifts">Tải lại</button>
+        </div>
+        <div v-if="visibleError" role="alert">
+          Chưa tải được lịch làm việc
+          <button type="button" data-testid="visible-retry" class="btn" @click="loadVisible">Tải lại</button>
+        </div>
+        <p v-if="holidaysUnknown" role="alert">Chưa kiểm tra được ngày nghỉ</p>
+        <div v-if="commandError && !confirmTarget && !pane" role="alert">
+          {{ commandError }}
+          <button v-if="uncertain" type="button" class="btn" data-testid="command-retry"
+            :disabled="sending" @click="retryCommand">Thử lại</button>
+        </div>
+        <p v-if="message" role="status" class="font-medium text-emerald-900">{{ message }}</p>
+        <div v-if="admin" class="roster-layout">
+          <div class="min-w-0">
+            <AdminRosterMatrix v-if="visible !== null" v-model:selected-day="selectedDay"
+              :days="days" :shifts="filteredShifts" :regs="visible" :slots="shiftsError ? null : visibleSlots"
+              :closed-today="closedToday" :holidays="holidays" :clock="clock" :narrow="narrow"
+              :locked="locked" @open="openPane({ kind: 'detail', maDangKy: $event.maDangKy })" />
+            <p v-else-if="!visibleError" role="status">Đang tải lịch…</p>
+          </div>
+          <component v-if="pane" :is="bottom ? Dialog : 'aside'" v-bind="paneAttrs" aria-labelledby="pane-heading"
+            @update:visible="!$event && closePane()">
+            <div class="schedule-pane">
+              <div class="flex items-center justify-between gap-2 border-b border-stone-200 pb-3">
+                <h3 ref="paneTitle" id="pane-heading" data-testid="pane-title" tabindex="-1" class="text-lg font-bold">
+                  {{ pane.kind === "queue" ? (!upcomingReady || upcomingError ? "Chờ duyệt" : "Chờ duyệt (" + queue.length + ")")
+                    : pane.kind === "window" ? "Mở đợt đăng ký" : "Chi tiết ca" }}
+                </h3>
+                <button class="btn" type="button" aria-label="Đóng" data-testid="close-pane"
+                  :disabled="locked || !!confirmTarget" @click="closePane"><X :size="18" /></button>
+              </div>
+              <div v-if="commandError && !confirmTarget" role="alert" class="text-rose-800">
+                {{ commandError }}
+                <button v-if="uncertain" type="button" class="btn" data-testid="command-retry"
+                  :disabled="sending" @click="retryCommand">Thử lại</button>
+              </div>
+              <p v-if="pane.kind === 'queue' && !upcomingReady" class="py-3">Đang tải…</p>
+              <ShiftApprovalQueue v-else-if="pane.kind === 'queue'" :regs="queue" :rejected="rejected" :shifts="allShifts"
+                :uncovered="uncovered" :failed="upcomingError" :locked="locked" @retry="loadUpcoming" @approve="approve" @reject="ask('reject', $event)" />
+              <ShiftWindowForm v-else-if="pane.kind === 'window'" :today="clock.today" :locked="locked" @submit="createWindow" />
+              <ShiftDetail v-else :reg="detail" :shift="detailShift" :shifts="allShifts"
+                :slot="detailSlot" :coworkers="coworkers" :can-approve="canManage" :locked="locked"
+                @approve="approve" @reject="ask('reject', $event)" @cancel="ask('cancel', $event)" @transfer="moveShift" />
+            </div>
+          </component>
+        </div>
+        <StaffShiftGrid v-else-if="visible !== null" :days="days" :mode="calendarView"
+          :shifts="allShifts" :cells="cells" :regs="visible" :today="clock.today"
+          :locked="locked" :sending-key="sending ? sendingKey : ''"
+          @register="registerShift" @withdraw="ask('withdraw', $event)" @explain="explainRejection"
+          @open-day="showPeriod($event, 'week')" />
+        <p v-else-if="!visibleError" role="status">Đang tải lịch…</p>
+        <ConfirmReasonDialog v-if="confirmTarget" class="schedule-confirm" :visible="true" :title="dialog.title"
+          :description="dialog.description" :reason-label="dialog.reason" :reason-required="confirmTarget.kind === 'reject'"
+          cancel-label="Quay lại" :confirm-label="uncertain ? 'Thử lại' : dialog.action"
+          :busy="sending" :uncertain="uncertain" :error="commandError"
+          @cancel="closeConfirmation" @confirm="confirmAction" />
+      </template>
+    </template>
+  </section>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, nextTick, watch } from "vue";
+import { CalendarDays, ChevronLeft, ChevronRight, X } from "lucide-vue-next";
+import StaffShiftGrid from "@/components/schedule/StaffShiftGrid.vue";
+import { hasExplicitGrant } from "@/utils/permissions";
+import { shortDate } from "@/utils/dates";
+import {
+  listUncovered, pendingQueue, rejectedList, readSlots,
+  clockAt, dayText, defaultStaffWeek, shiftText, staffCell, windowLines,
+  windowState as registrationState, withLeftoverShifts,
+} from "@/utils/workSchedule";
 import { useAuthStore } from "@/stores/auth";
 import { scheduleService } from "@/services/api/scheduleService";
 import { catalogService } from "@/services/api/catalogService";
 import { adminConfigService } from "@/services/api/adminConfigService";
 import { useSpaCommand } from "@/composables/useSpaCommand";
-import { addDays, localDate, weekDays } from "@/utils/dates";
-import { formatDateTime, formatEnumLabel } from "@/utils/formatters";
+import { addDays, weekDays } from "@/utils/dates";
 import AdminRosterMatrix from "@/components/schedule/AdminRosterMatrix.vue";
 import UpcomingShiftsCard from "@/components/schedule/UpcomingShiftsCard.vue";
 import ConfirmReasonDialog from "@/components/shared/ConfirmReasonDialog.vue";
-import ErrorState from "@/components/shared/ErrorState.vue";
-import StatusBadge from "@/components/shared/StatusBadge.vue";
+import Dialog from "primevue/dialog";
+import ShiftDetail from "@/components/schedule/ShiftDetail.vue";
+import ShiftApprovalQueue from "@/components/schedule/ShiftApprovalQueue.vue";
+import ShiftWindowForm from "@/components/schedule/ShiftWindowForm.vue";
 
 const props = defineProps({ admin: Boolean });
 const auth = useAuthStore();
 
-const windowCmd = useSpaCommand();
-const registerCmd = useSpaCommand();
-const decideCmd = useSpaCommand();
-const transferCmd = useSpaCommand();
-const cancelCmd = useSpaCommand();
-
-const { busy: windowBusy, uncertain: windowUncertain } = windowCmd;
-const { busy: registerBusy, uncertain: registerUncertain } = registerCmd;
-const { busy: decideBusy } = decideCmd;
-const { busy: transferBusy, uncertain: transferUncertain } = transferCmd;
-const { busy: cancelBusy, uncertain: cancelUncertain } = cancelCmd;
-const busy = computed(() => windowBusy.value || registerBusy.value || decideBusy.value || transferBusy.value || cancelBusy.value);
-
-const today = localDate();
-const currentWeek = weekDays();
-const nextMonday = addDays(currentWeek[0], 7);
-
-const loading = ref(false);
-const error = ref("");
 const message = ref("");
-const showWindowForm = ref(false);
 const calendarView = ref("week");
-const rosterSpanDays = ref(7);
-
 const windows = ref([]);
-const selectedWindowId = ref(null);
-const items = ref([]);
-const openSlots = ref([]);
-let closedToday = [];
-let scheduleLoad = 0;
-const filterEmployeeId = ref("");
-const shiftRows = ref([
-  { maCa: 1, tenCa: "Ca Sáng", gioBatDau: "08:00:00", gioKetThuc: "12:00:00" },
-  { maCa: 2, tenCa: "Ca Chiều", gioBatDau: "13:00:00", gioKetThuc: "17:00:00" },
-]);
-
-const boardRange = ref({ tuNgay: currentWeek[0], denNgay: currentWeek[6] });
-const selectedCell = ref({ ngay: currentWeek[0], maCa: 1 });
-
-const windowForm = ref({
-  tuNgay: nextMonday,
-  denNgay: addDays(nextMonday, 6),
-  moAt: `${today}T08:00`,
-  dongAt: `${addDays(today, 5)}T18:00`,
+const confirmTarget = ref(null);
+const canManage = computed(() => props.admin && auth.isAdmin && hasExplicitGrant(auth.user, "SCHEDULE_APPROVE"));
+const canReadSlots = computed(() => props.admin && hasExplicitGrant(auth.user, "SYSTEM_CONFIG"));
+const visibleSlots = ref(null);
+const upcomingSlots = ref(null);
+const span = ref(7);
+const selectedDay = ref("");
+const filter = ref(null);
+const media = window.matchMedia?.("(max-width: 900px)");
+const narrow = ref(Boolean(media?.matches));
+const pane = ref(null);
+const paneTitle = ref(null);
+const bottom = ref(false);
+let opener;
+const paneAttrs = computed(() => bottom.value ? {
+  visible: true, position: "bottom", modal: true, showHeader: false, closable: !locked.value && !confirmTarget.value,
+  closeOnEscape: !locked.value && !confirmTarget.value, style: { width: "100%", maxHeight: "90dvh" },
+} : { class: "sidebar" });
+const closedToday = computed(() => (shifts.value ?? []).filter(s => s.moNhanKhach === false)
+  .map(s => ({ maCa: s.maCa, ngay: clock.value.today, moNhanKhach: false })));
+const unknownDemand = computed(() => shiftsError.value || !canReadSlots.value ||
+  (visible.value !== null && !visibleSlots.value) || (canManage.value && upcomingReady.value && !upcomingError.value && !upcomingSlots.value));
+const filteredShifts = computed(() => filter.value === null ? allShifts.value :
+  allShifts.value.filter(s => s.maCa === filter.value));
+const queue = computed(() => pendingQueue(upcoming.value, allShifts.value, clock.value));
+const rejected = computed(() => rejectedList(upcoming.value, allShifts.value, clock.value));
+const uncovered = computed(() => shiftsError.value || upcomingError.value ? [] : listUncovered({
+  slots: upcomingSlots.value, regs: upcoming.value, shifts: allShifts.value, clock: clock.value,
+}));
+const detail = computed(() => {
+  const match = r => r.maDangKy === pane.value?.maDangKy;
+  return visible.value?.find(match) ?? upcoming.value.find(match) ?? null;
 });
-const transferTarget = ref(null);
-const transferForm = ref({ ngay: "", maCa: 1, lyDo: "" });
+const detailShift = computed(() => allShifts.value.find(s => s.maCa === detail.value?.maCa));
+function sameSlot(row) {
+  return row.ngay === detail.value?.ngay && row.maCa === detail.value?.maCa;
+}
+const detailSlot = computed(() => visibleSlots.value?.find(sameSlot) ?? null);
+const coworkers = computed(() => (visible.value ?? []).filter(r => sameSlot(r) &&
+  r.maDangKy !== detail.value.maDangKy && r.trangThai === "APPROVED"));
 
-const rejectDialogOpen = ref(false);
-const rejectTarget = ref(null);
-const withdrawTarget = ref(null);
-
-const sortedWindows = computed(() =>
-  [...windows.value].sort((a, b) => a.tuNgay.localeCompare(b.tuNgay) || a.maDot - b.maDot),
-);
-
-const selectedWindow = computed(() =>
-  sortedWindows.value.find((w) => w.maDot === selectedWindowId.value) ?? null,
-);
-
-function windowState(w) {
-  const now = Date.now();
-  const mo = Date.parse(w.moAt);
-  const dong = Date.parse(w.dongAt);
-  if (now > dong) return { closed: true, label: "Đã đóng", dot: "bg-stone-400" };
-  if (now < mo) return { closed: false, label: "Sắp mở", dot: "bg-amber-500" };
-  return { closed: false, label: "Đang mở", dot: "bg-emerald-600" };
+async function openPane(next) {
+  if (locked.value || confirmTarget.value || (!canManage.value && next.kind !== "detail")) return;
+  opener = document.activeElement;
+  if (!pane.value) bottom.value = narrow.value;
+  pane.value = next;
+  await nextTick();
+  paneTitle.value?.focus();
 }
 
-const isSelectedWindowClosed = computed(() =>
-  selectedWindow.value ? windowState(selectedWindow.value).closed : false,
-);
+function closePane() {
+  if (locked.value || confirmTarget.value || !pane.value) return;
+  const id = opener?.dataset?.testid;
+  const target = opener;
+  pane.value = null;
+  nextTick(() => {
+    const current = target?.isConnected ? target : document.querySelector('[data-testid="' + id + '"]');
+    current?.focus();
+  });
+}
 
-const boardDays = computed(() => {
-  const days = [];
-  let cursor = boardRange.value.tuNgay;
-  while (cursor <= boardRange.value.denNgay && days.length < 14) {
-    days.push(cursor);
-    cursor = addDays(cursor, 1);
-  }
-  return days;
+function handleEscape(event) {
+  if (event.key === "Escape" && !bottom.value) closePane();
+}
+
+function resize(event) {
+  narrow.value = event.matches;
+  if (!props.admin || !event.matches || span.value === 7) return;
+  span.value = 7;
+  const denNgay = addDays(range.value.tuNgay, 6);
+  range.value = { ...range.value, denNgay };
+  if (selectedDay.value > denNgay) selectedDay.value = range.value.tuNgay;
+}
+
+function changeSpan(n) {
+  if (locked.value || n === span.value || narrow.value) return;
+  span.value = n;
+  showPeriod(range.value.tuNgay);
+}
+
+async function showUncovered() {
+  if (locked.value || !uncovered.value.length) return;
+  const { ngay, maCa } = uncovered.value[0];
+  filter.value = null;
+  const current = scope;
+  const loading = ngay < range.value.tuNgay || ngay > range.value.denNgay ? showPeriod(ngay) : null;
+  const request = visibleLoad;
+  await loading;
+  if (current !== scope || request !== visibleLoad || ngay < range.value.tuNgay || ngay > range.value.denNgay) return;
+  selectedDay.value = ngay;
+  await nextTick();
+  document.querySelector(`[data-testid="roster-count-${ngay}-${maCa}"]`)?.scrollIntoView?.({ block: "nearest", inline: "center" });
+}
+
+function readPair(query, slotsEnd = query.denNgay) {
+  const slots = canReadSlots.value
+    ? adminConfigService.getSlots({ tuNgay: query.tuNgay, denNgay: slotsEnd }).then(readSlots, () => null)
+    : null;
+  return Promise.all([readSchedule(query), slots]);
+}
+
+function startCalendar() {
+  if (!props.admin) return startStaff();
+  resetAll();
+  if (!canView.value) return;
+  clock.value = clockAt();
+  if (canManage.value && !narrow.value) pane.value = { kind: "queue" };
+  loadShifts();
+  loadWindows();
+  if (canManage.value) loadUpcoming();
+  showPeriod(clock.value.today);
+  initializing.value = false;
+}
+
+const canView = computed(() => hasExplicitGrant(auth.user, "SCHEDULE_REGISTER"));
+const canCare = computed(() => hasExplicitGrant(auth.user, "CARE_UPDATE"));
+const clock = ref(clockAt());
+const shifts = ref(null);
+const shiftsError = ref(false);
+const windowsReady = ref(false);
+const upcomingReady = ref(false);
+const windowsError = ref(false);
+const range = ref(null);
+const visible = ref(null);
+const visibleError = ref(false);
+const upcoming = ref([]);
+const upcomingError = ref(false);
+const holidays = ref(new Set());
+const holidaysUnknown = ref(false);
+const initializing = ref(true);
+const commandError = ref("");
+const sendingKey = ref("");
+const command = useSpaCommand();
+const { busy: sending, uncertain } = command;
+const locked = computed(() => sending.value || uncertain.value);
+const allShifts = computed(() => withLeftoverShifts(shifts.value, [...(visible.value ?? []), ...upcoming.value]));
+const upcomingRange = computed(() => ({ tuNgay: clock.value.today, denNgay: addDays(clock.value.today, 89) }));
+const periodLabel = computed(() => calendarView.value === "week"
+  ? shortDate(range.value.tuNgay) + " – " + shortDate(range.value.denNgay)
+  : "Tháng " + range.value.tuNgay.slice(5, 7) + "/" + range.value.tuNgay.slice(0, 4));
+const days = computed(() => {
+  const result = [];
+  for (let d = range.value.tuNgay; d <= range.value.denNgay; d = addDays(d, 1)) result.push(d);
+  return result;
 });
 
-const rosterDays = computed(() => {
-  const days = [];
-  let cursor = boardRange.value.tuNgay;
-  while (days.length < rosterSpanDays.value) {
-    days.push(cursor);
-    cursor = addDays(cursor, 1);
+function cellInput(mine) {
+  return { mine, shifts: allShifts.value, windows: windows.value, holidays: holidays.value,
+    canCare: canCare.value, clock: clock.value };
+}
+const cells = computed(() => {
+  if (calendarView.value === "month") return {};
+  const input = cellInput(visible.value);
+  const result = {};
+  for (const ngay of days.value) {
+    result[ngay] = {};
+    for (const shift of input.shifts) result[ngay][shift.maCa] = staffCell({ ...input, ngay, shift });
   }
-  return days;
+  return result;
 });
 
-const monthCells = computed(() => {
-  const year = Number(boardRange.value.tuNgay.slice(0, 4));
-  const month = Number(boardRange.value.tuNgay.slice(5, 7));
-  const firstDay = new Date(Date.UTC(year, month - 1, 1));
-  const lastDayNum = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const mondayBasedOffset = (firstDay.getUTCDay() + 6) % 7;
-  const cells = [];
-  for (let i = 0; i < mondayBasedOffset; i++) {
-    cells.push({ date: null, dayNum: null });
-  }
-  for (let d = 1; d <= lastDayNum; d++) {
-    const iso = `${year}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-    cells.push({ date: iso, dayNum: d });
-  }
-  return cells;
-});
+// Each request invalidates only older reads of the same data.
+let scope = 0, visibleLoad = 0, upcomingLoad = 0, windowsLoad = 0, shiftsLoad = 0, holidayLoad = 0;
+let pendingCommand = null;
+let returnFocus = null;
+let timer;
 
-const rejectedItems = computed(() => items.value.filter((i) => i.trangThai === "REJECTED"));
-
-function cellItems(day, maCa) {
-  return items.value.filter(
-    (i) =>
-      i.ngay === day &&
-      i.maCa === maCa &&
-      (!props.admin || (isSelectedWindowClosed.value ? i.trangThai === "APPROVED" : i.trangThai !== "REJECTED")),
-  );
+function resetAll() {
+  scope++;
+  pane.value = opener = filter.value = null;
+  bottom.value = false;
+  visibleSlots.value = upcomingSlots.value = null;
+  span.value = 7;
+  visibleLoad++;
+  upcomingLoad++;
+  windowsLoad++;
+  shiftsLoad++;
+  holidayLoad++;
+  command.reset();
+  pendingCommand = returnFocus = null;
+  confirmTarget.value = null;
+  visible.value = shifts.value = range.value = null;
+  upcoming.value = [];
+  windows.value = [];
+  holidays.value = new Set();
+  holidaysUnknown.value = visibleError.value = upcomingError.value = false;
+  windowsReady.value = upcomingReady.value = false;
+  windowsError.value = shiftsError.value = false;
+  commandError.value = message.value = sendingKey.value = "";
+  calendarView.value = "week";
+  initializing.value = true;
 }
 
-function dayRegistrations(day) {
-  return items.value
-    .filter((i) => i.ngay === day)
-    .sort((a, b) => a.maCa - b.maCa);
-}
-
-const selectedCellItems = computed(() => cellItems(selectedCell.value.ngay, selectedCell.value.maCa));
-
-function fmtShort(iso) {
-  if (!iso || iso.length < 10) return iso ?? "";
-  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
-}
-
-function weekdayShort(iso) {
-  if (!iso) return "";
-  const dows = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
-  const d = new Date(`${iso}T00:00:00Z`);
-  return `${dows[d.getUTCDay()]} ${fmtShort(iso)}`;
-}
-
-function employeeLabel(item) {
-  return item.tenNhanVien || "Nhân viên";
-}
-
-function shiftLabel(maCa) {
-  return shiftRows.value.find((s) => s.maCa === maCa)?.tenCa ?? "Ca làm việc";
-}
-
-function shiftHours(maCa) {
-  const s = shiftRows.value.find((x) => x.maCa === maCa);
-  return s ? `${s.gioBatDau?.slice(0, 5)}–${s.gioKetThuc?.slice(0, 5)}` : "";
-}
-
-function selectCell(ngay, maCa) {
-  selectedCell.value = { ngay, maCa };
-  transferTarget.value = null;
-}
-
-async function switchCalendarView(mode) {
-  calendarView.value = mode;
-  selectedWindowId.value = null;
-  if (mode === "month") {
-    const year = Number(boardRange.value.tuNgay.slice(0, 4));
-    const month = Number(boardRange.value.tuNgay.slice(5, 7));
-    const lastDayNum = new Date(Date.UTC(year, month, 0)).getUTCDate();
-    boardRange.value = {
-      tuNgay: `${year}-${String(month).padStart(2, "0")}-01`,
-      denNgay: `${year}-${String(month).padStart(2, "0")}-${String(lastDayNum).padStart(2, "0")}`,
-    };
-  } else {
-    const wk = weekDays();
-    boardRange.value = { tuNgay: wk[0], denNgay: wk[6] };
-  }
-  await loadSchedule();
-}
-
-async function shiftPeriod(direction) {
-  selectedWindowId.value = null;
-  if (!props.admin && calendarView.value === "month") {
-    const year = Number(boardRange.value.tuNgay.slice(0, 4));
-    const month = Number(boardRange.value.tuNgay.slice(5, 7)) - 1 + direction;
-    const targetStart = new Date(Date.UTC(year, month, 1));
-    const targetEnd = new Date(Date.UTC(year, month + 1, 0));
-    boardRange.value = {
-      tuNgay: targetStart.toISOString().slice(0, 10),
-      denNgay: targetEnd.toISOString().slice(0, 10),
-    };
-  } else {
-    const delta = direction * 7;
-    boardRange.value = {
-      tuNgay: addDays(boardRange.value.tuNgay, delta),
-      denNgay: addDays(boardRange.value.denNgay, delta),
-    };
-  }
-  selectedCell.value = { ngay: boardRange.value.tuNgay, maCa: shiftRows.value[0]?.maCa ?? 1 };
-  await loadSchedule();
-}
-
-async function changeRosterSpan(days) {
-  rosterSpanDays.value = days;
-  boardRange.value = {
-    tuNgay: boardRange.value.tuNgay,
-    denNgay: addDays(boardRange.value.tuNgay, days - 1),
-  };
-  await loadSchedule();
-}
-
-async function selectWindow(w) {
-  selectedWindowId.value = w.maDot;
-  boardRange.value = { tuNgay: w.tuNgay, denNgay: w.denNgay };
-  selectedCell.value = { ngay: w.tuNgay, maCa: shiftRows.value[0]?.maCa ?? 1 };
-  transferTarget.value = null;
-  await loadSchedule();
-}
-
-async function loadShiftMetadata() {
-  if (typeof catalogService.getBookingOptions !== "function") return;
+async function loadShifts() {
+  const id = ++shiftsLoad;
   try {
-    const res = await catalogService.getBookingOptions({ ngay: today });
-    if (res?.success && Array.isArray(res.data?.ca) && res.data.ca.length) {
-      shiftRows.value = res.data.ca;
-      closedToday = res.data.ca.filter((c) => c.moNhanKhach === false).map((c) => ({
-        ngay: res.data.ngay ?? today,
-        maCa: c.maCa,
-        moNhanKhach: false,
-      }));
-    }
+    const res = await catalogService.getBookingOptions({ ngay: clock.value.today });
+    if (id !== shiftsLoad) return;
+    if (!res.success || !Array.isArray(res.data?.ca)) throw res;
+    shifts.value = res.data.ca;
+    shiftsError.value = false;
   } catch {
-    // Keep default shift labels if booking-options is unavailable.
+    if (id !== shiftsLoad) return;
+    shifts.value = null;
+    shiftsError.value = true;
   }
 }
 
 async function loadWindows() {
-  if (typeof scheduleService.listShiftWindows !== "function") return;
+  const id = ++windowsLoad;
   try {
     const res = await scheduleService.listShiftWindows();
-    if (!res?.success || !Array.isArray(res.data)) return;
+    if (id !== windowsLoad) return;
+    if (!res.success || !Array.isArray(res.data)) throw res;
     windows.value = res.data;
-    if (windows.value.length && selectedWindowId.value == null) {
-      const openOne = sortedWindows.value.find((w) => !windowState(w).closed) ?? sortedWindows.value[sortedWindows.value.length - 1];
-      selectedWindowId.value = openOne.maDot;
-      boardRange.value = { tuNgay: openOne.tuNgay, denNgay: openOne.denNgay };
-      selectedCell.value = { ngay: openOne.tuNgay, maCa: shiftRows.value[0]?.maCa ?? 1 };
-    }
+    windowsError.value = false;
   } catch {
-    // Keep current week fallback if listShiftWindows is not available.
-  }
-}
-
-async function loadRosterSlots(query) {
-  if (!props.admin || !auth.isAdmin || !auth.can("SCHEDULE_APPROVE")) return [];
-  // A filtered roster cannot establish that nobody is assigned.
-  if (query.maNhanVien || !auth.user.quyen?.includes("SYSTEM_CONFIG")) return closedToday;
-  try {
-    const res = await adminConfigService.getSlots({
-      tuNgay: query.tuNgay,
-      denNgay: addDays(query.tuNgay, rosterSpanDays.value - 1),
-    });
-    if (!res.success || !Array.isArray(res.data)) return [];
-    return res.data.filter((slot) => slot.moNhanKhach === false ||
-      (Number.isInteger(slot.slotDaDat) && Number.isInteger(slot.phutDaGiu)));
-  } catch {
-    return [];
-  }
-}
-
-async function loadSchedule() {
-  const load = ++scheduleLoad;
-  openSlots.value = [];
-  loading.value = true;
-  error.value = "";
-  try {
-    const queryDenNgay =
-      props.admin && auth.can("SCHEDULE_APPROVE")
-        ? addDays(boardRange.value.tuNgay, rosterSpanDays.value - 1) > boardRange.value.denNgay
-          ? addDays(boardRange.value.tuNgay, rosterSpanDays.value - 1)
-          : boardRange.value.denNgay
-        : boardRange.value.denNgay;
-
-    const query = { tuNgay: boardRange.value.tuNgay, denNgay: queryDenNgay };
-    if (props.admin && auth.isAdmin && Number.isInteger(filterEmployeeId.value) && filterEmployeeId.value > 0) {
-      query.maNhanVien = filterEmployeeId.value;
-    }
-    const [res, slots] = await Promise.all([scheduleService.getWorkSchedule(query), loadRosterSlots(query)]);
-    if (load !== scheduleLoad) return;
-    if (!res.success) throw res;
-    openSlots.value = slots;
-    items.value = res.data ?? [];
-    if (!boardDays.value.includes(selectedCell.value.ngay)) {
-      selectedCell.value = {
-        ngay: items.value[0]?.ngay ?? boardRange.value.tuNgay,
-        maCa: items.value[0]?.maCa ?? shiftRows.value[0]?.maCa ?? 1,
-      };
-    }
-  } catch (e) {
-    if (load === scheduleLoad) error.value = e.message || "Không tải được lịch làm việc.";
+    if (id !== windowsLoad) return;
+    windows.value = [];
+    windowsError.value = true;
   } finally {
-    if (load === scheduleLoad) loading.value = false;
+    if (id === windowsLoad) windowsReady.value = true;
   }
 }
 
-async function reloadAll() {
-  await loadWindows();
-  await loadSchedule();
+async function readSchedule(query) {
+  const res = await scheduleService.getWorkSchedule({ ...query });
+  if (!res.success || !Array.isArray(res.data)) throw res;
+  return props.admin ? res.data : res.data.filter(r => r.maNhanVien === auth.user?.maNhanVien);
 }
 
-function toVietnamIso(localDateTime) {
-  return localDateTime.length === 16 ? `${localDateTime}:00+07:00` : localDateTime;
-}
-
-async function submitWindow() {
-  if (busy.value) return;
-  error.value = "";
-  message.value = "";
+async function loadUpcoming() {
+  const id = ++upcomingLoad;
   try {
-    const res = await windowCmd.run(
-      {
-        tuNgay: windowForm.value.tuNgay,
-        denNgay: windowForm.value.denNgay,
-        moAt: toVietnamIso(windowForm.value.moAt),
-        dongAt: toVietnamIso(windowForm.value.dongAt),
-      },
-      scheduleService.createShiftWindow,
-    );
-    showWindowForm.value = false;
-    message.value = "Đã mở đợt đăng ký ca.";
-    if (res?.data?.maDot) {
-      if (!windows.value.some((w) => w.maDot === res.data.maDot)) windows.value.push(res.data);
-      await selectWindow(res.data);
-    } else {
-      await reloadAll();
+    const [rows, slots] = await readPair(upcomingRange.value, addDays(clock.value.today, 30));
+    if (id !== upcomingLoad) return;
+    upcomingSlots.value = slots;
+    upcoming.value = rows;
+    upcomingError.value = false;
+  } catch {
+    if (id === upcomingLoad) upcomingError.value = true;
+  } finally {
+    if (id === upcomingLoad) upcomingReady.value = true;
+  }
+}
+
+function retryUpcoming() {
+  if (shiftsError.value) loadShifts();
+  if (upcomingError.value) loadUpcoming();
+}
+
+async function loadHolidays(period) {
+  const id = ++holidayLoad;
+  const today = clock.value.today;
+  const limit = addDays(today, 90);
+  const tuNgay = period.tuNgay < today ? today : period.tuNgay;
+  const denNgay = period.denNgay > limit ? limit : period.denNgay;
+  let unknown = period.denNgay > limit;
+  let rows = [];
+  if (tuNgay <= denNgay) {
+    try {
+      const res = await catalogService.getStayAvailability({ tuNgay, denNgay });
+      if (!res.success || !Array.isArray(res.data)) throw res;
+      rows = res.data;
+    } catch {
+      unknown = true;
     }
-  } catch (e) {
-    error.value = e.message || "Không thể tạo đợt đăng ký ca.";
+  }
+  if (id !== holidayLoad) return;
+  holidays.value = new Set(rows.filter(r => r.ngayNghi).map(r => r.ngay));
+  holidaysUnknown.value = unknown;
+}
+
+async function loadVisible() {
+  const id = ++visibleLoad;
+  loadHolidays(range.value);
+  try {
+    const [rows, slots] = await readPair(range.value);
+    if (id !== visibleLoad) return;
+    visibleSlots.value = slots;
+    visible.value = rows;
+    visibleError.value = false;
+  } catch {
+    if (id === visibleLoad) visibleError.value = true;
   }
 }
 
-async function registerSelectedCell() {
-  if (busy.value) return;
-  error.value = "";
-  message.value = "";
-  try {
-    await registerCmd.run(
-      { ngay: selectedCell.value.ngay, maCa: Number(selectedCell.value.maCa) },
-      scheduleService.registerShift,
-    );
-    message.value = "Đã gửi yêu cầu đăng ký ca.";
-    await loadSchedule();
-  } catch (e) {
-    error.value = e.message || "Không thể đăng ký ca.";
+function monthStart(date, delta = 0) {
+  const [year, month] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1 + delta, 1)).toISOString().slice(0, 10);
+}
+
+function showPeriod(date, mode = calendarView.value) {
+  if (locked.value) return;
+  const tuNgay = mode === "month" ? monthStart(date) : weekDays(date)[0];
+  const denNgay = mode === "month" ? addDays(monthStart(date, 1), -1) : addDays(tuNgay, span.value - 1);
+  if (range.value?.tuNgay !== tuNgay || range.value?.denNgay !== denNgay) {
+    if (pane.value?.kind === "detail") closePane();
+    visibleSlots.value = null;
+    visible.value = null;
+    visibleError.value = holidaysUnknown.value = false;
+    holidays.value = new Set();
+    message.value = "";
+  }
+  selectedDay.value = tuNgay;
+  calendarView.value = mode;
+  range.value = { tuNgay, denNgay };
+  return loadVisible();
+}
+
+function changeView(mode) {
+  if (mode === calendarView.value) return;
+  const { tuNgay, denNgay } = range.value;
+  const today = clock.value.today;
+  showPeriod(today >= tuNgay && today <= denNgay ? today : tuNgay, mode);
+}
+
+function movePeriod(delta) {
+  const date = range.value.tuNgay;
+  showPeriod(calendarView.value === "month" ? monthStart(date, delta) : addDays(date, delta * 7));
+}
+
+async function startStaff() {
+  resetAll();
+  if (!canView.value) return;
+  const current = scope;
+  clock.value = clockAt();
+  await Promise.all([loadShifts(), loadWindows(), loadUpcoming()]);
+  if (current !== scope) return;
+  const open = windows.value.filter(w => registrationState(w, clock.value.ms) === "OPEN");
+  if (open.length) {
+    await loadHolidays({
+      tuNgay: open.map(w => w.tuNgay).sort()[0],
+      denNgay: open.map(w => w.denNgay).sort().at(-1),
+    });
+  }
+  if (current !== scope) return;
+  const first = defaultStaffWeek(cellInput(upcoming.value));
+  initializing.value = false;
+  showPeriod(first);
+}
+
+function tick() {
+  const previous = clock.value.today;
+  clock.value = clockAt();
+  if (clock.value.today === previous || !canView.value) return;
+  if (initializing.value) return startStaff();
+  loadShifts();
+  if (!props.admin || canManage.value) loadUpcoming();
+  loadVisible();
+}
+
+function removeReg(maDangKy) {
+  for (const list of [visible, upcoming]) {
+    if (list.value) list.value = list.value.filter(r => r.maDangKy !== maDangKy);
   }
 }
 
-function openRejectDialog(item) {
-  rejectTarget.value = item;
-  rejectDialogOpen.value = true;
-}
-
-async function confirmReject(reasonText) {
-  if (!rejectTarget.value) return;
-  const target = rejectTarget.value;
-  rejectDialogOpen.value = false;
-  rejectTarget.value = null;
-  await decide(target, "REJECT", reasonText);
-}
-
-async function decide(item, quyetDinh, explicitReason) {
-  if (busy.value) return;
-  const lyDo =
-    quyetDinh === "REJECT"
-      ? (explicitReason ?? window.prompt("Lý do từ chối (tùy chọn):") ?? undefined)
-      : undefined;
-  error.value = "";
-  message.value = "";
-  try {
-    await decideCmd.run({ maDangKy: item.maDangKy, quyetDinh, lyDo }, scheduleService.decideShiftRegistration);
-    message.value = quyetDinh === "APPROVE" ? "Đã duyệt ca làm việc." : "Đã từ chối yêu cầu ca.";
-    await loadSchedule();
-  } catch (e) {
-    error.value = e.message || "Không thể xử lý đăng ký ca.";
+function upsertReg(reg) {
+  const old = [...(visible.value ?? []), ...upcoming.value].find(r => r.maDangKy === reg.maDangKy);
+  const row = { ...reg, tenNhanVien: reg.tenNhanVien ?? old?.tenNhanVien,
+    soPetDuocGan: reg.soPetDuocGan ?? old?.soPetDuocGan };
+  removeReg(reg.maDangKy);
+  for (const [list, period] of [[visible, range.value], [upcoming, upcomingRange.value]]) {
+    if (list.value && period.tuNgay <= reg.ngay && reg.ngay <= period.denNgay) list.value.push(row);
   }
 }
 
-function openWithdrawal(item) {
-  error.value = "";
-  message.value = "";
-  withdrawTarget.value = item;
+function runCommand(action) {
+  if (locked.value) return false;
+  pendingCommand = action;
+  return sendPending();
 }
 
-async function cancelRegistration(item, reason) {
-  if (busy.value) return;
-  const lyDo = props.admin ? (window.prompt("Lý do hủy ca (tùy chọn):") ?? undefined) : reason || undefined;
-  error.value = "";
-  message.value = "";
+function retryCommand() {
+  if (sending.value || !uncertain.value || !pendingCommand) return false;
+  return sendPending();
+}
+
+async function sendPending() {
+  const current = scope;
+  const { fields, send, apply, success, focusId, refreshWindows, dismiss } = pendingCommand;
+  message.value = commandError.value = "";
+  let response;
   try {
-    await cancelCmd.run({ maDangKy: item.maDangKy, lyDo }, scheduleService.cancelShiftRegistration);
-    withdrawTarget.value = null;
-    message.value = props.admin ? "Đã hủy ca làm việc. Nhân viên có thể yêu cầu lại." : "Đã hủy yêu cầu ca đang chờ.";
-    await loadSchedule();
-  } catch (e) {
-    if (!props.admin && !cancelUncertain.value) {
-      withdrawTarget.value = null;
-      await loadSchedule();
+    response = await command.run(fields, send);
+  } catch (error) {
+    if (scope !== current || error.errorCode === "COMMAND_SCOPE_CHANGED") return false;
+    if (uncertain.value) {
+      commandError.value = "Chưa rõ kết quả. " + (error.message || "");
+      return false;
     }
-    error.value = e.message || "Không thể hủy đăng ký ca.";
+    commandError.value = error.message || "Không thể xử lý yêu cầu.";
   }
-}
-
-function openTransfer(item) {
-  transferTarget.value = item;
-  transferForm.value = { ngay: item.ngay, maCa: item.maCa, lyDo: "" };
-}
-
-async function submitTransfer() {
-  if (!transferTarget.value || busy.value) return;
-  error.value = "";
-  message.value = "";
-  try {
-    await transferCmd.run(
-      {
-        maDangKy: transferTarget.value.maDangKy,
-        ngay: transferForm.value.ngay,
-        maCa: Number(transferForm.value.maCa),
-        lyDo: transferForm.value.lyDo.trim(),
-      },
-      scheduleService.transferShiftRegistration,
-    );
-    transferTarget.value = null;
-    message.value = "Đã điều chuyển ca làm việc.";
-    await loadSchedule();
-  } catch (e) {
-    error.value = e.message || "Không thể điều chuyển ca.";
+  if (current !== scope) return false;
+  if (response) {
+    apply(response.data);
+    message.value = success;
   }
+  pendingCommand = null;
+  sendingKey.value = "";
+  if (confirmTarget.value) closeConfirmation();
+  if (response && dismiss) closePane();
+  await Promise.all([loadVisible(), loadUpcoming(), refreshWindows && loadWindows()]);
+  if (current !== scope) return false;
+  await nextTick();
+  if (response && pane.value?.kind === "queue" && focusId) {
+    const next = document.querySelector('[data-testid="' + focusId + '"]');
+    (next ?? paneTitle.value)?.focus();
+  }
+  return current === scope && Boolean(response);
 }
 
-onMounted(async () => {
-  await loadShiftMetadata();
-  await loadWindows();
-  await loadSchedule();
+function registerShift(ngay, maCa) {
+  if (locked.value || !canView.value) return;
+  const shift = allShifts.value.find(s => s.maCa === maCa);
+  if (!shift || !["REGISTER", "DUTY"].includes(cells.value[ngay]?.[maCa]?.kind)) return;
+  sendingKey.value = ngay + "-" + maCa;
+  return runCommand({
+    fields: { ngay, maCa }, send: scheduleService.registerShift, apply: upsertReg,
+    success: `Đã đăng ký ${shiftText(shift)} ${dayText(ngay)}, chờ duyệt`,
+  });
+}
+
+function explainRejection() {
+  commandError.value = "";
+  message.value = "Bạn không thể đăng ký lại ca này. Hãy chọn ca khác hoặc liên hệ quản lý.";
+}
+
+function ask(kind, reg) {
+  if (locked.value || confirmTarget.value) return;
+  if (kind === "withdraw" ? props.admin || reg.maNhanVien !== auth.user?.maNhanVien : !canManage.value) return;
+  returnFocus = document.activeElement;
+  commandError.value = message.value = "";
+  confirmTarget.value = { kind, reg };
+}
+
+function closeConfirmation() {
+  confirmTarget.value = null;
+  const button = returnFocus;
+  returnFocus = null;
+  nextTick(() => button?.focus());
+}
+
+function shiftLabel(reg) {
+  const shift = allShifts.value.find(s => s.maCa === reg.maCa);
+  return shift ? shiftText(shift) : "ca chưa rõ";
+}
+
+const dialog = computed(() => {
+  const { kind, reg } = confirmTarget.value;
+  const when = shiftLabel(reg) + " " + dayText(reg.ngay);
+  const who = reg.tenNhanVien || "Nhân viên";
+  if (kind === "reject") return {
+    title: "Từ chối yêu cầu đăng ký ca", reason: "Lý do từ chối", action: "Xác nhận từ chối",
+    description: `Từ chối ${when} của ${who}? Nếu từ chối, nhân viên không thể đăng ký lại ca này.`,
+  };
+  if (kind === "cancel") {
+    const slot = detailSlot.value;
+    const warn = reg.trangThai === "APPROVED" && !coworkers.value.length &&
+      (slot?.slotDaDat > 0 || slot?.phutDaGiu > 0);
+    const title = reg.trangThai === "APPROVED" ? "Hủy ca này" : "Hủy yêu cầu";
+    return { title, action: title, reason: "Lý do hủy ca",
+      description: `Hủy ${when} của ${who}?` + (warn ? " Ca này đã có khách và chỉ có một người được duyệt." : "") };
+  }
+  let description = "Rút yêu cầu " + when + "?";
+  const shift = allShifts.value.find(s => s.maCa === reg.maCa);
+  if (!shiftsError.value && shift) {
+    const mine = (visible.value ?? []).filter(r => r.maDangKy !== reg.maDangKy);
+    const { kind } = staffCell({ ...cellInput(mine), ngay: reg.ngay, shift });
+    if (!["REGISTER", "DUTY"].includes(kind)) {
+      description += " Ca này hiện không mở đăng ký. Nếu rút, bạn chỉ có thể đăng ký lại khi ca được mở lại.";
+    }
+  }
+  return { title: "Rút yêu cầu ca", action: "Xác nhận rút ca", reason: "Lý do rút ca", description };
+});
+
+function confirmAction(reason) {
+  if (uncertain.value) return retryCommand();
+  const { kind, reg } = confirmTarget.value;
+  if (kind === "reject") return decide(reg, "REJECT", reason);
+  if (kind === "cancel" && !canManage.value) return;
+  return runCommand({
+    fields: { maDangKy: reg.maDangKy, lyDo: reason || undefined },
+    send: scheduleService.cancelShiftRegistration,
+    apply: () => removeReg(reg.maDangKy), dismiss: kind === "cancel",
+    success: kind === "withdraw" ? "Đã rút yêu cầu ca." : "Đã hủy ca làm việc.",
+  });
+}
+
+function approve(reg) {
+  if (!allShifts.value.find(s => s.maCa === reg.maCa)?.inactive) return decide(reg, "APPROVE");
+}
+
+function decide(reg, quyetDinh, lyDo) {
+  if (!canManage.value) return;
+  const index = queue.value.findIndex(r => r.maDangKy === reg.maDangKy);
+  const next = queue.value[index + 1] ?? queue.value[index - 1];
+  const inactive = next && allShifts.value.find(s => s.maCa === next.maCa)?.inactive;
+  const verb = quyetDinh === "APPROVE" ? "Đã duyệt" : "Đã từ chối";
+  return runCommand({
+    fields: { maDangKy: reg.maDangKy, quyetDinh, ...(lyDo ? { lyDo } : {}) },
+    send: scheduleService.decideShiftRegistration, apply: upsertReg,
+    focusId: next ? (inactive ? "reject-" : "approve-") + next.maDangKy : "pane-title",
+    dismiss: pane.value?.kind === "detail",
+    success: `${verb} ${shiftLabel(reg)} ${shortDate(reg.ngay)} của ${reg.tenNhanVien || "Nhân viên"}`,
+  });
+}
+
+function moveShift(fields) {
+  if (!canManage.value || fields.maDangKy !== detail.value?.maDangKy) return;
+  const { tenNhanVien } = detail.value;
+  return runCommand({
+    fields, send: scheduleService.transferShiftRegistration, dismiss: true, success: "Đã chuyển ca.",
+    apply(row) {
+      removeReg(fields.maDangKy);
+      upsertReg({ ...row, tenNhanVien });
+    },
+  });
+}
+
+function createWindow(fields) {
+  if (!canManage.value) return;
+  return runCommand({
+    fields, send: scheduleService.createShiftWindow, refreshWindows: true, dismiss: true,
+    apply: row => { windows.value.push(row); }, success: "Đã mở đợt đăng ký.",
+  });
+}
+
+watch(() => [props.admin, auth.user?.maNhanVien, auth.user?.vaiTro, auth.user?.quyen?.join(","), canView.value],
+  startCalendar, { flush: "sync" });
+
+onMounted(() => {
+  timer = setInterval(tick, 60000);
+  media?.addEventListener("change", resize);
+  document.addEventListener("keydown", handleEscape);
+  startCalendar();
+});
+onUnmounted(() => {
+  clearInterval(timer);
+  media?.removeEventListener("change", resize);
+  document.removeEventListener("keydown", handleEscape);
+  resetAll();
 });
 </script>
+
+<style scoped>
+.schedule button { min-height: 44px; min-width: 44px; transition: background-color 180ms, color 180ms; }
+.schedule button[aria-pressed=true] { background: #fff7ed; border-color: #c2410c; color: #9a3412; box-shadow: 0 1px 4px #78350f20; }
+.schedule button:enabled:hover { background: #fff7ed; color: #9a3412; }
+.schedule button:focus-visible { outline: 2px solid #9a3412; outline-offset: 2px; }
+.schedule [role=alert] { color: #9f1239; }
+.schedule nav button { padding-inline: 10px; }
+@media (prefers-reduced-motion: reduce) { .schedule button { transition: none; } }
+.schedule { overflow-wrap: anywhere; }
+.schedule .btn { white-space: normal; }
+.roster-layout { display: flex; align-items: flex-start; gap: 16px; }
+.roster-layout > div:first-child { flex: 1; }
+.sidebar { width: min(36%, 380px); flex: none; position: sticky; top: 1rem; max-height: 84dvh; overflow: auto; background: white; border: 1px solid #e7e5e4; border-radius: 16px; }
+.schedule-pane { padding: 16px; overflow-wrap: anywhere; color: #1e293b; }
+.schedule-pane > div:first-child { margin-bottom: 12px; }
+.schedule-pane :deep(button), .schedule-pane :deep(summary) { min-height: 44px; }
+.schedule-pane :deep(button:focus-visible), .schedule-pane h3:focus { outline: 2px solid #9a3412; outline-offset: 2px; }
+@media (max-width: 900px) {
+  .sidebar { position: fixed; inset: 0; z-index: 900; width: 100%; max-height: 100dvh; border-radius: 0; }
+}
+.schedule .btn-primary, .schedule-pane :deep(.btn-primary) { background: #c2410c; color: white; }
+.schedule .btn-primary:enabled:hover, .schedule-pane :deep(.btn-primary:enabled:hover) { background: #9a3412; color: white; }
+:global(.schedule-confirm .p-dialog-close-button) { min-height: 44px; min-width: 44px; }
+:global(.schedule-confirm .btn-primary) { background: #be123c !important; }
+@media (prefers-reduced-motion: reduce) {
+  .schedule-pane :deep(button), .schedule :deep(button) { transition: none; transform: none; }
+}
+</style>

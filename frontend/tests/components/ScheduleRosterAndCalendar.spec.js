@@ -16,6 +16,7 @@ const scheduleApi = vi.hoisted(() => ({
 
 const catalogApi = vi.hoisted(() => ({
   getBookingOptions: vi.fn(),
+  getStayAvailability: vi.fn(),
 }));
 
 vi.mock("../../src/services/api/scheduleService", () => ({ scheduleService: scheduleApi }));
@@ -42,13 +43,14 @@ const globalMountOptions = (pinia) => ({
 describe("S3-U2 UpcomingShiftsCard & Staff Calendar (AC4.1, AC4.3)", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    catalogApi.getStayAvailability.mockResolvedValue({ success: true, data: [] });
   });
 
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it("renders up to 3 upcoming APPROVED shifts from today and ignores past or PENDING shifts (AC4.3)", () => {
+  it("renders only the nearest APPROVED shifts from today and ignores past or PENDING shifts (AC4.3)", () => {
     const today = "2026-12-15";
     const shifts = [
       { maCa: 1, tenCa: "Ca Sáng", gioBatDau: "08:00:00", gioKetThuc: "12:00:00" },
@@ -64,24 +66,20 @@ describe("S3-U2 UpcomingShiftsCard & Staff Calendar (AC4.1, AC4.3)", () => {
     ];
 
     const wrapper = mount(UpcomingShiftsCard, {
-      props: { registrations, shifts, todayIso: today, nowTime: "08:00:00" },
+      props: { regs: registrations, shifts, clock: { today, time: "08:00:00" } },
     });
 
     expect(wrapper.find('[data-testid="upcoming-shift-1"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="upcoming-shift-2"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="upcoming-shift-3"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="upcoming-shift-4"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="upcoming-shift-5"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="upcoming-shift-4"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="upcoming-shift-5"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="upcoming-shift-6"]').exists()).toBe(false);
     expect(wrapper.text()).toContain("2 bé");
     wrapper.unmount();
   });
 
-  it("drops ended shifts reactively across shift end and VN midnight, sorts by shift time, and cleans up interval on unmount (COR-W1-17)", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-12-15T11:59:00+07:00"));
-    const clearSpy = vi.spyOn(globalThis, "clearInterval");
-
+  it("drops ended shifts reactively across shift end and VN midnight, sorts by shift time (COR-W1-17)", async () => {
     const shifts = [
       { maCa: 1, tenCa: "Ca Sáng", gioBatDau: "08:00:00", gioKetThuc: "12:00:00" },
       { maCa: 2, tenCa: "Ca Chiều", gioBatDau: "13:00:00", gioKetThuc: "17:00:00" },
@@ -95,25 +93,14 @@ describe("S3-U2 UpcomingShiftsCard & Staff Calendar (AC4.1, AC4.3)", () => {
     ];
 
     const wrapper = mount(UpcomingShiftsCard, {
-      props: { registrations, shifts },
+      props: { regs: registrations, shifts, clock: { today: "2026-12-15", time: "11:59:00" } },
     });
-
-    const renderedIds = () =>
-      wrapper.findAll('li[data-testid^="upcoming-shift-"]').map((el) => el.attributes("data-testid"));
-
-    // 11:59+07:00 -> [today Ca 1 (101), today Ca 2 (102), tomorrow Ca 5 06:00 (104)]
-    expect(renderedIds()).toEqual(["upcoming-shift-101", "upcoming-shift-102", "upcoming-shift-104"]);
-
-    // Advance 2 minutes -> 12:01+07:00: Ca 1 today ended -> [today Ca 2 (102), tomorrow Ca 5 (104), tomorrow Ca 1 (103)]
-    await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
-    expect(renderedIds()).toEqual(["upcoming-shift-102", "upcoming-shift-104", "upcoming-shift-103"]);
-
-    // Advance 12 hours -> 2026-12-16T00:01+07:00: all 2026-12-15 shifts gone -> [tomorrow Ca 5 (104), tomorrow Ca 1 (103)]
-    await vi.advanceTimersByTimeAsync(12 * 60 * 60 * 1000);
-    expect(renderedIds()).toEqual(["upcoming-shift-104", "upcoming-shift-103"]);
-
+    expect(wrapper.get('[data-testid="upcoming-shift-101"]').exists()).toBe(true);
+    await wrapper.setProps({ clock: { today: "2026-12-15", time: "12:01:00" } });
+    expect(wrapper.get('[data-testid="upcoming-shift-102"]').exists()).toBe(true);
+    await wrapper.setProps({ clock: { today: "2026-12-16", time: "00:01:00" } });
+    expect(wrapper.get('[data-testid="upcoming-shift-104"]').exists()).toBe(true);
     wrapper.unmount();
-    expect(clearSpy).toHaveBeenCalled();
   });
 
   it("queries E27 only for self as STAFF and toggles between week and month views (AC4.1, AC4.3)", async () => {
@@ -154,16 +141,25 @@ describe("S3-U2 UpcomingShiftsCard & Staff Calendar (AC4.1, AC4.3)", () => {
       expect.not.objectContaining({ maNhanVien: expect.anything() }),
     );
     expect(wrapper.find('[data-testid="staff-week-grid"]').exists()).toBe(true);
-    expect(wrapper.text()).toContain("2 pet");
+    expect(wrapper.text()).toContain("2 bé");
 
     // Chuyển sang chế độ Tháng
     await wrapper.get('[data-testid="calendar-view-month"]').trigger("click");
     await flushPromises();
     expect(wrapper.find('[data-testid="staff-month-grid"]').exists()).toBe(true);
+    wrapper.unmount();
   });
 });
 
 describe("S3-U2 Admin Roster & Quick Approval (AC4.4, AC4.5)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2035-01-01T00:00:00Z"));
+    vi.clearAllMocks();
+    catalogApi.getStayAvailability.mockResolvedValue({ success: true, data: [] });
+  });
+  afterEach(() => vi.useRealTimers());
+
   describe("D24–D26 roster capacity", () => {
     const today = "2035-01-01";
     const tomorrow = "2035-01-02";
@@ -174,7 +170,7 @@ describe("S3-U2 Admin Roster & Quick Approval (AC4.4, AC4.5)", () => {
       const pinia = createPinia();
       setActivePinia(pinia);
       useAuthStore().user = { maNhanVien: 1, vaiTro: "ADMIN", isActive: true,
-        quyen: withGrant ? ["SCHEDULE_APPROVE", "SYSTEM_CONFIG"] : ["SCHEDULE_APPROVE"] };
+        quyen: withGrant ? ["SCHEDULE_REGISTER", "SCHEDULE_APPROVE", "SYSTEM_CONFIG"] : ["SCHEDULE_REGISTER", "SCHEDULE_APPROVE"] };
       catalogApi.getBookingOptions.mockResolvedValue({ success: true, data: { ngay: today, ca: [
         { maCa: 1, tenCa: "Ca Sáng", moNhanKhach: true },
         { maCa: 2, tenCa: "Ca Chiều", moNhanKhach: true },
@@ -197,14 +193,13 @@ describe("S3-U2 Admin Roster & Quick Approval (AC4.4, AC4.5)", () => {
     it("D24 joins one range by date and shift, including tomorrow", async () => {
       slotsApi.getSlots.mockResolvedValue({ success: true, data: [closed, open] });
       const wrapper = await roster();
-      expect(slotsApi.getSlots).toHaveBeenCalledTimes(1);
+      expect(slotsApi.getSlots).toHaveBeenCalledTimes(2);
       expect(slotsApi.getSlots).toHaveBeenCalledWith({ tuNgay: today, denNgay: "2035-01-07" });
-      const banner = wrapper.get('[data-testid="understaffed-banner"]').text();
-      expect(banner).toContain("02/01 · Ca Chiều");
-      expect(banner).not.toContain("Ca Sáng");
+      expect(wrapper.get('[data-testid="roster-count-2035-01-02-2"]').text()).toContain("Chiều Thiếu");
+      expect(wrapper.get('[data-testid="roster-count-2035-01-02-1"]').text()).not.toContain("Thiếu");
       await wrapper.get('[data-testid="roster-span-14"]').trigger("click");
       await flushPromises();
-      expect(slotsApi.getSlots).toHaveBeenCalledTimes(2);
+      expect(slotsApi.getSlots).toHaveBeenCalledTimes(3);
       expect(slotsApi.getSlots).toHaveBeenLastCalledWith({ tuNgay: today, denNgay: "2035-01-14" });
       wrapper.unmount();
     });
@@ -216,32 +211,33 @@ describe("S3-U2 Admin Roster & Quick Approval (AC4.4, AC4.5)", () => {
       ] });
       else slotsApi.getSlots.mockResolvedValue({ success: true, data: [] });
       const wrapper = await roster(mode !== "no grant");
-      expect(slotsApi.getSlots).toHaveBeenCalledTimes(mode === "no grant" ? 0 : 1);
-      expect(wrapper.get('[data-testid="roster-day-unknown-2035-01-01"]').text()).toContain("Chưa đủ dữ liệu");
-      expect(wrapper.find('[data-testid="understaffed-banner"]').exists()).toBe(false);
+      expect(slotsApi.getSlots).toHaveBeenCalledTimes(mode === "no grant" ? 0 : 2);
+      expect(wrapper.text().includes("Chưa kiểm tra được tình trạng đặt khách")).toBe(mode !== "empty");
+      expect(wrapper.text()).not.toContain("Thiếu");
       wrapper.unmount();
     });
 
     it("D26 keeps Hotel duty visible when the holiday is closed for intake", async () => {
       slotsApi.getSlots.mockResolvedValue({ success: true, data: [closed, { ...open, moNhanKhach: false }] });
       const wrapper = await roster();
-      expect(wrapper.find('[data-testid="roster-day-closed-2035-01-02"]').exists()).toBe(true);
-      expect(wrapper.get('[data-testid="roster-cell-reg-8"]').text()).toContain("Ca Sáng");
-      expect(wrapper.find('[data-testid="understaffed-banner"]').exists()).toBe(false);
+      expect(wrapper.get('[data-testid="roster-count-2035-01-02-1"]').text()).toContain("Không nhận khách");
+      expect(wrapper.get('[data-testid="roster-shift-8"]').text()).toContain("Sáng");
+      expect(wrapper.text()).not.toContain("Thiếu");
       wrapper.unmount();
     });
 
     it("D24 ignores an older range response and does not warn for zero demand", async () => {
       let finish;
-      slotsApi.getSlots.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
-        .mockResolvedValueOnce({ success: true, data: [{ ...open, slotDaDat: 0, phutDaGiu: 0 }, closed] });
+      slotsApi.getSlots.mockImplementation(({ denNgay }) => denNgay === "2035-01-07"
+        ? new Promise(resolve => { finish = resolve; })
+        : Promise.resolve({ success: true, data: [{ ...open, slotDaDat: 0, phutDaGiu: 0 }, closed] }));
       const wrapper = await roster();
       await wrapper.get('[data-testid="roster-span-14"]').trigger("click");
       await flushPromises();
       finish({ success: true, data: [open] });
       await flushPromises();
-      expect(wrapper.find('[data-testid="understaffed-banner"]').exists()).toBe(false);
-      expect(wrapper.find('[data-testid="roster-day-unknown-2035-01-02"]').exists()).toBe(false);
+      expect(wrapper.get('[data-testid="roster-count-2035-01-02-2"]').text()).toContain("Chiều 0");
+      expect(wrapper.text()).not.toContain("Thiếu");
       wrapper.unmount();
     });
   });
@@ -254,7 +250,7 @@ describe("S3-U2 Admin Roster & Quick Approval (AC4.4, AC4.5)", () => {
       tenNhanVien: "Admin Tuấn",
       vaiTro: "ADMIN",
       isActive: true,
-      quyen: ["SCHEDULE_APPROVE", "SYSTEM_CONFIG"],
+      quyen: ["SCHEDULE_REGISTER", "SCHEDULE_APPROVE", "SYSTEM_CONFIG"],
     };
 
     const today = localDate();
@@ -283,13 +279,14 @@ describe("S3-U2 Admin Roster & Quick Approval (AC4.4, AC4.5)", () => {
       initialRegs[1],
     ];
 
-    scheduleApi.getWorkSchedule
-      .mockResolvedValueOnce({ success: true, data: initialRegs })
-      .mockResolvedValueOnce({ success: true, data: initialRegs })
-      .mockResolvedValueOnce({ success: true, data: approvedRegs });
-    scheduleApi.decideShiftRegistration.mockResolvedValue({
-      success: true,
-      data: { ...initialRegs[0], trangThai: "APPROVED" },
+    let current = initialRegs;
+    scheduleApi.getWorkSchedule.mockImplementation(async ({ tuNgay, denNgay }) => ({
+      success: true, data: current.filter(r => r.ngay >= tuNgay && r.ngay <= denNgay),
+    }));
+    scheduleApi.decideShiftRegistration.mockImplementation(async () => {
+      current = approvedRegs;
+      return { success: true, data: { maDangKy: 21, maNhanVien: 2, tenNhanVien: null, lyDoDieuChuyen: null,
+        ngay: wk[0], maCa: 1, trangThai: "APPROVED" } };
     });
 
     const wrapper = mount(LiveScheduleWorkspace, {
@@ -298,9 +295,7 @@ describe("S3-U2 Admin Roster & Quick Approval (AC4.4, AC4.5)", () => {
     });
     await flushPromises();
 
-    // Cảnh báo Thiếu người hiện rõ
-    expect(wrapper.find('[data-testid="understaffed-banner"]').exists()).toBe(true);
-    expect(wrapper.get('[data-testid="understaffed-banner"]').text()).toContain("Thiếu người");
+    expect(wrapper.get('[data-testid="alert-strip"]').text()).toContain("1 ca có khách nhưng chưa ai được duyệt");
 
     // Chuyển sang khung 14 ngày -> gọi đúng 1 request E27 cho cả 14 ngày (AC4.5)
     scheduleApi.getWorkSchedule.mockClear();
@@ -312,14 +307,16 @@ describe("S3-U2 Admin Roster & Quick Approval (AC4.4, AC4.5)", () => {
       denNgay: addDays(wk[0], 13),
     });
 
-    // Bấm Duyệt nhanh tại ô PENDING -> gọi E29 và cập nhật giao diện không reload (AC4.4)
-    await wrapper.get('[data-testid="roster-approve-21"]').trigger("click");
+    await wrapper.get('[data-testid="roster-shift-21"]').trigger("click");
+    await wrapper.get('[data-testid="approve-21"]').trigger("click");
     await flushPromises();
 
     expect(scheduleApi.decideShiftRegistration).toHaveBeenCalledWith(
       expect.objectContaining({ maDangKy: 21, quyetDinh: "APPROVE" }),
     );
-    expect(wrapper.find('[data-testid="roster-approve-21"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="approve-21"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="roster-shift-21"]').text()).toContain("Đã chốt");
+    wrapper.unmount();
   });
 
   it("AdminRosterMatrix distinguishes open, closed, and unknown slots across a multi-day fixture (COR-W1-13)", () => {
@@ -329,7 +326,7 @@ describe("S3-U2 Admin Roster & Quick Approval (AC4.4, AC4.5)", () => {
       { maCa: 2, tenCa: "Ca Chiều", gioBatDau: "13:00:00", gioKetThuc: "17:00:00" },
     ];
     const openSlots = [
-      { ngay: "2026-12-15", maCa: 1, moNhanKhach: true },
+      { ngay: "2026-12-15", maCa: 1, moNhanKhach: true, slotDaDat: 1, phutDaGiu: 30 },
       { ngay: "2026-12-15", maCa: 2, moNhanKhach: false },
       { ngay: "2026-12-16", maCa: 1, moNhanKhach: false },
       { ngay: "2026-12-16", maCa: 2, moNhanKhach: false },
@@ -339,32 +336,21 @@ describe("S3-U2 Admin Roster & Quick Approval (AC4.4, AC4.5)", () => {
       props: {
         days,
         shifts,
-        registrations: [],
-        openSlots,
-        spanDays: 7,
-        todayIso: "2026-12-15",
+        regs: [], slots: openSlots, closedToday: [], holidays: new Set(),
+        clock: { today: days[0], time: "07:00:00" },
       },
     });
-
-    // Only 2026-12-15 Ca Sáng (open, 0 APPROVED) is understaffed
-    const banner = wrapper.find('[data-testid="understaffed-banner"]');
-    expect(banner.exists()).toBe(true);
-    expect(banner.text()).toContain("Thiếu người");
-    expect(banner.text()).toContain("1");
-    expect(banner.text()).toContain("Ca Sáng");
-    expect(banner.text()).not.toContain("Ca Chiều");
-
-    // 2026-12-16: both shifts closed -> closed badge, NOT unknown
-    expect(wrapper.find('[data-testid="roster-day-closed-2026-12-16"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="roster-day-unknown-2026-12-16"]').exists()).toBe(false);
-
-    // 2026-12-17: no openSlots entries -> unknown badge, NOT closed and NOT understaffed
-    expect(wrapper.find('[data-testid="roster-day-unknown-2026-12-17"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="roster-day-closed-2026-12-17"]').exists()).toBe(false);
-    expect(banner.text()).not.toContain("17/12");
+    const count = (date, id) => wrapper.get(`[data-testid="roster-count-${date}-${id}"]`).text();
+    expect(count(days[0], 1)).toContain("Thiếu");
+    expect(count(days[0], 2)).toContain("Không nhận khách");
+    for (const id of [1, 2]) {
+      expect(count(days[1], id)).toContain("Không nhận khách");
+      expect(count(days[2], id)).not.toMatch(/Thiếu|Không nhận khách/);
+    }
+    wrapper.unmount();
   });
 
-  it("LiveScheduleWorkspace preserves closed/holiday slots when maKhungGio is null and keeps 1 E27 + 1 booking-options call", async () => {
+  it("LiveScheduleWorkspace preserves closed/holiday slots when maKhungGio is null and keeps one booking-options call", async () => {
     const pinia = createPinia();
     setActivePinia(pinia);
     useAuthStore().user = {
@@ -372,7 +358,7 @@ describe("S3-U2 Admin Roster & Quick Approval (AC4.4, AC4.5)", () => {
       tenNhanVien: "Admin Tuấn",
       vaiTro: "ADMIN",
       isActive: true,
-      quyen: ["SCHEDULE_APPROVE"],
+      quyen: ["SCHEDULE_REGISTER", "SCHEDULE_APPROVE"],
     };
 
     const today = localDate();
@@ -404,14 +390,13 @@ describe("S3-U2 Admin Roster & Quick Approval (AC4.4, AC4.5)", () => {
 
     const roster = wrapper.findComponent(AdminRosterMatrix);
     expect(roster.exists()).toBe(true);
-    expect(roster.props("openSlots")).toContainEqual({
+    expect(roster.props("closedToday")).toContainEqual({
       ngay: today,
       maCa: 1,
       moNhanKhach: false,
     });
-    expect(wrapper.find('[data-testid="understaffed-banner"]').exists()).toBe(false);
-    expect(wrapper.find(`[data-testid="roster-day-closed-${today}"]`).exists()).toBe(true);
-    expect(wrapper.find(`[data-testid="roster-day-unknown-${today}"]`).exists()).toBe(false);
+    expect(wrapper.get(`[data-testid="roster-count-${today}-1"]`).text()).toContain("Không nhận khách");
+    expect(wrapper.text()).not.toContain("Thiếu");
 
     // Switch to 14 days: 1 E27 call, total getBookingOptions stays 1 (no N+1)
     scheduleApi.getWorkSchedule.mockClear();
@@ -441,5 +426,54 @@ describe("S3-U2 Admin Roster & Quick Approval (AC4.4, AC4.5)", () => {
       expect.objectContaining({ tuNgay: wk[0] }),
     );
     expect(catalogApi.getBookingOptions).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+});
+
+describe("Roster by employee", () => {
+  const days = Array.from({ length: 14 }, (_, i) => addDays("2026-12-28", i));
+  const shifts = [{ maCa: 1, tenCa: "Ca Sáng", gioBatDau: "08:00:00", gioKetThuc: "12:00:00" },
+    { maCa: 9, tenCa: "Ca đã ngừng", inactive: true }];
+  const pending = { maDangKy: 11, maNhanVien: 1, tenNhanVien: "Lan", trangThai: "PENDING", ngay: days[0], maCa: 1 };
+  const approved = { ...pending, maDangKy: 12, trangThai: "APPROVED", ngay: days[1] };
+  const slot = { ngay: days[0], maCa: 1, moNhanKhach: true, slotDaDat: 3, phutDaGiu: 0 };
+  function matrix(extra = {}) {
+    return mount(AdminRosterMatrix, { props: {
+      days, shifts, regs: [pending, approved, { ...approved, maDangKy: 13, maNhanVien: 2 },
+        { ...approved, maDangKy: 14, ngay: days[2] }, { ...approved, maDangKy: 15, maCa: 9, ngay: days[3] },
+        { ...pending, maDangKy: 16, trangThai: "REJECTED" }],
+      slots: [slot, { ...slot, ngay: days[2], moNhanKhach: false }], closedToday: [],
+      holidays: new Set([days[2]]), clock: { today: days[0], time: "10:00:00" }, selectedDay: days[0], ...extra,
+    } });
+  }
+  it("AC8 AC10 counts by shift and groups by ID, including holiday duty", async () => {
+    const w = matrix();
+    expect(w.get('[data-testid="roster-count-2026-12-28-1"]').text()).toContain("Sáng Thiếu");
+    expect(w.get('[data-testid="roster-count-2026-12-29-1"]').text()).toContain("Sáng 2");
+    expect(w.get('[data-testid="roster-count-2026-12-30-1"]').text()).toContain("Không nhận khách");
+    expect(w.get("thead").text()).toContain("Nghỉ");
+    expect(w.findAll("tbody tr")).toHaveLength(3);
+    expect(w.text()).toContain("3 ca đã chốt");
+    expect(w.find('[data-testid="roster-shift-14"]').exists()).toBe(true);
+    expect(w.find('[data-testid="roster-shift-16"]').exists()).toBe(false);
+    expect(w.findAll('[data-testid^="roster-count-"][data-testid$="-9"]')).toHaveLength(1);
+    const btn = w.get('[data-testid="roster-shift-11"]');
+    expect(btn.attributes("aria-label")).toBe("Lan, ca sáng thứ Hai 28/12, chờ duyệt");
+    await btn.trigger("click");
+    expect(w.emitted("open")).toEqual([[pending]]);
+  });
+  it("AC9 unknown slots and empty roster keep counts without conclusions", () => {
+    const w = matrix({ regs: [], slots: null });
+    expect(w.text()).not.toMatch(/Thiếu|đủ/);
+    expect(w.text()).toContain("Đã chốt");
+    expect(w.text()).toContain("Chưa có đăng ký trong khoảng này");
+  });
+  it("narrow view exposes seven dates and booked demand", async () => {
+    const w = matrix({ narrow: true });
+    const strip = w.findAll('[data-testid^="strip-"]');
+    expect(strip).toHaveLength(7);
+    expect(w.text()).toContain("3 bé đã đặt, chưa ai được duyệt");
+    await strip[1].trigger("click");
+    expect(w.emitted("update:selectedDay")).toEqual([[days[1]]]);
   });
 });

@@ -1,290 +1,140 @@
 <template>
-  <section
-    aria-labelledby="roster-matrix-heading"
-    data-testid="admin-roster-section"
-    class="panel space-y-4"
-  >
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h3 id="roster-matrix-heading" class="font-heading text-base font-extrabold text-slate-900">
-          Bảng phân bổ nhân sự (Roster)
-        </h3>
-        <p class="muted text-xs">
-          Cảnh báo khi ca mở đã có khách đặt nhưng chưa có nhân viên được duyệt. Số ca đã duyệt không xác nhận đủ công suất.
-        </p>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-2">
-        <!-- Chọn khung 7 ngày hoặc 14 ngày (R4.2) -->
-        <div role="group" aria-label="Số ngày hiển thị" class="inline-flex rounded-xl border border-stone-200 bg-stone-100 p-0.5">
-          <button
-            type="button"
-            data-testid="roster-span-7"
-            class="rounded-lg px-2.5 py-1 text-xs font-bold transition-colors"
-            :class="spanDays === 7 ? 'bg-white text-slate-900 shadow-2xs' : 'text-stone-600 hover:text-slate-900'"
-            :aria-pressed="spanDays === 7"
-            @click="$emit('change-span', 7)"
-          >
-            7 ngày
-          </button>
-          <button
-            type="button"
-            data-testid="roster-span-14"
-            class="rounded-lg px-2.5 py-1 text-xs font-bold transition-colors"
-            :class="spanDays === 14 ? 'bg-white text-slate-900 shadow-2xs' : 'text-stone-600 hover:text-slate-900'"
-            :aria-pressed="spanDays === 14"
-            @click="$emit('change-span', 14)"
-          >
-            14 ngày
-          </button>
-        </div>
-
-        <!-- Lọc theo ca -->
-        <label for="roster-shift-filter" class="sr-only">Lọc theo ca</label>
-        <select
-          id="roster-shift-filter"
-          v-model="selectedShiftId"
-          data-testid="roster-shift-filter"
-          class="field !h-8 !py-0 text-xs"
-        >
-          <option value="">Tất cả các ca</option>
-        <option v-for="s in shifts" :key="s.maCa" :value="String(s.maCa)">
-            {{ s.tenCa }} ({{ formatTime(s.gioBatDau) }}–{{ formatTime(s.gioKetThuc) }})
-          </option>
-        </select>
-      </div>
+  <div v-if="narrow" class="mobile-roster">
+    <div class="strip" role="group" aria-label="Chọn ngày">
+      <button v-for="day in days.slice(0, 7)" :key="day" type="button" :data-testid="'strip-' + day"
+        :aria-pressed="selectedDay === day" :disabled="locked" @click="emit('update:selectedDay', day)">
+        <b>{{ shortDay(day) }}</b><span>{{ summary(day) }}</span>
+      </button>
     </div>
-
-    <!-- Thanh cảnh báo ca thiếu người trong khoảng ngày -->
-    <div
-      v-if="understaffedSlots.length"
-      data-testid="understaffed-banner"
-      role="status"
-      class="flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950"
-    >
-      <span class="rounded-full bg-amber-600 px-2 py-0.5 text-[11px] font-bold text-white">
-        Thiếu người
-      </span>
-      <span class="font-medium">
-        Có <strong>{{ understaffedSlots.length }}</strong> khung ca đang mở nhưng chưa có nhân viên được duyệt:
-      </span>
-      <span
-        v-for="gap in understaffedSlots.slice(0, 6)"
-        :key="`${gap.ngay}-${gap.maCa}`"
-        class="rounded-md border border-amber-300 bg-white px-2 py-0.5 font-semibold tabular-nums"
-      >
-        {{ weekdayShort(gap.ngay) }} · {{ gap.tenCa }}
-      </span>
-    </div>
-
-    <div class="overflow-x-auto">
-      <table class="w-full min-w-[760px] border-collapse text-xs" data-testid="roster-table">
-        <thead>
-          <tr class="bg-stone-100/90 text-left text-stone-700">
-            <th class="sticky left-0 z-10 w-40 border border-stone-200 bg-stone-100 px-3 py-2 font-bold">
-              Nhân viên
-            </th>
-            <th
-              v-for="day in days"
-              :key="day"
-              class="min-w-[115px] border border-stone-200 px-2 py-2 font-semibold tabular-nums"
-              :class="day === todayIso ? 'bg-orange-50 text-orange-900' : ''"
-            >
-              <div>{{ weekdayShort(day) }}</div>
-              <div
-                v-if="dayMissingShifts(day).length"
-                class="mt-1 inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900"
-              >
-                Thiếu người ({{ dayMissingShifts(day).length }})
-              </div>
-              <div
-                v-else-if="daySlotState(day) === 'closed'"
-                :data-testid="`roster-day-closed-${day}`"
-                class="mt-1 inline-flex items-center gap-1 rounded bg-stone-200 px-1.5 py-0.5 text-[10px] font-semibold text-stone-700"
-              >
-                Đóng nhận khách
-              </div>
-              <div
-                v-if="daySlotState(day) === 'unknown'"
-                :data-testid="`roster-day-unknown-${day}`"
-                class="mt-1 inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600"
-              >
-                Chưa đủ dữ liệu
-              </div>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-if="!employees.length">
-            <td :colspan="days.length + 1" class="border border-stone-200 p-6 text-center text-stone-500">
-              Chưa có dữ liệu đăng ký nhân viên trong khoảng ngày này.
-            </td>
-          </tr>
-          <tr v-for="emp in employees" :key="emp.maNhanVien">
-            <td class="sticky left-0 z-10 border border-stone-200 bg-white px-3 py-2.5 align-top font-bold text-slate-900">
-              <div>{{ emp.tenNhanVien }}</div>
-              <div class="mt-0.5 text-[11px] font-normal text-stone-500">
-                Đã chốt: {{ emp.approvedCount }} ca
-              </div>
-            </td>
-            <td
-              v-for="day in days"
-              :key="`${emp.maNhanVien}-${day}`"
-              class="border border-stone-200 p-1.5 align-top bg-white"
-            >
-              <div class="space-y-1.5">
-                <div
-                  v-for="reg in employeeDayItems(emp.maNhanVien, day)"
-                  :key="reg.maDangKy"
-                  :data-testid="`roster-cell-reg-${reg.maDangKy}`"
-                  class="rounded-lg border p-1.5 space-y-1"
-                  :class="
-                    reg.trangThai === 'APPROVED'
-                      ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
-                      : 'border-amber-200 bg-amber-50/80 text-amber-950'
-                  "
-                >
-                  <div class="flex items-center justify-between gap-1 font-bold">
-                    <span class="truncate">{{ shiftName(reg.maCa) }}</span>
-                    <span v-if="reg.trangThai === 'APPROVED'" class="text-[10px] text-emerald-700">
-                      {{ reg.soPetDuocGan ?? 0 }} pet
-                    </span>
-                  </div>
-                  <StatusBadge domain="ShiftRegistrationState" :value="reg.trangThai" />
-
-                  <!-- Duyệt / Từ chối nhanh tại ô PENDING (R4.2, AC4.4) -->
-                  <div v-if="reg.trangThai === 'PENDING'" class="flex gap-1 pt-1">
-                    <button
-                      type="button"
-                      class="btn-primary !py-0.5 !px-2 text-[11px]"
-                      :data-testid="`roster-approve-${reg.maDangKy}`"
-                      :disabled="busy"
-                      @click="$emit('quick-approve', reg)"
-                    >
-                      Duyệt
-                    </button>
-                    <button
-                      type="button"
-                      class="btn-danger !py-0.5 !px-2 text-[11px]"
-                      :data-testid="`roster-reject-${reg.maDangKy}`"
-                      :disabled="busy"
-                      @click="$emit('quick-reject', reg)"
-                    >
-                      Từ chối
-                    </button>
-                  </div>
-                </div>
-                <span v-if="!employeeDayItems(emp.maNhanVien, day).length" class="text-[11px] text-stone-300">—</span>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
+    <section v-for="item in counts[selectedDay]" :key="item.shift.maCa" class="border-b border-stone-200 py-4">
+      <h3 class="font-bold">{{ item.shift.tenCa }}
+        <span v-if="item.shift.gioBatDau">{{ item.shift.gioBatDau.slice(0,5) }}–{{ item.shift.gioKetThuc.slice(0,5) }}</span>
+      </h3>
+      <p v-if="item.closed">Không nhận khách</p>
+      <p v-else-if="item.missing" class="text-rose-800">{{ bookedText(item.slot) }}, chưa ai được duyệt</p>
+      <p v-else>{{ item.approved }} người đã chốt</p>
+      <button v-for="reg in item.regs" :key="reg.maDangKy" type="button" class="registration"
+        :class="reg.trangThai" :data-testid="'roster-shift-' + reg.maDangKy" :disabled="locked"
+        :aria-label="label(reg)" @click="emit('open', reg)">
+        {{ reg.tenNhanVien || "Nhân viên" }}, {{ status(reg) }}
+      </button>
+    </section>
+  </div>
+  <div v-else class="scroll-area" tabindex="0" role="region" aria-label="Lịch theo nhân viên">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Nhân viên</th>
+          <th v-for="day in days" :key="day" scope="col" :aria-current="day === clock.today ? 'date' : undefined">
+            {{ shortDay(day) }}<span v-if="holidays.has(day)" class="block text-amber-800">Nghỉ</span>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="counts">
+          <th scope="row">Đã chốt</th>
+          <td v-for="day in days" :key="day">
+            <div v-for="item in counts[day]" :key="item.shift.maCa" :class="{ missing: item.missing }"
+              :data-testid="'roster-count-' + day + '-' + item.shift.maCa">
+              {{ shiftShort(item.shift) }} {{ item.missing ? "Thiếu" : item.approved }}
+              <span v-if="item.closed" class="block">Không nhận khách</span>
+            </div>
+          </td>
+        </tr>
+        <tr v-for="person in employees" :key="person.id">
+          <th scope="row">{{ person.name || "Nhân viên" }}<span class="block font-normal text-stone-600">{{ person.count }} ca đã chốt</span></th>
+          <td v-for="day in days" :key="day">
+            <button v-for="reg in person.byDay[day]" :key="reg.maDangKy" type="button" class="registration"
+              :class="reg.trangThai" :data-testid="'roster-shift-' + reg.maDangKy" :disabled="locked"
+              :aria-label="label(reg)" @click="emit('open', reg)">
+              {{ shiftShort(byId.get(reg.maCa)) }} · {{ status(reg) }}
+            </button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p v-if="!employees.length" class="py-4 text-sm text-stone-700">Chưa có đăng ký trong khoảng này</p>
 </template>
 
 <script setup>
-import { computed, ref } from "vue";
-import StatusBadge from "@/components/shared/StatusBadge.vue";
-import { localDate } from "@/utils/dates";
-import { formatTime } from "@/utils/formatters";
+import { computed } from "vue";
+import { shortDay } from "@/utils/dates";
+import { bookedText, dayStripLabel, dayText, isUncovered, shiftShort, shiftText } from "@/utils/workSchedule";
 
 const props = defineProps({
-  days: { type: Array, default: () => [] },
-  shifts: { type: Array, default: () => [] },
-  registrations: { type: Array, default: () => [] },
-  openSlots: { type: Array, default: () => [] },
-  spanDays: { type: Number, default: 7 },
-  busy: { type: Boolean, default: false },
-  todayIso: { type: String, default: () => localDate() },
+  days: Array, shifts: Array, regs: Array, slots: Array, closedToday: Array, holidays: Set,
+  clock: Object, narrow: Boolean, selectedDay: String, locked: Boolean,
 });
-
-defineEmits(["change-span", "quick-approve", "quick-reject"]);
-
-const selectedShiftId = ref("");
-
-const activeShifts = computed(() => {
-  if (!selectedShiftId.value) return props.shifts;
-  const id = Number(selectedShiftId.value);
-  return props.shifts.filter((s) => s.maCa === id);
-});
-
-const visibleRegistrations = computed(() => {
-  return props.registrations.filter((r) => {
-    if (r.trangThai === "REJECTED") return false;
-    if (selectedShiftId.value && r.maCa !== Number(selectedShiftId.value)) return false;
-    return true;
-  });
-});
-
+const emit = defineEmits(["open", "update:selectedDay"]);
+const byId = computed(() => new Map(props.shifts.map(s => [s.maCa, s])));
+const rows = computed(() => props.regs.filter(r =>
+  r.trangThai !== "REJECTED" && byId.value.has(r.maCa) && props.days.includes(r.ngay)));
 const employees = computed(() => {
-  const map = new Map();
-  for (const r of visibleRegistrations.value) {
-    if (!map.has(r.maNhanVien)) {
-      map.set(r.maNhanVien, {
-        maNhanVien: r.maNhanVien,
-        tenNhanVien: r.tenNhanVien || "Nhân viên",
-        approvedCount: 0,
-      });
-    }
-    if (r.trangThai === "APPROVED") {
-      map.get(r.maNhanVien).approvedCount += 1;
-    }
+  const people = new Map();
+  for (const r of rows.value) {
+    const person = people.get(r.maNhanVien) ?? { id: r.maNhanVien, count: 0, byDay: {} };
+    person.name ||= r.tenNhanVien;
+    (person.byDay[r.ngay] ??= []).push(r);
+    if (r.trangThai === "APPROVED") person.count++;
+    people.set(person.id, person);
   }
-  return Array.from(map.values()).sort((a, b) => a.maNhanVien - b.maNhanVien);
+  return [...people.values()];
 });
-
-function slotStatus(day, maCa) {
-  const slotInfo = props.openSlots.find((s) => s.ngay === day && s.maCa === maCa);
-  if (typeof slotInfo?.moNhanKhach !== "boolean") return "unknown";
-  if (slotInfo.moNhanKhach && slotInfo.slotDaDat === 0 && slotInfo.phutDaGiu === 0) return "empty";
-  return slotInfo.moNhanKhach === false ? "closed" : "open";
-}
-
-// E27 does not identify which approved employees have CARE_UPDATE.
-const understaffedSlots = computed(() => {
-  const gaps = [];
+const counts = computed(() => {
+  const result = {};
   for (const day of props.days) {
-    for (const shift of activeShifts.value) {
-      if (slotStatus(day, shift.maCa) !== "open") continue;
-      const hasApproved = props.registrations.some(
-        (r) => r.ngay === day && r.maCa === shift.maCa && r.trangThai === "APPROVED",
-      );
-      if (!hasApproved) {
-        gaps.push({ ngay: day, maCa: shift.maCa, tenCa: shift.tenCa });
-      }
+    result[day] = [];
+    for (const shift of props.shifts) {
+      const matches = r => r.ngay === day && r.maCa === shift.maCa;
+      const regs = rows.value.filter(matches);
+      const approved = regs.filter(r => r.trangThai === "APPROVED").length;
+      if (shift.inactive && !(props.narrow ? regs.length : approved)) continue;
+      const slot = props.slots?.find(matches) ?? props.closedToday?.find(matches);
+      result[day].push({ shift, regs, approved, slot, closed: slot?.moNhanKhach === false,
+        missing: isUncovered({ slot, shift, regs, clock: props.clock }) });
     }
   }
-  return gaps;
+  return result;
 });
 
-function dayMissingShifts(day) {
-  return understaffedSlots.value.filter((g) => g.ngay === day);
+function summary(day) {
+  const regs = rows.value.filter(r => r.ngay === day);
+  return dayStripLabel({
+    holiday: props.holidays.has(day), uncovered: counts.value[day].some(item => item.missing),
+    pending: regs.filter(r => r.trangThai === "PENDING").length,
+    approved: new Set(regs.filter(r => r.trangThai === "APPROVED").map(r => r.maNhanVien)).size,
+  });
 }
-
-function daySlotState(day) {
-  if (!activeShifts.value.length) return "unknown";
-  const statuses = activeShifts.value.map((s) => slotStatus(day, s.maCa));
-  if (statuses.every((st) => st === "closed")) return "closed";
-  if (statuses.some((st) => st === "unknown")) return "unknown";
-  return "open";
+function status(reg) {
+  if (reg.trangThai === "PENDING") return "Chờ duyệt";
+  return reg.soPetDuocGan > 0 ? reg.soPetDuocGan + " bé" : "Đã chốt";
 }
-
-function employeeDayItems(maNhanVien, day) {
-  return visibleRegistrations.value
-    .filter((r) => r.maNhanVien === maNhanVien && r.ngay === day)
-    .sort((a, b) => a.maCa - b.maCa);
-}
-
-function shiftName(maCa) {
-  return props.shifts.find((s) => s.maCa === maCa)?.tenCa ?? "Ca làm việc";
-}
-
-function weekdayShort(iso) {
-  if (!iso || iso.length < 10) return iso ?? "";
-  const dows = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
-  const d = new Date(`${iso}T00:00:00Z`);
-  return `${dows[d.getUTCDay()]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+function label(reg) {
+  const state = reg.trangThai === "PENDING" ? "chờ duyệt" : "đã chốt";
+  return `${reg.tenNhanVien || "Nhân viên"}, ${shiftText(byId.value.get(reg.maCa))} ${dayText(reg.ngay)}, ${state}`;
 }
 </script>
+
+<style scoped>
+.scroll-area { overflow-x: auto; border: 1px solid #e7e5e4; border-radius: 14px; background: white; }
+table { width: 100%; border-collapse: separate; border-spacing: 0; text-align: left; font-size: 13px; }
+td, th { min-width: 132px; border-bottom: 1px solid #f0e9df; padding: 10px; overflow-wrap: anywhere; }
+th { background: #fffdfa; }
+th:first-child { position: sticky; left: 0; z-index: 1; min-width: 154px; max-width: 180px; border-right: 1px solid #e7e5e4; }
+th[aria-current] { color: #9a3412; background: #fff7ed; }
+.counts { background: #fafaf9; }
+.counts div { padding: 3px; }
+.missing { color: #9f1239; background: #fff1f2; font-weight: 700; border-radius: 6px; }
+.registration { display: block; width: 100%; min-height: 44px; margin: 4px 0; padding: 6px; text-align: left; border-radius: 9px; border: 1px solid; font-weight: 600; overflow-wrap: anywhere; }
+.PENDING { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+.APPROVED { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+.mobile-roster { overflow-wrap: anywhere; font-size: 14px; }
+.strip { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 2px; }
+.strip button { min-height: 64px; background: white; border: 1px solid #d6d3d1; border-radius: 8px; font-size: 12px; }
+.strip b { display: block; white-space: pre-line; word-spacing: 20px; }
+.strip [aria-pressed=true] { background: #fff7ed; border-color: #c2410c; color: #9a3412; }
+button:enabled:hover { border-color: #c2410c; }
+button:focus-visible, .scroll-area:focus-visible { outline: 2px solid #9a3412; outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) { button { transition: border-color 180ms, background-color 180ms; } }
+</style>
