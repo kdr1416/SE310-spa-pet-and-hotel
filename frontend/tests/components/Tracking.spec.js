@@ -70,6 +70,31 @@ describe("live tracking", () => {
     ]);
   });
 
+  it("lists what the estimated total is made of, per pet and for the whole booking", async () => {
+    const pet = {
+      id: 1, maLoaiPhong: 2, trangThaiChamSoc: "WAITING", label: "Tắm", nhatKyChamSoc: [], thuCung: { tenThuCung: "Milo" },
+      chamSocRieng: { viec: ["UONG_THUOC"], phiMoiDem: 50000 },
+      dichVu: [{ maDichVuTrongDon: 7, tenDichVu: "Tắm", ngay: "2035-01-02", tenCa: "Sáng", giaChot: null, trangThai: "CHO_THUC_HIEN" }],
+    };
+    const line = (tenKhoan, soLuong, donGia, extra = {}) =>
+      ({ maChiTietDon: 1, maDichVuTrongDon: null, tenKhoan, soLuong, donGia, thanhTien: donGia * soLuong, ...extra });
+    await search(result({
+      date: "2035-01-01", endDate: "2035-01-04", tongTienTamTinh: 1195000, chiTietDonList: [pet],
+      chiTietTamTinh: [
+        line("Tắm", 1, 150000, { maDichVuTrongDon: 7 }), line("Tiền phòng", 3, 250000), line("Phụ thu ca trả", 1, 125000),
+        line("Chăm sóc riêng", 3, 50000), line("Phí đón", 1, 20000, { maChiTietDon: null }),
+      ],
+    }));
+    const text = (id) => w.findAll(`[data-testid=${id}]`).map((x) => x.text().replace(/\s+/g, " "));
+    expect(text("tracking-pet-line")).toEqual([
+      "Tắm · 02/01 · Sáng · 150.000 ₫",
+      "Tiền phòng · 3 đêm × 250.000 ₫ · 750.000 ₫",
+      "Phụ thu ca trả · 125.000 ₫",
+      "Chăm sóc riêng · 3 đêm × 50.000 ₫ · 150.000 ₫",
+    ]);
+    expect(text("tracking-shared-line")).toEqual(["Phí đón · 20.000 ₫"]);
+  });
+
   it("opens cancellation on demand and preserves the draft during polling", async () => {
     await search(allowed);
     expect(w.find(input).exists()).toBe(false);

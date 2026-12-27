@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PetSpa.Api.Data;
+using PetSpa.Api.Services.Billing;
 using PetSpa.Api.Services.Storage;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
@@ -82,7 +83,8 @@ public sealed class TrackingService(
 
             var response = new TrackingResponse(display.MaDon, display.TrackingCode, display.TrangThai,
                 display.BatDauDuKien, display.KetThucDuKien, display.TongTamTinh, display.ThuCung,
-                display.HoaDon, display.TienCoc, actions, display.MaKhungGioTra, display.TenCaTra, blockReason);
+                display.HoaDon, display.TienCoc, actions, display.MaKhungGioTra, display.TenCaTra, blockReason,
+                BillingSettlementHelper.EstimateLines(booking));
             return (ApiResponse<TrackingResponse>.Ok(response), null);
         }
         catch (NpgsqlException exception) when (exception.IsTransient)
