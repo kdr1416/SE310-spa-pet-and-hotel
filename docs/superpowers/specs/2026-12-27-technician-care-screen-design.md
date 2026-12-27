@@ -67,8 +67,8 @@ Mục này trả lời câu hỏi còn treo ở M-09 của spec sửa lỗi test
 
 | Bé | Hiện ở đâu |
 |---|---|
-| Không ở Hotel, đang làm, tạm dừng hoặc chờ làm | Luôn là việc hôm nay, kể cả còn sót từ hôm trước |
-| Ở Hotel và đang tạm dừng, hoặc buổi tới là hôm nay hay ngày đã qua, hoặc đã tới ngày trả | Việc hôm nay |
+| Không ở Hotel, đang làm, tạm dừng hoặc chờ làm | Việc hôm nay nếu chưa quá hạn 3 ngày (kể cả sót từ 1–2 ngày trước); quá hạn từ 3 ngày trở lên vào nhóm thu gọn "Việc cũ chưa xong (N)" |
+| Ở Hotel và đang tạm dừng, hoặc buổi tới là hôm nay hay ngày đã qua, hoặc đã tới ngày trả | Việc hôm nay (nếu đã qua ngày trả và quá hạn từ 3 ngày trở lên thì vào "Việc cũ chưa xong (N)") |
 | Ở Hotel, hôm nay không có gì phải làm | Nhóm riêng "Đang lưu trú" |
 | Đã báo xong | Nhóm "Chờ bàn giao" |
 
@@ -80,7 +80,7 @@ Ví dụ: Bông ở Hotel từ 27/12 tới 30/12, có buổi tắm ngày 29/12.
 
 Không dùng bộ lọc ngày của API, vì nó tính theo ngày bắt đầu đơn nên sẽ giấu mất Bông. "Hôm nay" tính theo giờ Việt Nam.
 
-**Bé làm trễ:** ngày của buổi tới đã qua thì thẻ ghi "Trễ từ 26/12" và lên đầu nhóm. Nếu mọi buổi đã làm mà chưa báo xong thì tính theo ngày trả (Hotel) hoặc ngày của buổi cuối.
+**Bé làm trễ:** ngày của buổi tới đã qua thì thẻ ghi "Trễ từ 26/12" và lên đầu nhóm. Nếu mọi buổi đã làm mà chưa báo xong thì tính theo ngày trả (Hotel) hoặc ngày của buổi cuối. Riêng các việc quá hạn từ 3 ngày trở lên được gom vào nhóm thu gọn "Việc cũ chưa xong (N)" đặt dưới việc hôm nay để không che việc trong ngày mà vẫn mở ra thao tác được. Ngoại lệ: bé Hotel còn đang ở hoặc đúng ngày trả (`ngayTraHotel >= hôm nay`) không bao giờ vào "Việc cũ chưa xong", vẫn nằm ở việc hôm nay và vẫn ghi "Trễ từ …"; chỉ khi đã qua ngày trả mới áp dụng quy tắc 3 ngày như bé chỉ làm spa.
 
 **Đồng hồ "còn … phút":** API chỉ gửi giờ kết thúc cho ca đầu của đơn. Vì vậy chỉ hiện đồng hồ khi buổi tới đúng là ca đó. Các buổi khác chỉ ghi tên ca và ngày. Thà không có đồng hồ còn hơn báo sai.
 
@@ -105,12 +105,12 @@ Chủ nhật 27/12 · 5 bé cần làm, 1 bé chờ bàn giao
 └────────────────────────────────────┘
 Tạm dừng   1 bé
 Chờ làm    2 bé
-Đang lưu trú   1 bé, hôm nay chưa có buổi spa
-Chờ bàn giao   1 bé, quầy sẽ trao bé cho khách
+Đang lưu trú   1 bé
+Chờ bàn giao   1 bé
 ```
 
-- Nhóm nào trống thì ẩn. Mọi nhóm trống thì hiện: "Bạn chưa có bé nào. Bé sẽ hiện ở đây sau khi quầy tiếp nhận và giao cho bạn."
-- Nút lọc ca lấy từ các buổi đang có, chỉ hiện khi có từ hai ca. Lọc áp dụng cho nhóm việc hôm nay, không ẩn "Đang lưu trú" và "Chờ bàn giao". Lọc ra trống thì ghi "Ca này bạn chưa có bé nào."
+- Nhóm nào trống thì ẩn. Mọi nhóm trống thì hiện: "Chưa có bé nào. Quầy giao bé sẽ hiện ở đây."
+- Nút lọc ca lấy từ các buổi đang có, chỉ hiện khi có từ hai ca. Lọc áp dụng cho nhóm việc hôm nay, không ẩn "Đang lưu trú" và "Chờ bàn giao". Lọc ra trống thì ghi "Ca này chưa có bé nào."
 - "Đang lưu trú" và "Chờ bàn giao" là các dòng gọn, có nút **Chi tiết**. Dòng lưu trú ghi buổi tới hoặc ngày trả, kèm việc chăm sóc riêng, ví dụ "Uống thuốc, đi dạo".
 - Admin vẫn có **Của tôi / Tất cả**, mặc định Tất cả. Xem Tất cả thì thẻ ghi thêm tên người phụ trách.
 - Bỏ nút đổi Bảng / Danh sách và ô lọc trạng thái, vì các nhóm đã thay chúng.
@@ -157,7 +157,7 @@ Cả trang chỉ mở một form một lúc.
 
 Nút **Báo xong** bị khóa và có một dòng lý do. Chỉ hiện lý do đầu tiên gặp:
 
-1. Bé ở Hotel chưa tới ngày trả: "Trả phòng 30/12. Khách đón sớm thì bấm Khách muốn đón sớm." Câu sau là nút mở thẳng phần đó trong chi tiết.
+1. Bé ở Hotel chưa tới ngày trả: "Trả phòng 30/12." kèm nút "Khách muốn đón sớm" mở thẳng phần đó trong chi tiết.
 2. Còn buổi ở ngày sau: "Còn buổi Tắm & sấy ngày 29/12."
 3. Còn bước: "Còn 2 bước chưa tích."
 
@@ -192,7 +192,7 @@ Nội dung:
 
 **Cập nhật danh sách:** tải lại khi bấm Tải lại, sau mỗi thao tác, khi có sự kiện `petspa-workspace-updated` như hiện nay, và khi người dùng quay lại tab. Không tự tải khi đang mở form hoặc đang viết dở, vì mở máy ảnh trên điện thoại cũng tính là rời tab.
 
-**Số bé mỗi lần tải:** xin 100, mức tối đa API cho phép, để lọc và đếm đúng. Quá 100 bé thì hiện lại nút chuyển trang và ghi "Số đếm chỉ tính trang này."
+**Số bé mỗi lần tải:** xin 100, mức tối đa API cho phép, để lọc và đếm đúng. Quá 100 bé thì hiện lại nút chuyển trang và ghi "Trang Y · X bé (đếm theo trang này)".
 
 ## 8. Hình thức và tiếp cận
 

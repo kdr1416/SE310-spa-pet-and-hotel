@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { blockReason, careGroup, careSteps, deadlineOf, lateSince, nextSession, pauseReason, petSessions } from "@/utils/careTasks";
+import { blockReason, careGroup, careSteps, deadlineOf, isStaleOverdue, lateSince, nextSession, overdueDays, pauseReason, petSessions } from "@/utils/careTasks";
 
 const line = (id, ngay, more = {}) => ({ maDichVuTrongDon: id, tenDichVu: "Tắm & sấy", trangThai: "CHO_THUC_HIEN", ngay, tenCa: "Ca sáng", laPhatSinh: false, thanhPhan: [], ...more });
 const spa = (more = {}) => ({ maChiTietDon: 1, trangThai: "WAITING", maLoaiPhong: null, dichVu: [line(1, "2026-12-27")], nhatKy: [], ...more });
@@ -61,4 +61,29 @@ it("AC4 lấy lý do của lần dừng mới nhất", () => {
   const log = (id, loaiNhatKy, ghiChu) => ({ maNhatKy: id, loaiNhatKy, ghiChu });
   expect(pauseReason(spa({ nhatKy: [log(1, "CARE_PAUSE", "Cũ"), log(2, "CARE_PAUSE", "Lông rối nặng"), log(3, "CARE", "Khác")] }))).toBe("Lông rối nặng");
   expect(pauseReason({ dichVu: undefined, nhatKy: undefined })).toBe("");
+});
+it("M-09 chỉ tách việc quá hạn nhiều ngày (>= 3 ngày), giữ việc trễ 1-2 ngày ở việc hôm nay", () => {
+  expect(overdueDays(spa({ dichVu: [line(1, "2026-12-26")] }), "2026-12-28")).toBe(2);
+  expect(isStaleOverdue(spa({ dichVu: [line(1, "2026-12-26")] }), "2026-12-28")).toBe(false);
+  expect(overdueDays(spa({ dichVu: [line(1, "2026-12-25")] }), "2026-12-28")).toBe(3);
+  expect(isStaleOverdue(spa({ dichVu: [line(1, "2026-12-25")] }), "2026-12-28")).toBe(true);
+  expect(isStaleOverdue(spa({ dichVu: [line(1, "2026-11-26")] }), "2026-12-27")).toBe(true);
+  expect(isStaleOverdue(spa({ trangThai: "READY", dichVu: [line(1, "2026-11-26")] }), "2026-12-27")).toBe(false);
+});
+it("M-09 bé Hotel còn đang ở hoặc đúng ngày trả không bao giờ là việc cũ; quá ngày trả áp dụng quy tắc 3 ngày", () => {
+  const stayingLate = bong({
+    ngayTraHotel: "2026-12-30",
+    dichVu: [line(11, "2026-12-24"), line(12, "2026-12-27")],
+  });
+  // Đang ở (27/12 < 30/12), sót buổi 24/12 (3 ngày): vẫn ở việc hôm nay và ghi trễ từ 24/12
+  expect(isStaleOverdue(stayingLate, "2026-12-27")).toBe(false);
+  expect(lateSince(stayingLate, "2026-12-27")).toBe("2026-12-24");
+  // Đúng ngày trả (30/12 === 30/12): vẫn ở việc hôm nay
+  expect(isStaleOverdue(stayingLate, "2026-12-30")).toBe(false);
+  // Đã qua ngày trả (31/12 > 30/12) và quá hạn >= 3 ngày: sang việc cũ
+  expect(isStaleOverdue(stayingLate, "2026-12-31")).toBe(true);
+  // Bé Hotel chỉ thuê phòng đã qua ngày trả: trễ 1 ngày vẫn ở việc hôm nay, đủ 3 ngày sang việc cũ
+  const roomOnly = bong({ ngayTraHotel: "2026-12-30", dichVu: [] });
+  expect(isStaleOverdue(roomOnly, "2026-12-31")).toBe(false);
+  expect(isStaleOverdue(roomOnly, "2027-01-02")).toBe(true);
 });

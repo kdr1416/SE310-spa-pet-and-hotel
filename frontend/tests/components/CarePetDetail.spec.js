@@ -29,7 +29,7 @@ it("quyền ghi nhật ký, thao tác chỉ ở dòng lưu trú",()=>{
 it("ghi trống, nháp và xóa nháp",async()=>{
   const w=render();
   await w.get("form").trigger("submit");
-  expect(w.text()).toContain("Nhập ghi chú hoặc chọn ảnh nhật ký.");
+  expect(w.text()).toContain("Nhập ghi chú hoặc chọn ảnh.");
   expect(w.emitted("log")).toBeUndefined();
   await w.get("textarea").setValue("Nghỉ");
   expect(w.emitted("update:dirty").at(-1)).toEqual([true]);
@@ -42,7 +42,7 @@ it("đón sớm chỉ chọn dịch vụ lẻ, phải có bằng chứng",async(
   expect(w.get("details").element.open).toBe(true);
   expect(w.findAll("input[type=checkbox]")).toHaveLength(1);
   await w.get("form").trigger("submit");
-  expect(w.text()).toContain("Cần ảnh mới hoặc mã miễn ảnh đã duyệt.");
+  expect(w.text()).toContain("Chọn ảnh hoặc nhập mã miễn ảnh đã duyệt.");
   await w.get("input[type=checkbox]").setValue(true);
   await w.get("input[type=number]").setValue("61");
   await w.get("form").trigger("submit");
@@ -53,4 +53,11 @@ it("khóa nhật ký khi thử lại",async()=>{
   expect(w.get("textarea").element.disabled).toBe(true);
   await w.get("[data-testid=care-retry]").trigger("click");
   expect(w.emitted("retry")).toHaveLength(1);
+});
+it("dirty bỏ qua early khi bé không còn đủ điều kiện đón sớm",async()=>{
+  const w=render({openEarly:true});
+  expect(w.emitted("update:dirty").at(-1)).toEqual([true]);
+  await w.setProps({pet:{...pet,trangThai:"PAUSED"}});
+  await flushPromises();
+  expect(w.emitted("update:dirty").at(-1)).toEqual([false]);
 });

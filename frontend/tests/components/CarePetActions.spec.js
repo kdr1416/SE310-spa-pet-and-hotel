@@ -24,7 +24,7 @@ it("lý do bắt buộc, chọn nhanh",async()=>{
 it("AC7 thiếu ảnh, mã 0, mã hợp lệ, ảnh ưu tiên",async()=>{
   const w=render({},{form:"ready"});
   await submit(w);
-  expect(w.get("[role=alert]").text()).toContain("Chọn ảnh thành phẩm hợp lệ");
+  expect(w.get("[role=alert]").text()).toContain("Chọn ảnh hoặc nhập mã miễn ảnh đã duyệt.");
   await get(w,"photo-exception-toggle").trigger("click");
   await get(w,"photo-exception-id").setValue("0");
   await submit(w);

@@ -139,7 +139,7 @@ describe("S3-U1 CareBoard & CarePetCard (AC5.1, AC5.2, AC5.4)", () => {
     const boardText = wrapper.text();
     expect(boardText).toContain("Spa:");
     expect(boardText).toContain("Combo:");
-    expect(boardText).toContain("Hotel:Phòng VIP");
+    expect(boardText).toContain("Hotel: Phòng VIP");
     expect(boardText).toContain("Khách cần lưu ý");
     expect(boardText).toContain("••4567");
     expect(boardText).not.toMatch(/#\d+/);
@@ -284,5 +284,69 @@ describe("S3-U1 CareBoard & CarePetCard (AC5.1, AC5.2, AC5.4)", () => {
 
     expect(wrapper.find('[data-testid="care-group-WAITING"]').exists()).toBe(false);
     expect(wrapper.get('[data-testid="care-group-IN_PROGRESS"]').text()).toContain("Milo");
+  });
+
+  it("M-09 gom việc quá hạn nhiều ngày vào nhóm thu gọn Việc cũ chưa xong dưới việc hôm nay", async () => {
+    const todayPet = {
+      ...samplePets[0],
+      maChiTietDon: 201,
+      tenThuCung: "Mochi Hôm Nay",
+      dichVu: [{ tenDichVu: "Tắm sấy", trangThai: "CHO_THUC_HIEN", tenCa: "Ca sáng", ngay: "2026-12-27" }],
+    };
+    const oldPets = [1, 2, 3].map((i) => ({
+      ...samplePets[0],
+      maChiTietDon: 210 + i,
+      tenThuCung: `Cũ ${i}`,
+      trangThai: i === 1 ? "IN_PROGRESS" : "WAITING",
+      dichVu: [{ tenDichVu: "Tắm sấy", trangThai: "CHO_THUC_HIEN", tenCa: "Ca sáng", ngay: "2026-11-26" }],
+    }));
+
+    const wrapper = mount(CareBoard, {
+      props: { pets: [...oldPets, todayPet], today: "2026-12-27", currentUserId: 710 },
+    });
+
+    expect(wrapper.get('[data-testid="care-summary"]').text()).toContain("1 bé cần làm");
+    expect(wrapper.get('[data-testid="care-group-WAITING"]').text()).toContain("Mochi Hôm Nay");
+    expect(wrapper.get('[data-testid="care-group-WAITING"]').text()).not.toContain("Cũ 1");
+    expect(wrapper.find('[data-testid="care-group-IN_PROGRESS"]').exists()).toBe(false);
+
+    const stale = wrapper.get('[data-testid="care-group-STALE"]');
+    expect(stale.element.tagName).toBe("DETAILS");
+    expect(stale.element.open).toBe(false);
+    expect(stale.get("summary").text()).toContain("Việc cũ chưa xong (3)");
+
+    const waitingPos = wrapper.html().indexOf('data-testid="care-group-WAITING"');
+    const stalePos = wrapper.html().indexOf('data-testid="care-group-STALE"');
+    expect(stalePos).toBeGreaterThan(waitingPos);
+    expect(stale.text()).toContain("Cũ 1");
+    expect(stale.text()).toContain("Cũ 2");
+    expect(stale.text()).toContain("Cũ 3");
+    wrapper.unmount();
+  });
+
+  it("M-09 bé Hotel còn đang ở dù sót buổi từ 3 ngày trước vẫn hiện ở việc hôm nay và ghi Trễ từ 24/12", () => {
+    const hotelStaying = {
+      ...samplePets[0],
+      maChiTietDon: 220,
+      tenThuCung: "Bông Hotel",
+      maLoaiPhong: 2,
+      tenLoaiPhong: "Phòng VIP",
+      ngayTraHotel: "2026-12-30",
+      dichVu: [
+        { maDichVuTrongDon: 901, tenDichVu: "Tắm sấy", trangThai: "CHO_THUC_HIEN", tenCa: "Ca sáng", ngay: "2026-12-24" },
+        { maDichVuTrongDon: 902, tenDichVu: "Chải lông", trangThai: "CHO_THUC_HIEN", tenCa: "Ca sáng", ngay: "2026-12-27" },
+      ],
+    };
+
+    const wrapper = mount(CareBoard, {
+      props: { pets: [hotelStaying], today: "2026-12-27", currentUserId: 710 },
+    });
+
+    expect(wrapper.get('[data-testid="care-summary"]').text()).toContain("1 bé cần làm");
+    expect(wrapper.find('[data-testid="care-group-STALE"]').exists()).toBe(false);
+    const waiting = wrapper.get('[data-testid="care-group-WAITING"]').text();
+    expect(waiting).toContain("Bông Hotel");
+    expect(waiting).toContain("Trễ từ 24/12");
+    wrapper.unmount();
   });
 });

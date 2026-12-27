@@ -363,6 +363,11 @@ public class CareTasksEndpointTests
         pet.DichVuTrongDonChiTietDonItems.First().GiaChot = 200000m;
         pet.NhatKyChamSocChiTietDonItems.Add(new NhatKyChamSoc
         {
+            NhanVienId = staff[0].Id, LoaiNhatKy = "CHECK_IN", GhiChu = "Cần lau khô kỹ tai",
+            GhiNhanAt = Now.AddMinutes(-5)
+        });
+        pet.NhatKyChamSocChiTietDonItems.Add(new NhatKyChamSoc
+        {
             NhanVienId = staff[0].Id, LoaiNhatKy = "CARE_EARLY_PROOF", GhiChu = "Proof nội bộ",
             ObjectPath = "proof-secret.png", GhiNhanAt = Now
         });
@@ -378,6 +383,9 @@ public class CareTasksEndpointTests
             .Single(x => x.GetProperty("maChiTietDon").GetInt32() == pet.Id);
         item.GetProperty("ghiChuDiUng").GetString().Should().Be("Dị ứng sữa tắm hương đào");
         item.GetProperty("ghiChuSucKhoe").GetString().Should().Be("Cần lau khô kỹ tai");
+        item.GetProperty("nhatKy").EnumerateArray()
+            .Single(log => log.GetProperty("loaiNhatKy").GetString() == "CHECK_IN")
+            .GetProperty("ghiChu").GetString().Should().Be("Cần lau khô kỹ tai");
         item.GetProperty("ngayTraHotel").GetString().Should().Be("2035-01-03");
         item.GetProperty("trackingCode").GetString().Should().Be(booking.TrackingCode);
         var svc = item.GetProperty("dichVu").EnumerateArray().First();
@@ -394,6 +402,10 @@ public class CareTasksEndpointTests
             .Single(x => x.GetProperty("maChiTietDon").GetInt32() == pet.Id);
         adminItem.GetProperty("ghiChuDiUng").ValueKind.Should().Be(JsonValueKind.Null);
         adminItem.GetProperty("ghiChuSucKhoe").ValueKind.Should().Be(JsonValueKind.Null);
+        adminItem.GetProperty("nhatKy").EnumerateArray()
+            .Single(log => log.GetProperty("loaiNhatKy").GetString() == "CHECK_IN")
+            .GetProperty("ghiChu").ValueKind.Should().Be(JsonValueKind.Null);
+        adminItem.GetRawText().Should().NotContain("Cần lau khô kỹ tai");
 
         // C31: Former KTV (after reassigning to staff[1]) does NOT see the pet or its notes
         pet.NhanVienId = staff[1].Id;

@@ -2,7 +2,7 @@
   <div ref="root" class="space-y-2">
     <div v-if="steps.length && ['IN_PROGRESS','PAUSED'].includes(pet.trangThai)" role="group" aria-label="Các bước cần làm">
       <button v-for="step in steps" :key="step.key" type="button" role="checkbox" :aria-checked="step.done"
-        class="flex min-h-11 w-full items-center gap-3 border-t border-stone-200 text-left text-sm font-semibold disabled:text-stone-600"
+        class="flex min-h-11 w-full items-center gap-3 border-t border-app-border text-left text-sm font-semibold disabled:text-stone-600"
         :data-testid="step.comp ? 'complete-comp-'+step.comp.maThanhPhan : 'complete-extra-'+step.svc.maDichVuTrongDon"
         :disabled="locked || !!form || step.done || step.locked || pet.trangThai !== 'IN_PROGRESS'" @click="emit('step',step)">
         <component :is="step.done ? CircleCheck : Square" class="shrink-0" :size="20" aria-hidden="true" />
@@ -21,11 +21,11 @@
         <button ref="pauseButton" class="btn grow" :disabled="locked" :data-testid="'act-pause-'+id"
           @click="emit('form','pause')"><Pause :size="17"/>Tạm dừng</button>
       </div>
-      <form v-else class="space-y-2 border-t pt-3" data-testid="action-form" @submit.prevent="submit"
+      <form v-else class="space-y-2 border-t border-app-border pt-3" data-testid="action-form" @submit.prevent="submit"
         @keydown.esc.stop.prevent="!locked && emit('form',null)">
         <template v-if="form==='pause'">
           <label class="block font-bold">Vì sao tạm dừng {{ pet.tenThuCung }}?
-            <textarea v-model="note" class="mt-2 block w-full rounded-xl border p-3 font-normal" data-testid="pause-note" maxlength="2000" :disabled="locked"></textarea>
+            <textarea v-model="note" class="field mt-2 block min-h-11 font-normal" data-testid="pause-note" maxlength="2000" :disabled="locked"></textarea>
           </label>
           <p v-if="invalid" role="alert" class="text-rose-800">{{ invalid }}</p>
           <div class="flex flex-wrap gap-1">
@@ -34,10 +34,10 @@
           </div>
         </template>
         <template v-else>
-          <CarePhotoField v-show="!useCode" v-model="photo" v-model:busy="processing" label="Chụp hoặc chọn ảnh thành phẩm"
+          <CarePhotoField v-show="!useCode" v-model="photo" v-model:busy="processing" label="Chụp hoặc chọn ảnh"
             input-testid="ready-photo-input" :disabled="locked" />
-          <label v-if="useCode" class="block">Mã miễn ảnh do quản lý cấp
-            <input v-model.number="code" data-testid="photo-exception-id" type="number" class="block min-h-11 w-full rounded-xl border px-3" :disabled="locked" />
+          <label v-if="useCode" class="block">Mã miễn ảnh
+            <input v-model.number="code" data-testid="photo-exception-id" type="number" class="field mt-1 block min-h-11" :disabled="locked" />
           </label>
           <p v-if="useCode && photo">Sẽ gửi ảnh {{ photo.name }}.</p>
           <p v-if="invalid" role="alert" class="text-rose-800">{{ invalid }}</p>
@@ -54,7 +54,7 @@
       <p v-if="reason" data-testid="ready-blocked-hint" class="text-sm text-stone-700">
         {{ reason.text }}
         <button v-if="reason.code==='HOTEL' && canEarly" class="min-h-11 text-left font-bold text-primary-700 underline"
-          data-testid="early-open" :disabled="locked" @click="emit('early')">Khách đón sớm thì bấm Khách muốn đón sớm.</button>
+          data-testid="early-open" :disabled="locked" @click="emit('early')">Khách muốn đón sớm</button>
       </p>
     </template>
     <div v-if="uncertain" role="alert">Chưa rõ máy chủ đã nhận chưa.
@@ -65,7 +65,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Play, Pause, Camera, CircleCheck, Square } from "lucide-vue-next";
 import { careSteps, blockReason } from "@/utils/careTasks";
 import { shortDate } from "@/utils/dates";
@@ -75,7 +75,7 @@ const props = defineProps({
   pet:Object, today:String, locked:Boolean, form:String, uncertain:Boolean, busy:Boolean, error:String,
   canEarly:{type:Boolean,default:true},
 });
-const emit = defineEmits(["act","step","form","retry","early"]);
+const emit = defineEmits(["act","step","form","retry","early","update:dirty"]);
 const id = computed(() => props.pet.maChiTietDon);
 const steps = computed(() => careSteps(props.pet,props.today));
 const reason = computed(() => blockReason(props.pet,props.today));
@@ -83,11 +83,22 @@ const reasons = ["Bé căng thẳng, cần nghỉ","Chờ khách đồng ý","L�
 const root = ref(), readyButton = ref(), pauseButton = ref();
 const invalid = ref(""), note = ref(""), photo = ref(null), code = ref(null);
 const useCode = ref(false), processing = ref(false);
+const hasDraft = computed(() => Boolean(
+  props.form && (note.value.trim() || photo.value || processing.value || (code.value != null && code.value !== "")),
+));
+
+watch(hasDraft, value => emit("update:dirty", value), { flush: "sync", immediate: true });
+onBeforeUnmount(() => {
+  if (hasDraft.value) emit("update:dirty", false);
+});
 
 watch(() => props.form, (kind, old) => {
-  note.value = invalid.value = "";
-  photo.value = code.value = null;
-  useCode.value = processing.value = false;
+  note.value = "";
+  invalid.value = "";
+  photo.value = null;
+  code.value = null;
+  useCode.value = false;
+  processing.value = false;
   if (kind) root.value.querySelector("textarea,input")?.focus();
   else (old === "pause" ? pauseButton : readyButton).value?.focus();
 }, { flush:"post" });
@@ -102,7 +113,7 @@ function submit() {
     if (photo.value) emit("act",{hanhDong:"READY",anhThanhPham:photo.value});
     else if (useCode.value && Number.isInteger(code.value) && code.value > 0)
       emit("act",{hanhDong:"READY",maNgoaiLeAnh:code.value});
-    else invalid.value = "Chọn ảnh thành phẩm hợp lệ hoặc nhập mã ngoại lệ ảnh đã duyệt.";
+    else invalid.value = "Chọn ảnh hoặc nhập mã miễn ảnh đã duyệt.";
   }
 }
 </script>

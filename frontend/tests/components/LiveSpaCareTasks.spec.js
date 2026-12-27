@@ -22,7 +22,14 @@ beforeEach(() => {
   api.performCareAction.mockResolvedValue({ success: true, data: pet("IN_PROGRESS") });
   api.addCareLog.mockResolvedValue({ success: true, data: {} });
 });
-async function open() { const wrapper = mount(View, { global: { plugins: [pinia] } }); await flushPromises(); await wrapper.get('[data-testid="open-301"]').trigger("click"); return wrapper; }
+const testDialogStub = {
+  Dialog: {
+    name: "Dialog",
+    props: ["visible", "header", "closable", "closeOnEscape"],
+    template: '<div v-if="visible" data-testid="dialog-stub"><p>{{ header }}</p><slot/></div>',
+  },
+};
+async function open() { const wrapper = mount(View, { global: { plugins: [pinia], stubs: testDialogStub } }); await flushPromises(); await wrapper.get('[data-testid="open-301"]').trigger("click"); return wrapper; }
 it("uses E38 for care-only Staff and sends explicit pet action without a parent booking ID", async () => {
   const wrapper = await open();
   expect(wrapper.text()).toContain("101"); expect(api.getWorkspace).not.toHaveBeenCalled();
@@ -119,6 +126,7 @@ it("resets photo-exception-id when selecting a different pet (P2-60-03)", async 
   expect(wrapper.get('[data-testid="photo-exception-id"]').element.value).toBe("45");
 
   await wrapper.get('[data-testid="open-302"]').trigger("click");
+  await wrapper.get('[data-testid="discard-confirm"]').trigger("click");
   await wrapper.get('[data-testid="act-ready-302"]').trigger("click");
   await wrapper.get('[data-testid="photo-exception-toggle"]').trigger("click");
   expect(wrapper.get('[data-testid="photo-exception-id"]').element.value).toBe("");
@@ -495,7 +503,7 @@ it("lọc ca không giấu bé tới ngày trả, vẫn thoát được khi hế
   expect(w.text()).toContain("Bé 3");
   api.listCareTasks.mockResolvedValue(page([row(2)]));
   await click(w,"care-reload");
-  expect(w.text()).toContain("Ca này bạn chưa có bé nào.");
+  expect(w.text()).toContain("Ca này chưa có bé nào.");
   await click(w,"shift-all");
   expect(w.text()).toContain("Bé 2");
 });
@@ -503,7 +511,7 @@ it("lỗi tải khác danh sách trống",async()=>{
   api.listCareTasks.mockRejectedValueOnce(new Error("Lỗi đọc"));
   const w=await screen();
   expect(w.text()).toContain("Lỗi đọc");
-  expect(w.text()).not.toContain("Bạn chưa có bé nào");
+  expect(w.text()).not.toContain("Chưa có bé nào");
   await click(w,"care-reload");
   expect(w.text()).toContain("Milo");
 });
@@ -606,4 +614,149 @@ it("qua nửa đêm giữ lý do tạm dừng đang nhập trong chi tiết",asy
   await vi.advanceTimersByTimeAsync(60000);
   expect(w.findAll("textarea[data-testid=pause-note]")).toHaveLength(1);
   expect(w.get("aside [data-testid=pause-note]").element.value).toBe("giữ nháp");
+});
+it("A1 INVALID_TRANSITION hiện lỗi qua notice khi bé thành dòng gọn READY hoặc STAYING và chi tiết đóng",async()=>{
+  clock();
+  api.listCareTasks
+    .mockResolvedValueOnce(page([row(1,{trangThai:"WAITING"})]))
+    .mockResolvedValueOnce(page([row(1,{trangThai:"READY"})]));
+  api.performCareAction.mockRejectedValueOnce({errorCode:"INVALID_TRANSITION",message:"Bé đã sang chờ bàn giao."});
+  const w=await screen();
+  await click(w,"act-start-1");
+  expect(w.get('[role="alert"]').text()).toContain("Bé đã sang chờ bàn giao.");
+  w.unmount();
+
+  api.listCareTasks
+    .mockResolvedValueOnce(page([hotel({trangThai:"PAUSED"})]))
+    .mockResolvedValueOnce(page([hotel({trangThai:"IN_PROGRESS"})]));
+  api.performCareAction.mockRejectedValueOnce({errorCode:"INVALID_TRANSITION",message:"Bé đang lưu trú chưa tới lịch."});
+  const w2=await screen();
+  await click(w2,"act-start-3");
+  expect(w2.get('[role="alert"]').text()).toContain("Bé đang lưu trú chưa tới lịch.");
+});
+it("A2 đổi quyền khi đang đăng nhập tải lại 100 bé trang 1; 403 không lặp vô hạn",async()=>{
+  const auth = useAuthStore();
+  auth.token = "tok";
+  auth.sessionStatus = "ready";
+  const w = await screen([row(1)]);
+  expect(api.listCareTasks).toHaveBeenCalledTimes(1);
+  auth.user = { ...auth.user, quyen: ["CARE_UPDATE"] };
+  await flushPromises();
+  expect(api.listCareTasks).toHaveBeenCalledTimes(2);
+  expect(api.listCareTasks).toHaveBeenLastCalledWith(expect.objectContaining({ kichThuocTrang: 100, trang: 1 }));
+  expect(w.text()).toContain("Bé 1");
+  w.unmount();
+
+  api.listCareTasks.mockReset();
+  api.listCareTasks.mockRejectedValue({ status: 403, errorCode: "FORBIDDEN", message: "Ngoài ca" });
+  const w403 = await screen();
+  expect(api.listCareTasks).toHaveBeenCalledTimes(1);
+  expect(w403.get('[role="alert"]').text()).toContain("Bạn chỉ thao tác được trong ca đã duyệt");
+});
+it("A5 giữ form khi bấm lại cùng bé; hỏi xác nhận khi đổi bé, đóng chi tiết (cả Esc), đổi lọc, đổi trang; 403/đổi tài khoản xóa ngay",async()=>{
+  const items = [row(1,{trangThai:"IN_PROGRESS"}), row(2,{trangThai:"IN_PROGRESS"})];
+  api.listCareTasks.mockResolvedValue({ success: true, data: { items, trang: 1, kichThuocTrang: 100, tongSo: 101 } });
+  const w = await screen(null, { stubs: testDialogStub });
+
+  await click(w,"act-pause-1");
+  await byId(w,"pause-note").setValue("Bé căng thẳng");
+  await click(w,"open-1");
+  expect(w.text()).not.toContain("Bỏ nội dung đang viết?");
+  expect(byId(w,"pause-note").element.value).toBe("Bé căng thẳng");
+
+  await byId(w,"log-note").setValue("Nháp nhật ký");
+  const photo = new File(["img"], "keep.jpg", { type: "image/jpeg" });
+  const input = byId(w,"log-photo-input");
+  Object.defineProperty(input.element, "files", { value: [photo], configurable: true });
+  await input.trigger("change"); await flushPromises();
+
+  for (const attempt of [
+    () => click(w,"open-2"),
+    () => click(w,"care-detail-close"),
+    () => w.get("h2[tabindex]").trigger("keydown",{key:"Escape"}),
+    () => click(w,"shift-Ca sáng"),
+    () => w.findAll("button").find(b => /Sau|Trang sau/.test(b.text())).trigger("click"),
+  ]) {
+    await attempt();
+    await flushPromises();
+    expect(w.text()).toContain("Bỏ nội dung đang viết?");
+    await click(w,"discard-cancel");
+    expect(w.text()).not.toContain("Bỏ nội dung đang viết?");
+    expect(byId(w,"log-note").element.value).toBe("Nháp nhật ký");
+    expect(w.text()).toContain("keep.jpg");
+    expect(byId(w,"shift-all").attributes("aria-pressed")).toBe("true");
+  }
+  expect(api.listCareTasks).toHaveBeenCalledTimes(1);
+
+  await click(w,"open-2");
+  await click(w,"discard-confirm");
+  expect(w.get("h2[tabindex]").text()).toBe("Bé 2");
+
+  await byId(w,"log-note").setValue("Sắp mất vì đổi tài khoản");
+  useAuthStore().user = { maNhanVien: 73, vaiTro: "STAFF", isActive: true, quyen: ["CARE_UPDATE"] };
+  await flushPromises();
+  expect(w.text()).not.toContain("Bỏ nội dung đang viết?");
+  expect(w.find('[data-testid="log-note"]').exists()).toBe(false);
+});
+it("A5 403 khi đang viết nháp xóa ngay không hỏi; Dialog hẹp giữ nguyên nháp khi Hủy",async()=>{
+  vi.stubGlobal("matchMedia",()=>({matches:false}));
+  const w = await screen([row(1,{trangThai:"IN_PROGRESS"}), row(2,{trangThai:"IN_PROGRESS"})], {
+    stubs: {
+      Dialog: {
+        name: "Dialog",
+        props: ["visible", "header", "closable", "closeOnEscape"],
+        emits: ["update:visible"],
+        template: '<div v-if="visible" data-testid="dialog-stub"><p>{{ header }}</p><slot/></div>',
+      },
+    },
+  });
+  await click(w,"open-1");
+  await byId(w,"log-note").setValue("Đang viết trên điện thoại");
+  w.findAllComponents({ name: "Dialog" })[0].vm.$emit("update:visible", false);
+  await flushPromises();
+  expect(w.text()).toContain("Bỏ nội dung đang viết?");
+  await click(w,"discard-cancel");
+  expect(byId(w,"log-note").element.value).toBe("Đang viết trên điện thoại");
+
+  api.addCareLog.mockRejectedValueOnce({ status: 403, errorCode: "FORBIDDEN" });
+  await byId(w,"log-form").trigger("submit"); await flushPromises();
+  expect(w.text()).not.toContain("Bỏ nội dung đang viết?");
+  expect(w.find('[data-testid="log-note"]').exists()).toBe(false);
+});
+it("B2 cập nhật đến lúc đang viết dở sẽ tải bù một lần khi viết xong",async()=>{
+  const w = await screen([row(1,{trangThai:"IN_PROGRESS"})]);
+  expect(api.listCareTasks).toHaveBeenCalledTimes(1);
+  await click(w,"act-pause-1");
+  window.dispatchEvent(new Event("petspa-workspace-updated"));
+  document.dispatchEvent(new Event("visibilitychange"));
+  await flushPromises();
+  expect(api.listCareTasks).toHaveBeenCalledTimes(1);
+  await w.get('[data-testid="action-form"] button[type=submit] + button').trigger("click");
+  await flushPromises();
+  expect(api.listCareTasks).toHaveBeenCalledTimes(2);
+});
+it("Esc trong aside desktop khi đang viết nháp không bubble lên document để làm Dialog xác nhận tự đóng",async()=>{
+  const bubbled = vi.fn();
+  document.addEventListener("keydown", bubbled);
+  try {
+    const w = await screen([row(1,{trangThai:"IN_PROGRESS"})], { stubs: testDialogStub });
+    await click(w,"open-1");
+    await byId(w,"log-note").setValue("Nháp desktop");
+    await byId(w,"log-note").trigger("keydown", { key: "Escape", code: "Escape" });
+    await flushPromises();
+    expect(bubbled).not.toHaveBeenCalled();
+    expect(w.text()).toContain("Bỏ nội dung đang viết?");
+  } finally {
+    document.removeEventListener("keydown", bubbled);
+  }
+});
+it("không gọi E38 hai lần khi mutation phát sự kiện petspa-workspace-updated",async()=>{
+  api.performCareAction.mockImplementationOnce(async () => {
+    window.dispatchEvent(new Event("petspa-workspace-updated"));
+    return { success: true, data: row(1, { trangThai: "IN_PROGRESS" }) };
+  });
+  const w = await screen([row(1)]);
+  expect(api.listCareTasks).toHaveBeenCalledTimes(1);
+  await click(w,"act-start-1");
+  expect(api.listCareTasks).toHaveBeenCalledTimes(2);
 });

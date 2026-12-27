@@ -1,6 +1,9 @@
 <template>
   <div>
-    <label class="relative flex min-h-16 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-stone-400 p-3 text-center font-semibold focus-within:ring-2 focus-within:ring-primary-700">
+    <label class="relative flex min-h-16 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed p-3 text-center text-sm font-semibold transition-colors focus-within:ring-2 focus-within:ring-primary-700"
+      :class="modelValue
+        ? 'border-solid border-emerald-200 bg-pastel-emerald text-emerald-900'
+        : 'border-stone-300 bg-app-subtle text-slate-700 hover:border-primary-500 hover:bg-primary-50'">
       <Camera :size="20" aria-hidden="true" />
       <span>{{ busy ? "Đang xử lý ảnh…" : modelValue?.name || label }}</span>
       <input type="file" class="absolute inset-0 h-full w-full cursor-pointer opacity-0" :aria-label="label"

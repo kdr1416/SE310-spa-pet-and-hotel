@@ -41,11 +41,21 @@ export function careGroup(pet, today) {
   }
   return pet.trangThai;
 }
+export const STALE_OVERDUE_DAYS = 3;
 export function lateSince(pet, today) {
   if (pet.trangThai === "READY") return null;
   const next = nextSession(pet);
   const date = next ? next.ngay : pet.maLoaiPhong != null ? pet.ngayTraHotel : petSessions(pet).at(-1)?.ngay;
   return date && date < today ? date : null;
+}
+export function overdueDays(pet, today) {
+  const since = lateSince(pet, today);
+  if (!since) return 0;
+  return Math.round((Date.parse(today + "T00:00:00Z") - Date.parse(since + "T00:00:00Z")) / 86400000);
+}
+export function isStaleOverdue(pet, today) {
+  if (pet.maLoaiPhong != null && pet.ngayTraHotel && pet.ngayTraHotel >= today) return false;
+  return overdueDays(pet, today) >= STALE_OVERDUE_DAYS;
 }
 export function deadlineOf(pet) {
   const next = nextSession(pet);
