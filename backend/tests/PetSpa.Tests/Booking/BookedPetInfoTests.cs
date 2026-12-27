@@ -22,6 +22,7 @@ public sealed class BookedPetInfoTests
     [InlineData("{hỏng", 6, "M")]
     [InlineData("""{"thuCung":[{"maChiTietDon":8,"sizeCamKet":"L"}]}""", 6, "M")]
     [InlineData(null, 40, null)]
+    [InlineData("""{"thuCung":[{"maChiTietDon":7,"sizeCamKet":"L"}]}""", 40, "L")]
     public void ExpectedSize_FollowsCheckinOrder(string? snapshot, int weight, string? expected) =>
         Assert.Equal(expected, BookedPetInfo.ExpectedSize(Pet(snapshot, weight), Bands));
 
