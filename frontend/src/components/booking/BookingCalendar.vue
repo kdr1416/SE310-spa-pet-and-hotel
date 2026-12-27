@@ -92,7 +92,7 @@
         type="button"
         :data-testid="`day-${date}`"
         :aria-pressed="day === date"
-        class="flex min-h-16 min-w-[92px] shrink-0 flex-col items-start justify-between rounded-xl border px-2.5 py-2 text-left transition-colors duration-150 md:min-w-0 lg:px-3"
+        class="flex min-h-16 min-w-[84px] shrink-0 flex-col items-start justify-between rounded-xl border px-2 py-2 text-left transition-colors duration-150 md:min-w-0 lg:px-2.5"
         :class="
           day === date
             ? 'border-teal-600 bg-teal-600 text-white'
@@ -102,19 +102,21 @@
         "
         @click="$emit('update:day', date)"
       >
-        <span class="flex w-full items-baseline justify-between gap-1 text-xs font-bold">
-          <span>{{ date === today ? "Hôm nay" : shortWeekday(date) }}</span>
-          <span class="tabular-nums">{{ date.slice(8, 10) }}</span>
+        <span class="whitespace-nowrap text-[11px] font-bold leading-tight">
+          {{ date === today ? "Hôm nay" : shortWeekday(date) }}
+        </span>
+        <span class="mt-0.5 whitespace-nowrap text-base font-extrabold leading-tight tabular-nums">
+          {{ date.slice(8, 10) }}
         </span>
         <span
-          class="mt-1 text-xs font-semibold tabular-nums"
+          class="mt-0.5 whitespace-nowrap text-xs font-semibold tabular-nums"
           :class="day === date ? 'text-teal-50' : 'text-stone-600'"
         >
           {{ dayCountLabel(date) }}
         </span>
         <span
           v-if="dayPendingCount(date) > 0"
-          class="mt-0.5 text-xs font-bold tabular-nums"
+          class="mt-0.5 whitespace-nowrap text-xs font-bold tabular-nums"
           :class="day === date ? 'rounded-md bg-pastel-amber px-1.5 py-0.5 text-amber-900' : 'text-amber-800'"
         >
           {{ dayPendingCount(date) }} chờ
