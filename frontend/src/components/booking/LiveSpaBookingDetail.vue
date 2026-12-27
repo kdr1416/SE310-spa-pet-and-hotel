@@ -1,12 +1,48 @@
 <template>
-  <div class="space-y-5">
-    <h2>{{ booking.trackingCode }} · {{ formatEnumLabel("BookingState", booking.trangThai) }}</h2>
-    <CustomerRiskBadge :warning="booking.canhBao" />
-    <div v-if="error" ref="errorSummary" role="alert" tabindex="-1" class="panel text-red-800">
-      {{ error }}
-      <ul><li v-for="(item, i) in errors" :key="i">{{ item.message ?? item }}</li></ul>
+  <div class="space-y-4">
+    <!-- 1. Tên khách, trạng thái, mã đơn, cảnh báo -->
+    <div class="space-y-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <h3 v-if="customerName" class="break-words text-base font-extrabold text-stone-900">{{ customerName }}</h3>
+        <StatusBadge domain="BookingState" :value="displayState(booking)" />
+        <span class="text-xs font-bold tabular-nums text-stone-500">{{ booking.trackingCode }}</span>
+      </div>
+      <CustomerRiskBadge :warning="booking.canhBao" />
     </div>
-    <p v-if="message" role="status">{{ message }}</p>
+
+    <div v-if="error" ref="errorSummary" role="alert" tabindex="-1" class="error space-y-1">
+      <p class="font-semibold">{{ error }}</p>
+      <ul v-if="errors.length" class="list-disc pl-5 text-xs">
+        <li v-for="(item, i) in errors" :key="i">{{ item.message ?? item }}</li>
+      </ul>
+    </div>
+    <p v-if="message" role="status" class="success">{{ message }}</p>
+    <p v-if="anyUncertain" role="status" class="rounded-xl border border-amber-200 bg-pastel-amber px-3 py-2 text-sm font-semibold text-amber-900">
+      Chưa rõ kết quả. Thử lại cùng yêu cầu trước khi thao tác khác.
+    </p>
+
+    <!-- 2. Lịch hẹn, điện thoại (bấm để gọi), tạm tính, cọc -->
+    <dl class="grid grid-cols-1 gap-x-4 gap-y-2 rounded-2xl border border-app-border bg-app-subtle p-4 text-sm sm:grid-cols-2">
+      <div v-if="bookingTimeRange">
+        <dt class="text-xs font-bold uppercase tracking-wider text-stone-500">Lịch hẹn</dt>
+        <dd class="mt-0.5 font-semibold tabular-nums text-stone-900">{{ bookingTimeRange }}</dd>
+      </div>
+      <div v-if="customerPhone">
+        <dt class="text-xs font-bold uppercase tracking-wider text-stone-500">Điện thoại</dt>
+        <dd class="mt-0.5">
+          <a
+            :href="`tel:${customerPhone}`"
+            class="inline-flex min-h-11 items-center font-bold tabular-nums text-teal-700 underline decoration-teal-300 underline-offset-2 hover:text-teal-800"
+          >
+            {{ customerPhone }}
+          </a>
+        </dd>
+      </div>
+      <div>
+        <dt class="text-xs font-bold uppercase tracking-wider text-stone-500">Tạm tính</dt>
+        <dd class="mt-0.5 font-extrabold tabular-nums text-stone-900">{{ money(booking.tongTamTinh ?? booking.tongTienTamTinh) }}</dd>
+      </div>
+    </dl>
 
     <section v-if="booking.tienCoc" data-testid="booking-deposit-panel" class="panel space-y-3">
       <h3>Tiền cọc · {{ formatEnumLabel("DepositRequestState", booking.tienCoc.trangThaiYeuCau) }}</h3>
@@ -30,24 +66,6 @@
         <button type="submit" class="btn-primary sm:col-span-2 justify-self-start" :disabled="busy">{{ depositUncertain ? 'Thử lại thu cọc' : canShowLateDeposit ? 'Xác nhận tiền muộn' : 'Xác nhận thu cọc' }}</button>
       </form>
     </section>
-
-    <form v-if="booking.trangThai === 'PENDING' && auth.can('BOOKING_APPROVE')" class="panel space-y-3" @submit.prevent="review('CONFIRMED')">
-      <label class="label">Lý do từ chối (nếu từ chối)<textarea v-model="rejection" class="field" :disabled="locked" maxlength="1000" /></label>
-      <button v-if="!reviewUncertain" class="btn-primary" :disabled="busy || intakeUncertain" type="submit">Xác nhận đơn</button>
-      <button v-if="!reviewUncertain" class="btn ml-3" :disabled="busy || intakeUncertain" type="button" @click="review('CANCELLED')">Từ chối đơn</button>
-      <button v-if="reviewUncertain" class="btn-primary" :disabled="busy || intakeUncertain" type="button" @click="review(reviewDecision)">{{ reviewDecision === 'CONFIRMED' ? 'Thử lại xác nhận đơn' : 'Thử lại từ chối đơn' }}</button>
-    </form>
-
-    <form v-if="canReschedule" data-testid="reschedule-form" class="panel space-y-3" @submit.prevent="reschedule">
-      <h3>Dời lịch hẹn</h3>
-      <fieldset :disabled="locked" class="grid gap-3 sm:grid-cols-2">
-        <label class="label">Ngày nhận mới *<input v-model="rescheduleForm.ngay" data-testid="reschedule-date" class="field" type="date" required @change="loadRescheduleShifts" /></label>
-        <label class="label">Ca mới *<select v-model.number="rescheduleForm.maKhungGio" data-testid="reschedule-slot" class="field" required><option value="">Chọn ca</option><option v-for="s in rescheduleShifts" :key="s.maCa" :value="s.maKhungGio" :disabled="!s.moNhanKhach || !s.maKhungGio">{{ s.tenCa }} · {{ s.gioBatDau }}–{{ s.gioKetThuc }}</option></select></label>
-        <label class="label">Ngày trả mới *<input v-model="rescheduleForm.ngayTra" data-testid="reschedule-checkout" class="field" type="date" required /></label>
-        <label class="label">Lý do dời lịch *<input v-model="rescheduleForm.lyDo" data-testid="reschedule-reason" class="field" maxlength="1000" required /></label>
-      </fieldset>
-      <button type="submit" class="btn" :disabled="busy">{{ rescheduleUncertain ? 'Thử lại dời lịch' : 'Xác nhận dời lịch' }}</button>
-    </form>
 
     <ConfirmReasonDialog
       :visible="cancelDialogOpen"
@@ -80,10 +98,7 @@
       @confirm="submitReasonDialog"
     />
 
-    <p v-if="anyUncertain" role="status">
-      Chưa rõ kết quả. Thử lại cùng yêu cầu trước khi thao tác khác.
-    </p>
-
+    <!-- 3. Từng bé: loài, size, cân nặng, dị ứng, rồi các thao tác hiện có -->
     <article
       v-for="pet in booking.thuCung"
       :key="pet.maChiTietDon"
@@ -94,8 +109,33 @@
       class="panel space-y-3"
       :class="{ 'ring-2 ring-primary-400': resolvedFocusPetId === pet.maChiTietDon }"
     >
-      <h3>{{ pet.tenThuCung }} · {{ formatEnumLabel("PetCareState", pet.trangThai) }}</h3>
-      <p>{{ [pet.dichVu.map(service => service.tenDichVu).join(', '), pet.maLoaiPhong && (roomNames[pet.maLoaiPhong] ?? pet.tenLoaiPhong ?? "Phòng lưu trú")].filter(Boolean).join(" · ") }}</p>
+      <div class="space-y-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="break-words">{{ pet.tenThuCung }} · {{ formatEnumLabel("PetCareState", pet.trangThai) }}</h3>
+          <span class="text-xs font-semibold text-stone-600">
+            {{ petFacts(pet) }}<template v-if="pet.canNangChot != null"> · {{ pet.canNangChot }} kg</template>
+          </span>
+        </div>
+
+        <div
+          :data-testid="`pet-allergy-${pet.maChiTietDon}`"
+          :class="
+            hasAllergyNote(pet)
+              ? 'rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900 space-y-0.5'
+              : 'text-xs text-stone-600'
+          "
+        >
+          <template v-if="hasAllergyNote(pet)">
+            <span class="font-bold">Dị ứng:</span>
+            <p v-for="(line, idx) in allergyLines(pet, detailState)" :key="idx" class="break-words">{{ line }}</p>
+          </template>
+          <template v-else>
+            <span>Dị ứng: {{ allergyLines(pet, detailState)[0] }}</span>
+          </template>
+        </div>
+      </div>
+
+      <p class="text-sm text-stone-800">{{ [pet.dichVu.map(service => service.tenDichVu).join(', '), pet.maLoaiPhong && (roomNames[pet.maLoaiPhong] ?? pet.tenLoaiPhong ?? "Phòng lưu trú")].filter(Boolean).join(" · ") }}</p>
       <ul v-if="pet.dichVu.length" class="space-y-1 text-sm">
         <li v-for="svc in pet.dichVu" :key="svc.maDichVuTrongDon" class="flex flex-wrap items-center justify-between gap-2">
           <span>
@@ -304,48 +344,147 @@
       </form>
     </article>
 
-    <div v-if="canCancelConfirmed" data-testid="danger-zone">
-      <section data-testid="confirmed-cancel-section" class="panel space-y-3 border-rose-200">
-        <h3>Hủy đơn / Khách không đến (No-show)</h3>
-        <label class="label">
-          Loại hủy *
-          <select v-model="cancelType" data-testid="cancel-type-select" class="field" :disabled="locked">
-            <option value="">Chọn loại hủy</option>
-            <option value="NO_SHOW" :disabled="noShowDisabled">{{ formatEnumLabel("CancellationType", "NO_SHOW") }}</option>
-            <option value="STAFF_CANCELLED" :disabled="staffCancelDisabled">{{ formatEnumLabel("CancellationType", "STAFF_CANCELLED") }}</option>
-            <option value="CUSTOMER_CANCELLED" :disabled="staffCancelDisabled">{{ formatEnumLabel("CancellationType", "CUSTOMER_CANCELLED") }}</option>
-          </select>
-        </label>
-        <p v-if="noShowDisabled && noShowHint" class="text-xs text-stone-600">{{ noShowHint }}</p>
-        <p v-if="staffCancelDisabled" class="text-xs text-stone-600">Cần Admin hủy trong vòng 2 giờ trước giờ hẹn</p>
-        <button
-          type="button"
-          class="btn-danger"
-          data-testid="open-cancel-dialog"
-          :disabled="locked || !canSubmitCancelType"
-          @click="openCancelDialog"
-        >
-          {{ cancelUncertain ? "Thử lại hủy đơn" : "Tiếp tục hủy đơn" }}
-        </button>
-      </section>
-    </div>
-
+    <!-- 4. Phụ phí và hóa đơn -->
     <LiveBookingFeesPanel :booking="booking" @changed="$emit('changed', $event)" @busy="$emit('busy', $event)" />
     <LiveSpaInvoice :booking="booking" @changed="$emit('changed', $event)" @busy="$emit('busy', $event)" />
+
+    <!-- 5. Thao tác khác, đóng sẵn -->
+    <details
+      v-if="canReschedule || canCancelConfirmed"
+      data-testid="detail-more"
+      :open="rescheduleUncertain || cancelUncertain"
+      class="rounded-2xl border border-app-border bg-app-surface p-4"
+    >
+      <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-bold text-stone-800">
+        <span>Thao tác khác</span>
+        <ChevronDown :size="16" class="text-stone-500" aria-hidden="true" />
+      </summary>
+      <div class="mt-3 space-y-4">
+        <form v-if="canReschedule" data-testid="reschedule-form" class="space-y-3 rounded-xl border border-app-border bg-app-subtle p-4" @submit.prevent="reschedule">
+          <h3>Dời lịch hẹn</h3>
+          <fieldset :disabled="locked" class="grid gap-3 sm:grid-cols-2">
+            <label class="label">Ngày nhận mới *<input v-model="rescheduleForm.ngay" data-testid="reschedule-date" class="field" type="date" required @change="loadRescheduleShifts" /></label>
+            <label class="label">Ca mới *<select v-model.number="rescheduleForm.maKhungGio" data-testid="reschedule-slot" class="field" required><option value="">Chọn ca</option><option v-for="s in rescheduleShifts" :key="s.maCa" :value="s.maKhungGio" :disabled="!s.moNhanKhach || !s.maKhungGio">{{ s.tenCa }} · {{ s.gioBatDau }}–{{ s.gioKetThuc }}</option></select></label>
+            <label class="label">Ngày trả mới *<input v-model="rescheduleForm.ngayTra" data-testid="reschedule-checkout" class="field" type="date" required /></label>
+            <label class="label">Lý do dời lịch *<input v-model="rescheduleForm.lyDo" data-testid="reschedule-reason" class="field" maxlength="1000" required /></label>
+          </fieldset>
+          <button type="submit" class="btn" :disabled="busy">{{ rescheduleUncertain ? 'Thử lại dời lịch' : 'Xác nhận dời lịch' }}</button>
+        </form>
+
+        <div v-if="canCancelConfirmed" data-testid="danger-zone">
+          <section data-testid="confirmed-cancel-section" class="space-y-3 rounded-xl border border-rose-200 bg-rose-50/40 p-4">
+            <h3>Hủy đơn / Khách không đến (No-show)</h3>
+            <label class="label">
+              Loại hủy *
+              <select v-model="cancelType" data-testid="cancel-type-select" class="field" :disabled="locked">
+                <option value="">Chọn loại hủy</option>
+                <option value="NO_SHOW" :disabled="noShowDisabled">{{ formatEnumLabel("CancellationType", "NO_SHOW") }}</option>
+                <option value="STAFF_CANCELLED" :disabled="staffCancelDisabled">{{ formatEnumLabel("CancellationType", "STAFF_CANCELLED") }}</option>
+                <option value="CUSTOMER_CANCELLED" :disabled="staffCancelDisabled">{{ formatEnumLabel("CancellationType", "CUSTOMER_CANCELLED") }}</option>
+              </select>
+            </label>
+            <p v-if="noShowDisabled && noShowHint" class="text-xs text-stone-600">{{ noShowHint }}</p>
+            <p v-if="staffCancelDisabled" class="text-xs text-stone-600">Cần Admin hủy trong vòng 2 giờ trước giờ hẹn</p>
+            <button
+              type="button"
+              class="btn-danger"
+              data-testid="open-cancel-dialog"
+              :disabled="locked || !canSubmitCancelType"
+              @click="openCancelDialog"
+            >
+              {{ cancelUncertain ? "Thử lại hủy đơn" : "Tiếp tục hủy đơn" }}
+            </button>
+          </section>
+        </div>
+      </div>
+    </details>
+
+    <!-- Chân khung cố định cho đơn PENDING duyệt được -->
+    <div
+      v-if="canReview"
+      data-testid="detail-footer"
+      class="sticky bottom-0 z-10 -mx-1 border-t border-app-border bg-app-surface px-1 pt-3 pb-1"
+    >
+      <form
+        v-if="rejectOpen || (reviewUncertain && reviewDecision === 'CANCELLED')"
+        data-testid="reject-form"
+        class="space-y-3"
+        @submit.prevent="review('CANCELLED')"
+      >
+        <label class="label">
+          Lý do từ chối, khách sẽ nhận qua email
+          <textarea
+            v-model="rejection"
+            data-testid="reject-reason"
+            class="field"
+            rows="3"
+            :disabled="locked"
+            maxlength="1000"
+          />
+        </label>
+        <div class="flex flex-wrap gap-2">
+          <button v-if="reviewUncertain" type="submit" class="btn-danger flex-1" :disabled="busy || intakeUncertain">
+            Thử lại từ chối đơn
+          </button>
+          <template v-else>
+            <button type="submit" class="btn-danger flex-1" :disabled="busy || intakeUncertain">Từ chối đơn</button>
+            <button type="button" class="btn" :disabled="busy || intakeUncertain" @click="rejectOpen = false">Quay lại</button>
+          </template>
+        </div>
+      </form>
+
+      <form v-else class="space-y-2" @submit.prevent="review('CONFIRMED')">
+        <p v-if="waitingDeposit && !reviewUncertain" class="text-xs font-semibold text-amber-800">
+          Chờ đủ cọc
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <button
+            v-if="reviewUncertain"
+            type="submit"
+            class="btn-primary flex-1"
+            :disabled="busy || intakeUncertain"
+          >
+            Thử lại xác nhận đơn
+          </button>
+          <template v-else>
+            <button
+              type="button"
+              data-testid="open-reject"
+              class="btn"
+              :disabled="busy || intakeUncertain"
+              @click="rejectOpen = true"
+            >
+              Từ chối
+            </button>
+            <button
+              type="submit"
+              data-testid="confirm-booking"
+              class="btn-primary flex-1"
+              :disabled="busy || intakeUncertain || waitingDeposit"
+            >
+              Xác nhận đơn
+            </button>
+          </template>
+        </div>
+      </form>
+    </div>
   </div>
 </template>
 
 <script setup>
 import { computed, nextTick, ref, watch } from "vue";
+import { ChevronDown } from "lucide-vue-next";
 import { useAuthStore } from "@/stores/auth";
 import { bookingService } from "@/services/api/bookingService";
 import { catalogService } from "@/services/api/catalogService";
 import { financeService } from "@/services/api/financeService";
 import { useSpaCommand } from "@/composables/useSpaCommand";
 import { validateImage } from "@/utils/bookingRules";
+import { allergyLines, displayState, needsDeposit, petFacts } from "@/utils/bookingCalendar";
 import { formatCurrency as money, formatEnumLabel } from "@/utils/formatters";
 import { dateLabel, localDate, localHourMinute } from "@/utils/dates";
 import { hasExplicitGrant } from "@/utils/permissions";
+import StatusBadge from "@/components/shared/StatusBadge.vue";
 import AssigneeSelect from "@/components/care/AssigneeSelect.vue";
 import ConfirmReasonDialog from "@/components/shared/ConfirmReasonDialog.vue";
 import CustomerRiskBadge from "./CustomerRiskBadge.vue";
@@ -355,8 +494,28 @@ import LiveSpaInvoice from "./LiveSpaInvoice.vue";
 const props = defineProps({
   booking: { type: Object, required: true },
   focusPetId: { type: Number, default: null },
+  detailState: { type: String, default: "ready" },
 });
 const emit = defineEmits(["changed", "busy"]);
+const customerName = computed(
+  () => props.booking.khachHang?.tenKhachHang ?? props.booking.khachHang?.hoTen ?? props.booking.lienHe?.hoTen ?? "",
+);
+const customerPhone = computed(
+  () => props.booking.khachHang?.soDienThoai ?? props.booking.lienHe?.soDienThoai ?? "",
+);
+const bookingTimeRange = computed(() => {
+  const startRaw = props.booking.batDauDuKien ?? props.booking.thoiGianBatDau;
+  const endRaw = props.booking.ketThucDuKien;
+  if (!startRaw) return "";
+  const startDate = new Date(startRaw);
+  if (!Number.isFinite(startDate.getTime())) return "";
+  const d = dateLabel(localDate(startDate));
+  const startHm = localHourMinute(startDate);
+  const endDate = endRaw ? new Date(endRaw) : null;
+  const endHm = endDate && Number.isFinite(endDate.getTime()) ? localHourMinute(endDate) : "";
+  return endHm ? `${d} · ${startHm}–${endHm}` : `${d} · ${startHm}`;
+});
+const hasAllergyNote = (pet) => Boolean(pet?.ghiChuDiUng?.trim() || pet?.ghiChuDiUngTheoDon?.trim());
 const resolvedFocusPetId = computed(() => props.focusPetId ?? props.booking.focusPetId ?? null);
 const petArticleRefs = new Map();
 function setPetArticleRef(petId, el) {
@@ -451,6 +610,15 @@ function clearOpenPetForms() {
 
 const error = ref(""), errors = ref([]), errorSummary = ref(null), message = ref(""), rejection = ref("");
 const reviewDecision = ref(null);
+const rejectOpen = ref(false);
+const canReview = computed(() => props.booking.trangThai === "PENDING" && auth.can("BOOKING_APPROVE"));
+const waitingDeposit = computed(() => needsDeposit(props.booking));
+watch(() => props.booking.maDon, () => {
+  if (!reviewUncertain.value) {
+    rejectOpen.value = false;
+    rejection.value = "";
+  }
+});
 const checkinErrors = ref({});
 
 const cancelType = ref("");

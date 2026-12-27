@@ -565,3 +565,252 @@ it("reloads E10b detail on changed() even when booking remains on current calend
   expect(adminNoGrant.find('[data-testid="tab-hotel-stays"]').exists()).toBe(false);
   adminNoGrant.unmount();
 });
+
+it("Task 6: đơn A về muộn không đè lên B; đóng hoặc chuyển sang Tra khách khi đang tải không mở lại", async () => {
+  const today = localDate();
+  api.getWorkspace.mockImplementation(async (query) => {
+    if (query.trangThai === "PENDING") {
+      return workspacePage([sampleOrder(101, "PENDING", today), sampleOrder(102, "PENDING", today)]);
+    }
+    return workspacePage([]);
+  });
+
+  let resolveA;
+  api.getBookingDetail
+    .mockImplementationOnce(() => new Promise((res) => { resolveA = res; }))
+    .mockResolvedValueOnce({ success: true, data: sampleOrder(102, "PENDING", today, { trackingCode: "DETAILB" }) });
+
+  const wrapper = mount(Workspace, { global: { plugins: [pinia], stubs: baseStubs } });
+  await flushPromises();
+
+  await wrapper.get('[data-testid="open-101"]').trigger("click");
+  await wrapper.get('[data-testid="open-102"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.get('[data-testid="booking-pane"]').text()).toContain("102");
+
+  resolveA({ success: true, data: sampleOrder(101, "PENDING", today, { trackingCode: "LATEA" }) });
+  await flushPromises();
+  expect(wrapper.get('[data-testid="booking-pane"]').text()).toContain("102");
+  expect(wrapper.get('[data-testid="booking-pane"]').text()).not.toContain("LATEA");
+
+  // Đóng khi đang tải -> không tự mở lại
+  let resolveSlowClose;
+  api.getBookingDetail.mockImplementationOnce(() => new Promise((res) => { resolveSlowClose = res; }));
+  await wrapper.get('[data-testid="open-101"]').trigger("click");
+  await wrapper.get('[data-testid="close-detail"]').trigger("click");
+  expect(wrapper.find('[data-testid="booking-pane"]').exists()).toBe(false);
+  resolveSlowClose({ success: true, data: sampleOrder(101, "PENDING", today) });
+  await flushPromises();
+  expect(wrapper.find('[data-testid="booking-pane"]').exists()).toBe(false);
+
+  // Chuyển sang Tra khách khi đang tải -> không bị đơn A ghi đè
+  let resolveSlowLookup;
+  api.getBookingDetail.mockImplementationOnce(() => new Promise((res) => { resolveSlowLookup = res; }));
+  await wrapper.get('[data-testid="open-101"]').trigger("click");
+  await wrapper.get('[data-testid="open-lookup"]').trigger("click");
+  resolveSlowLookup({ success: true, data: sampleOrder(101, "PENDING", today) });
+  await flushPromises();
+  expect(wrapper.get('[data-testid="pane-title"]').text()).toContain("Tra khách");
+  expect(wrapper.find('[data-testid="snapshot"]').exists()).toBe(false);
+  wrapper.unmount();
+});
+
+it("Task 6: kéo cửa sổ qua mốc 900px giữ nguyên chữ đang gõ, đóng rồi mở lại mới đổi kiểu khung", async () => {
+  const listeners = [];
+  const mql = {
+    matches: true,
+    media: "(min-width: 901px)",
+    addEventListener: (_ev, fn) => listeners.push(fn),
+    removeEventListener: (_ev, fn) => {
+      const i = listeners.indexOf(fn);
+      if (i >= 0) listeners.splice(i, 1);
+    },
+  };
+  const origMatchMedia = window.matchMedia;
+  window.matchMedia = vi.fn(() => mql);
+  try {
+    const wrapper = mount(Workspace, {
+      global: {
+        plugins: [pinia],
+        stubs: {
+          Dialog: {
+            props: ["visible", "position"],
+            template: '<section v-if="visible" data-testid="bottom-sheet" :data-pos="position"><slot /></section>',
+          },
+          LiveSpaBookingDetail: {
+            props: ["booking"],
+            template: '<textarea data-testid="draft-reject" />',
+          },
+          CustomerLookupPanel: true,
+        },
+      },
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-testid="open-101"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find("aside[data-testid='booking-pane']").exists()).toBe(true);
+    await wrapper.get('[data-testid="draft-reject"]').setValue("Khách đổi giờ");
+
+    mql.matches = false;
+    for (const fn of listeners) fn({ matches: false });
+    await flushPromises();
+
+    // Vẫn giữ đúng <aside> và chữ đang gõ không mất
+    expect(wrapper.get('[data-testid="draft-reject"]').element.value).toBe("Khách đổi giờ");
+
+    // Đóng rồi mở lại mới chuyển sang Dialog bottom
+    await wrapper.get('[data-testid="close-detail"]').trigger("click");
+    await flushPromises();
+    await wrapper.get('[data-testid="open-101"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="bottom-sheet"]').exists()).toBe(true);
+    wrapper.unmount();
+  } finally {
+    window.matchMedia = origMatchMedia;
+  }
+});
+
+it("Task 6 (AC19): giữ loài/dị ứng khi changed thiếu trường và bỏ dự kiến sau tiếp nhận kể cả khi đọc lại lỗi", async () => {
+  const today = localDate();
+  api.getWorkspace.mockImplementation(async (query) => {
+    if (query.trangThai === "CONFIRMED") {
+      return workspacePage([
+        sampleOrder(101, "CONFIRMED", today, {
+          thuCung: [
+            { maChiTietDon: 10, tenThuCung: "Bông", trangThai: "NOT_ARRIVED", loaiPet: "CHO", sizeDuKien: "M", dichVu: [] },
+          ],
+        }),
+      ]);
+    }
+    return workspacePage([]);
+  });
+
+  api.getBookingDetail
+    .mockResolvedValueOnce({
+      success: true,
+      data: sampleOrder(101, "CONFIRMED", today, {
+        thuCung: [
+          {
+            maChiTietDon: 10,
+            tenThuCung: "Bông",
+            trangThai: "NOT_ARRIVED",
+            loaiPet: "CHO",
+            sizeDuKien: "M",
+            ghiChuDiUng: "sữa",
+            dichVu: [],
+          },
+        ],
+      }),
+    })
+    .mockRejectedValueOnce(new Error("Mất mạng"));
+
+  const wrapper = mount(Workspace, {
+    global: {
+      plugins: [pinia],
+      stubs: {
+        ...baseStubs,
+        LiveSpaBookingDetail: {
+          props: ["booking", "detailState"],
+          template: `
+            <div data-testid="ac19-view">
+              <span>{{ booking.thuCung?.[0]?.loaiPet }}|{{ booking.thuCung?.[0]?.ghiChuDiUng }}|{{ booking.thuCung?.[0]?.sizeChot }}|{{ booking.thuCung?.[0]?.sizeThucTe }}|{{ detailState }}</span>
+              <button data-testid="emit-checkin" @click="$emit('changed', { trangThai: 'IN_PROGRESS', pet: { maChiTietDon: 10, tenThuCung: 'Bông', trangThai: 'WAITING', sizeChot: 'L', sizeThucTe: 'L' } })">ci</button>
+            </div>
+          `,
+        },
+      },
+    },
+  });
+  await flushPromises();
+  await wrapper.get('[data-testid="open-101"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.get('[data-testid="ac19-view"]').text()).toContain("CHO|sữa");
+
+  await wrapper.get('[data-testid="emit-checkin"]').trigger("click");
+  await flushPromises();
+
+  expect(api.getBookingDetail).toHaveBeenCalledTimes(2);
+  expect(wrapper.get('[data-testid="ac19-view"]').text()).toContain("CHO|sữa|L|L|error");
+  wrapper.unmount();
+});
+
+it("Task 6: dời lịch sang ngày ngoài dải chuyển lịch và giữ khung mở; locked chặn Esc/đóng/đổi thẻ; focus và đổi tài khoản", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-27T02:00:00Z"));
+  api.getWorkspace.mockImplementation(async (query) => {
+    if (query.trangThai === "PENDING") {
+      return workspacePage([sampleOrder(101, "PENDING", "2026-12-27"), sampleOrder(102, "PENDING", "2026-12-27")]);
+    }
+    return workspacePage([]);
+  });
+
+  const isLocked = reactive({ value: false });
+  const wrapper = mount(Workspace, {
+    attachTo: document.body,
+    global: {
+      plugins: [pinia],
+      stubs: {
+        ...baseStubs,
+        LiveSpaBookingDetail: {
+          props: ["booking"],
+          setup() {
+            return { locked: isLocked };
+          },
+          expose: ["locked"],
+          template: `
+            <div data-testid="snapshot">{{ booking.maDon }}
+              <button data-testid="emit-reschedule" @click="$emit('changed', { trangThai: 'PENDING', booking: { maDon: 101, trackingCode: 'CODE101', trangThai: 'PENDING', batDauDuKien: '2027-01-10T01:00:00Z', ketThucDuKien: '2027-01-10T05:00:00Z', thuCung: [] } })">move</button>
+            </div>
+          `,
+        },
+      },
+    },
+  });
+  await flushPromises();
+
+  // Mở khung -> focus pane-title; đóng khi thẻ còn -> trả focus về open-101
+  await wrapper.get('[data-testid="open-101"]').trigger("click");
+  await flushPromises();
+  expect(document.activeElement).toBe(wrapper.get('[data-testid="pane-title"]').element);
+  await wrapper.get('[data-testid="close-detail"]').trigger("click");
+  await flushPromises();
+  expect(document.activeElement).toBe(wrapper.get('[data-testid="open-101"]').element);
+
+  // Mở lại -> đang gửi (locked) -> Esc, đóng, bấm thẻ khác đều không đổi khung
+  await wrapper.get('[data-testid="open-101"]').trigger("click");
+  await flushPromises();
+  isLocked.value = true;
+  await flushPromises();
+  await wrapper.get('[data-testid="booking-pane"]').trigger("keydown", { key: "Escape" });
+  await wrapper.get('[data-testid="close-detail"]').trigger("click");
+  await wrapper.get('[data-testid="open-102"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.get('[data-testid="snapshot"]').text()).toContain("101");
+
+  // Hết locked -> dời lịch sang 2027-01-10 -> lịch nhảy tới ngày mới, khung vẫn mở
+  isLocked.value = false;
+  await flushPromises();
+  await wrapper.get('[data-testid="emit-reschedule"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.get('[data-testid="day-2027-01-10"]').attributes("aria-pressed")).toBe("true");
+  expect(wrapper.find('[data-testid="booking-pane"]').exists()).toBe(true);
+
+  // Đóng khung khi thẻ không còn trên ngày 2027-01-10 -> focus rơi về state-ALL
+  await wrapper.get('[data-testid="close-detail"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.find('[data-testid="booking-pane"]').exists()).toBe(false);
+  expect(document.activeElement).toBe(wrapper.get('[data-testid="state-ALL"]').element);
+
+  // Mở lại rồi đổi tài khoản -> khung đóng, ô tìm rỗng
+  await wrapper.get('[data-testid="booking-search"]').setValue("lan");
+  await wrapper.get('[data-testid="open-lookup"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.find('[data-testid="booking-pane"]').exists()).toBe(true);
+
+  useAuthStore().user = { maNhanVien: 99, vaiTro: "STAFF", isActive: true, quyen: ["BOOKING_APPROVE"] };
+  await flushPromises();
+  expect(wrapper.find('[data-testid="booking-pane"]').exists()).toBe(false);
+  expect(wrapper.get('[data-testid="booking-search"]').element.value).toBe("");
+  wrapper.unmount();
+});
