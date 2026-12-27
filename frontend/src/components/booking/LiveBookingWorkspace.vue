@@ -1,79 +1,195 @@
 <template>
-  <div class="space-y-5" :aria-busy="loading">
-    <h2>Lịch hẹn Spa</h2>
-    <div v-if="hasExplicitGrant(auth.user, 'BOOKING_APPROVE')" class="flex flex-wrap gap-2" role="tablist" aria-label="Chế độ xem quầy">
-      <button
-        type="button"
-        role="tab"
-        class="btn"
-        :class="{ 'btn-primary': viewMode === 'bookings' }"
-        :aria-selected="viewMode === 'bookings'"
-        data-testid="tab-bookings"
-        :disabled="detailBusy"
-        @click="switchTab('bookings')"
-      >
-        Lịch hẹn Spa
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="btn"
-        :class="{ 'btn-primary': viewMode === 'stays' }"
-        :aria-selected="viewMode === 'stays'"
-        data-testid="tab-hotel-stays"
-        :disabled="detailBusy"
-        @click="switchTab('stays')"
-      >
-        Lưu trú
-      </button>
+  <div class="min-w-0 space-y-4" :aria-busy="loading">
+    <!-- Thanh tiêu đề và nút thao tác chính -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2>Lịch booking</h2>
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          v-if="auth.can('CUSTOMER_LOOKUP')"
+          type="button"
+          class="btn"
+          data-testid="open-lookup"
+          :disabled="detailBusy"
+          @click="lookupOpen = true"
+        >
+          Tra khách
+        </button>
+        <button
+          v-if="auth.can('BOOKING_CREATE')"
+          type="button"
+          class="btn-primary"
+          data-testid="create-counter-booking"
+          :disabled="detailBusy"
+          @click="openCounterCreate"
+        >
+          + Tạo đơn tại quầy
+        </button>
+      </div>
     </div>
-    <div v-if="error" role="alert" class="panel text-red-800">{{ error }}</div>
-    <p v-if="message" role="status">{{ message }}</p>
+
+    <!-- Thanh chuyển Spa/Lưu trú, Theo ngày/7 ngày, Ô tìm -->
+    <div class="flex flex-wrap items-center gap-3">
+      <div
+        v-if="hasExplicitGrant(auth.user, 'BOOKING_APPROVE')"
+        class="inline-flex rounded-xl border border-stone-200 bg-white p-1"
+        role="tablist"
+        aria-label="Chế độ xem quầy"
+      >
+        <button
+          type="button"
+          role="tab"
+          class="min-h-11 rounded-lg px-3.5 text-sm font-bold transition-colors duration-150"
+          :class="viewMode === 'bookings' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-stone-50'"
+          :aria-selected="viewMode === 'bookings'"
+          data-testid="tab-bookings"
+          :disabled="detailBusy"
+          @click="switchTab('bookings')"
+        >
+          Spa
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="min-h-11 rounded-lg px-3.5 text-sm font-bold transition-colors duration-150"
+          :class="viewMode === 'stays' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-stone-50'"
+          :aria-selected="viewMode === 'stays'"
+          data-testid="tab-hotel-stays"
+          :disabled="detailBusy"
+          @click="switchTab('stays')"
+        >
+          Lưu trú
+        </button>
+      </div>
+
+      <div
+        v-if="viewMode === 'bookings' && wide"
+        class="inline-flex rounded-xl border border-stone-200 bg-white p-1"
+        role="group"
+        aria-label="Kiểu xem lịch"
+      >
+        <button
+          type="button"
+          data-testid="mode-day"
+          class="min-h-11 rounded-lg px-3.5 text-sm font-bold transition-colors duration-150"
+          :class="effectiveMode === 'day' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-stone-50'"
+          :aria-pressed="effectiveMode === 'day'"
+          @click="displayMode = 'day'"
+        >
+          Theo ngày
+        </button>
+        <button
+          type="button"
+          data-testid="mode-week"
+          class="min-h-11 rounded-lg px-3.5 text-sm font-bold transition-colors duration-150"
+          :class="effectiveMode === 'week' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-stone-50'"
+          :aria-pressed="effectiveMode === 'week'"
+          @click="displayMode = 'week'"
+        >
+          7 ngày
+        </button>
+      </div>
+
+      <label v-if="viewMode === 'bookings'" class="w-full min-w-0 basis-full sm:basis-auto sm:flex-1 sm:max-w-md">
+        <span class="sr-only">Tìm trong 7 ngày</span>
+        <input
+          v-model="search"
+          data-testid="booking-search"
+          class="field min-h-11"
+          type="search"
+          placeholder="Tìm trong 7 ngày: tên, SĐT, bé, mã đơn"
+        />
+      </label>
+    </div>
+
+    <div v-if="error" role="alert" class="error">{{ error }}</div>
+    <p v-if="message" role="status" class="success">{{ message }}</p>
+
     <template v-if="viewMode === 'bookings'">
-      <div class="flex flex-wrap items-end gap-3">
-        <label class="label">Trạng thái<select data-testid="status" :value="store.bookingsQuery.trangThai ?? ''" class="field" :disabled="loading || detailBusy" @change="load({ trangThai: $event.target.value || undefined })"><option value="">Tất cả</option><option v-for="state in states" :key="state" :value="state">{{ formatEnumLabel("BookingState", state) }}</option></select></label>
-        <label class="label">Từ ngày<input v-model="from" class="field" type="date" :disabled="detailBusy" /></label>
-        <label class="label">Đến ngày<input v-model="to" class="field" type="date" :disabled="detailBusy" /></label>
-        <button class="btn" :disabled="loading || detailBusy" @click="load({ tuNgay: from || undefined, denNgay: to || undefined })">Lọc ngày</button>
-        <label class="label">Tìm trong trang<input v-model="search" data-testid="booking-search" class="field" type="search" placeholder="Mã đơn, tên, SĐT, thú cưng" /></label>
-        <button class="btn" :disabled="loading || detailBusy" @click="load()">Tải lại</button>
-        <button class="btn" :aria-pressed="calendar" @click="calendar = !calendar">{{ calendar ? 'Xem danh sách' : 'Xem theo ngày' }}</button>
-        <button v-if="auth.can('BOOKING_CREATE')" class="btn-primary" data-testid="create-counter-booking" :disabled="detailBusy" @click="openCounterCreate">Tạo đơn tại quầy</button>
-      </div>
-      <div class="flex flex-wrap gap-2" role="group" aria-label="Lọc nhanh">
-        <button class="btn" data-testid="preset-today" :disabled="loading || detailBusy" @click="preset(0)">Hôm nay</button>
-        <button class="btn" data-testid="preset-tomorrow" :disabled="loading || detailBusy" @click="preset(1)">Ngày mai</button>
-        <button class="btn" data-testid="preset-pending" :disabled="loading || detailBusy" @click="presetPending">Chờ xác nhận</button>
-      </div>
-      <CustomerLookupPanel @select="applyCustomer" />
-      <p role="status">{{ store.bookingsPage.tongSo }} lịch hẹn · Trang {{ store.bookingsPage.trang }} · Đang hiển thị {{ store.bookings.length }} lịch trên trang này.</p>
-      <p v-if="calendar" class="muted">Các ngày dưới đây chỉ gồm dữ liệu của trang đã tải.</p>
-      <p v-if="loading" role="status">Đang tải lịch hẹn…</p>
-      <p v-else-if="!store.bookings.length" role="status">Không có lịch hẹn trong bộ lọc này.</p>
-      <div class="grid gap-4 md:grid-cols-2">
-        <article v-for="booking in displayed" :key="booking.maDon" class="panel space-y-3">
-          <h3>{{ booking.trackingCode }}</h3><p>{{ dateLabel(booking.date) }}<template v-if="booking.thoiGianBatDau"> · {{ localHourMinute(new Date(booking.thoiGianBatDau)) }}</template> · {{ formatEnumLabel("BookingState", booking.trangThai) }}</p>
-          <p class="break-words">{{ booking.khachHang?.tenKhachHang ?? booking.khachHang?.hoTen ?? 'Thông tin khách chưa khả dụng' }}<template v-if="booking.khachHang?.soDienThoai"> · {{ booking.khachHang.soDienThoai }}</template></p>
-          <CustomerRiskBadge :warning="booking.canhBao" :show-reason="false" />
-          <p class="break-words">{{ booking.thuCung.length }} thú cưng<template v-if="serviceNames(booking)"> · {{ serviceNames(booking) }}</template></p>
-          <button class="btn-primary" :data-testid="`open-${booking.maDon}`" :disabled="detailBusy" @click="openDetail(booking)">Chi tiết</button>
-        </article>
-      </div>
-      <div class="flex gap-3">
-        <button class="btn" :disabled="loading || detailBusy || store.bookingsPage.trang <= 1" @click="load({ trang: store.bookingsPage.trang - 1 })">Trang trước</button>
-        <button class="btn" data-testid="next-page" :disabled="loading || detailBusy || store.bookingsPage.trang * store.bookingsPage.kichThuocTrang >= store.bookingsPage.tongSo" @click="load({ trang: store.bookingsPage.trang + 1 })">Trang sau</button>
-      </div>
+      <!-- Dải báo hàng chờ duyệt -->
+      <button
+        v-if="orderedPending.length > 0"
+        type="button"
+        data-testid="open-queue"
+        class="flex min-h-11 w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-pastel-amber px-4 py-3 text-left text-sm text-slate-900 transition-colors duration-150 hover:border-amber-400 hover:bg-amber-50"
+        :disabled="detailBusy"
+        @click="openFirstPending"
+      >
+        <span class="break-words">
+          <strong class="font-extrabold text-amber-900">{{ orderedPending.length }} đơn chờ duyệt.</strong>
+          <span v-if="earliestSummary" class="ml-1 text-slate-700">Sớm nhất: {{ earliestSummary }}</span>
+        </span>
+        <span class="inline-flex shrink-0 items-center gap-1 font-bold text-primary-700">
+          <span>Xem và duyệt</span>
+          <ChevronRight :size="16" aria-hidden="true" />
+        </span>
+      </button>
+
+      <BookingCalendar
+        :bookings="store.calendarBookings"
+        :failures="store.calendarFailures"
+        :shifts="shifts"
+        :week-start="weekStart"
+        :day="selectedDay"
+        :today="today"
+        :mode="effectiveMode"
+        :filter="filter"
+        :search="search"
+        :selected-id="selected?.maDon ?? null"
+        :loading="loading"
+        @update:day="selectedDay = $event"
+        @update:filter="filter = $event"
+        @move-week="moveWeek"
+        @go-today="goToday"
+        @clear="clearFilters"
+        @reload="loadAll"
+        @open="openDetail"
+      />
     </template>
+
     <HotelStayList
       v-else
       ref="hotelStayListRef"
       :initial-group="stayGroup"
       @open-booking="openStayFromList"
     />
-    <Dialog :visible="!!selected" modal header="Chi tiết đơn" :closable="!detailBusy" :close-on-escape="!detailBusy" :style="{ width: '60rem', maxWidth: '96vw' }" @update:visible="close">
-      <LiveSpaBookingDetail v-if="selected" :key="selected.maDon" :booking="selected" :focus-pet-id="focusedPetId" @changed="changed" @busy="detailBusy = $event" />
+
+    <Dialog
+      :visible="!!selected"
+      modal
+      header="Chi tiết đơn"
+      :closable="!detailBusy"
+      :close-on-escape="!detailBusy"
+      :style="{ width: '60rem', maxWidth: '96vw' }"
+      @update:visible="close"
+    >
+      <LiveSpaBookingDetail
+        v-if="selected"
+        :key="selected.maDon"
+        :booking="selected"
+        :focus-pet-id="focusedPetId"
+        @changed="changed"
+        @busy="detailBusy = $event"
+      />
     </Dialog>
-    <Dialog :visible="createOpen" modal header="Tạo đơn tại quầy" :style="{ width: '72rem', maxWidth: '96vw' }" :pt="{ title: { class: '!font-heading !text-[27px] !font-extrabold !text-slate-900' } }" @update:visible="closeCounterCreate">
+
+    <Dialog
+      :visible="lookupOpen"
+      modal
+      header="Tra khách"
+      :style="{ width: '48rem', maxWidth: '96vw' }"
+      @update:visible="lookupOpen = $event"
+    >
+      <CustomerLookupPanel v-if="lookupOpen" @select="applyCustomer" />
+    </Dialog>
+
+    <Dialog
+      :visible="createOpen"
+      modal
+      header="Tạo đơn tại quầy"
+      :style="{ width: '72rem', maxWidth: '96vw' }"
+      :pt="{ title: { class: '!font-heading !text-[27px] !font-extrabold !text-slate-900' } }"
+      @update:visible="closeCounterCreate"
+    >
       <LiveSpaBookingForm
         v-if="createOpen"
         :internal-mode="true"
@@ -85,38 +201,234 @@
     </Dialog>
   </div>
 </template>
+
 <script setup>
-import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import Dialog from "primevue/dialog";
+import { ChevronRight } from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
 import { bookingService } from "@/services/api/bookingService";
+import { catalogService } from "@/services/api/catalogService";
+import BookingCalendar from "./BookingCalendar.vue";
 import LiveSpaBookingDetail from "./LiveSpaBookingDetail.vue";
 import HotelStayList from "./HotelStayList.vue";
 import LiveSpaBookingForm from "./LiveSpaBookingForm.vue";
 import CustomerLookupPanel from "./CustomerLookupPanel.vue";
-import CustomerRiskBadge from "./CustomerRiskBadge.vue";
-import { formatEnumLabel } from "@/utils/formatters";
 import { hasExplicitGrant } from "@/utils/permissions";
-import { addDays, dateLabel, localDate, localHourMinute } from "@/utils/dates";
-const store = useWorkspaceStore(), auth = useAuthStore(), route = useRoute(), router = useRouter();
-const states = ["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
+import { addDays, localDate, localHourMinute } from "@/utils/dates";
+import {
+  dayText,
+  keepPetInfo,
+  matchesFilter,
+  matchesSearch,
+  queueOrder,
+  weekDates,
+} from "@/utils/bookingCalendar";
+
 const STAY_GROUPS = ["DANG_O", "NHAN_HOM_NAY", "TRA_HOM_NAY", "QUA_HAN"];
-const loading = ref(false), error = ref(""), selected = ref(null), detailBusy = ref(false), from = ref(""), to = ref(""), calendar = ref(false), createOpen = ref(false);
+
+const store = useWorkspaceStore();
+const auth = useAuthStore();
+const route = useRoute();
+const router = useRouter();
+
+const now = ref(new Date());
+const today = ref(localDate(now.value));
+const weekStart = ref(today.value);
+const selectedDay = ref(today.value);
+const displayMode = ref("day");
+const filter = ref("ALL");
+const search = ref("");
+const shifts = ref([]);
+
+const media = typeof window !== "undefined" ? window.matchMedia?.("(min-width: 901px)") : null;
+const wide = ref(media?.matches ?? true);
+const effectiveMode = computed(() => (wide.value ? displayMode.value : "day"));
+
+const loading = ref(false);
+const error = ref("");
+const message = ref("");
+const selected = ref(null);
+const detailBusy = ref(false);
 const focusedPetId = ref(null);
 const hotelStayListRef = ref(null);
+const lookupOpen = ref(false);
+const createOpen = ref(false);
 const initialPhone = ref("");
 const initialCustomerId = ref(undefined);
-const message = ref("");
+
 const stayGroup = computed(() =>
   STAY_GROUPS.includes(route.query.group) ? route.query.group : "DANG_O",
 );
 const viewMode = computed(() =>
   route.query.tab === "stays" && hasExplicitGrant(auth.user, "BOOKING_APPROVE") ? "stays" : "bookings",
 );
-let sequence = 0, lookupSequence = 0, detailSequence = 0;
-watch(() => store.scopeEpoch, () => { sequence++; lookupSequence++; detailSequence++; selected.value = null; focusedPetId.value = null; createOpen.value = false; initialPhone.value = ""; initialCustomerId.value = undefined; detailBusy.value = false; loading.value = false; message.value = ""; }, { flush: "sync" });
+const orderedPending = computed(() => queueOrder(store.pendingBookings, now.value));
+const earliestSummary = computed(() => {
+  const first = orderedPending.value[0];
+  if (!first) return "";
+  const name = first.khachHang?.tenKhachHang ?? first.khachHang?.hoTen ?? first.lienHe?.hoTen ?? "";
+  const dayPart = first.date === today.value ? "hôm nay" : dayText(first.date).toLowerCase();
+  const hhmm = first.thoiGianBatDau ? localHourMinute(new Date(first.thoiGianBatDau)) : "";
+  const shift = shifts.value.find((s) => String(s.gioBatDau ?? "").slice(0, 5) === hhmm);
+  const shiftPart = shift ? shift.tenCa.toLowerCase() : hhmm;
+  return [name, dayPart, shiftPart].filter(Boolean).join(", ");
+});
+
+let loadSequence = 0;
+let lookupSequence = 0;
+let detailSequence = 0;
+let clockTimer = null;
+
+watch(
+  () => store.scopeEpoch,
+  () => {
+    loadSequence++;
+    lookupSequence++;
+    detailSequence++;
+    selected.value = null;
+    focusedPetId.value = null;
+    lookupOpen.value = false;
+    createOpen.value = false;
+    initialPhone.value = "";
+    initialCustomerId.value = undefined;
+    detailBusy.value = false;
+    loading.value = false;
+    message.value = "";
+    error.value = "";
+    search.value = "";
+    filter.value = "ALL";
+  },
+  { flush: "sync" },
+);
+
+function normalizeBooking(booking) {
+  if (!booking) return booking;
+  const startIso = booking.thoiGianBatDau ?? booking.batDauDuKien;
+  const endIso = booking.ketThucDuKien;
+  const contact = booking.lienHe ?? booking.hoaDon?.khach;
+  return {
+    ...booking,
+    id: booking.id ?? booking.maDon,
+    date: booking.date || (startIso ? localDate(new Date(startIso)) : ""),
+    endDate: booking.endDate || (endIso ? localDate(new Date(endIso)) : ""),
+    thoiGianBatDau: startIso,
+    tongTienTamTinh: booking.tongTienTamTinh ?? booking.tongTamTinh,
+    khachHang: booking.khachHang ?? (contact ? { ...contact, tenKhachHang: contact.hoTen } : undefined),
+  };
+}
+
+function syncClock() {
+  const nextNow = new Date();
+  now.value = nextNow;
+  const nextToday = localDate(nextNow);
+  if (nextToday !== today.value) {
+    const prevToday = today.value;
+    today.value = nextToday;
+    if (selectedDay.value === prevToday) {
+      selectedDay.value = nextToday;
+      weekStart.value = nextToday;
+      loadWeek(nextToday);
+    }
+  }
+}
+
+function onVisibilityChange() {
+  if (typeof document === "undefined" || document.visibilityState === "visible") {
+    syncClock();
+  }
+}
+
+function onMediaChange(event) {
+  wide.value = event.matches;
+}
+
+async function loadShifts() {
+  try {
+    const response = await catalogService.getBookingOptions({ ngay: today.value });
+    if (response?.success !== false && Array.isArray(response?.data?.ca)) {
+      shifts.value = response.data.ca;
+    }
+  } catch {
+    shifts.value = [];
+  }
+}
+
+async function loadWeek(start = weekStart.value) {
+  const seq = ++loadSequence;
+  loading.value = true;
+  try {
+    await store.loadBookingWeek(start);
+  } finally {
+    if (seq === loadSequence) loading.value = false;
+  }
+}
+
+async function loadAll() {
+  const seq = ++loadSequence;
+  loading.value = true;
+  try {
+    await Promise.all([store.loadBookingQueue(), store.loadBookingWeek(weekStart.value)]);
+    if (seq !== loadSequence) return false;
+    if (selected.value && !detailBusy.value) {
+      const updated =
+        store.calendarBookings.find((b) => b.maDon === selected.value.maDon) ??
+        store.pendingBookings.find((b) => b.maDon === selected.value.maDon);
+      if (updated) {
+        selected.value = {
+          ...selected.value,
+          ...updated,
+          thuCung: keepPetInfo(selected.value.thuCung, updated.thuCung),
+        };
+      }
+    }
+    return true;
+  } finally {
+    if (seq === loadSequence) loading.value = false;
+  }
+}
+
+async function goToDay(date) {
+  if (!date) return;
+  selectedDay.value = date;
+  if (!weekDates(weekStart.value).includes(date)) {
+    weekStart.value = date;
+    await loadWeek(date);
+  }
+}
+
+async function showBooking(booking) {
+  if (!booking) return;
+  if (booking.date) await goToDay(booking.date);
+  if (!matchesFilter(booking, filter.value)) filter.value = "ALL";
+  if (!matchesSearch(booking, search.value)) search.value = "";
+}
+
+function moveWeek(delta) {
+  weekStart.value = addDays(weekStart.value, delta);
+  selectedDay.value = addDays(selectedDay.value, delta);
+  loadWeek(weekStart.value);
+}
+
+function goToday() {
+  syncClock();
+  weekStart.value = today.value;
+  selectedDay.value = today.value;
+  loadWeek(today.value);
+}
+
+function clearFilters() {
+  filter.value = "ALL";
+  search.value = "";
+}
+
+function openFirstPending() {
+  if (detailBusy.value || !orderedPending.value.length) return;
+  openDetail(orderedPending.value[0]);
+}
+
 function switchTab(tab) {
   if (detailBusy.value) return;
   const query = { ...route.query };
@@ -129,11 +441,13 @@ function switchTab(tab) {
   }
   router.replace({ query });
 }
+
 function openCounterCreate() {
   initialPhone.value = "";
   initialCustomerId.value = undefined;
   createOpen.value = true;
 }
+
 function closeCounterCreate(visible) {
   createOpen.value = visible;
   if (!visible) {
@@ -141,11 +455,14 @@ function closeCounterCreate(visible) {
     initialCustomerId.value = undefined;
   }
 }
+
 function applyCustomer({ soDienThoai, maKhachHang } = {}) {
+  lookupOpen.value = false;
   initialPhone.value = soDienThoai ?? "";
   initialCustomerId.value = maKhachHang ?? undefined;
   createOpen.value = true;
 }
+
 async function openDetail(booking, petId = null) {
   focusedPetId.value = petId ?? null;
   selected.value = { ...booking };
@@ -160,6 +477,7 @@ async function openDetail(booking, petId = null) {
     if (current === detailSequence) error.value = e.message || "Không tải được chi tiết đơn.";
   }
 }
+
 async function openStayFromList({ bookingId, petId, maDon, maChiTietDon } = {}) {
   const id = maDon ?? bookingId;
   const targetPetId = maChiTietDon ?? petId ?? null;
@@ -179,93 +497,141 @@ async function openStayFromList({ bookingId, petId, maDon, maChiTietDon } = {}) 
     }
   }
 }
+
 async function counterCreated(created) {
   createOpen.value = false;
   initialPhone.value = "";
   initialCustomerId.value = undefined;
-  message.value = `Đã tạo đơn ${created.trackingCode}.`;
-  selected.value = { ...created };
-  await load({ trangThai: created.trangThai ?? "PENDING" });
+  const normalized = normalizeBooking(created);
+  message.value = `Đã tạo đơn ${normalized.trackingCode}.`;
+  store.settleBooking(normalized);
+  await showBooking(normalized);
+  await openDetail(normalized);
+  if (normalized.trangThai === "PENDING") {
+    store.loadBookingQueue();
+  }
 }
-const search = ref("");
-const startKey = booking => booking.thoiGianBatDau ?? booking.date ?? "";
-const serviceNames = booking => [...new Set(booking.thuCung.flatMap(pet => (pet.dichVu ?? []).map(service => service.tenDichVu)).filter(Boolean))].join(", ");
-// shortcut: search only filters the loaded page; the backend has no text query param.
-const displayed = computed(() => {
-  const term = search.value.trim().toLocaleLowerCase("vi");
-  const rows = term ? store.bookings.filter(booking => [booking.trackingCode, booking.khachHang?.tenKhachHang, booking.khachHang?.hoTen, booking.khachHang?.soDienThoai, ...booking.thuCung.map(pet => pet.tenThuCung)]
-    .some(value => value?.toLocaleLowerCase("vi").includes(term))) : store.bookings;
-  return [...rows].sort((a, b) => new Date(startKey(a)) - new Date(startKey(b)) || a.maDon - b.maDon);
-});
-function preset(offset) {
-  const day = addDays(localDate(), offset);
-  from.value = day; to.value = day;
-  return load({ tuNgay: day, denNgay: day });
-}
-function presetPending() {
-  from.value = ""; to.value = "";
-  return load({ trangThai: "PENDING", tuNgay: undefined, denNgay: undefined });
-}
-async function load(query = {}) {
-  const current = ++sequence; loading.value = true;
-  try {
-    const response = await store.loadBookings(query); if (current !== sequence) return null;
-    if (response?.success === false) throw response;
-    if (selected.value && !detailBusy.value) { const updated = store.bookings.find(booking => booking.maDon === selected.value.maDon); if (updated) selected.value = { ...updated }; }
-    error.value = "";
-    return true;
-  } catch (e) {
-    if (current === sequence) error.value = e.message || "Không tải được lịch hẹn.";
-    return current === sequence ? false : null;
-  } finally { if (current === sequence) loading.value = false; }
-}
+
 async function changed(change = {}) {
   if (change.booking) {
-    selected.value = {
+    const merged = normalizeBooking({
       ...selected.value,
       ...change.booking,
       canhBao: change.booking.canhBao ?? selected.value?.canhBao,
       mocCuoiCa: change.booking.mocCuoiCa ?? selected.value?.mocCuoiCa,
+      thuCung: Array.isArray(change.booking.thuCung)
+        ? keepPetInfo(selected.value?.thuCung, change.booking.thuCung)
+        : selected.value?.thuCung,
+    });
+    selected.value = merged;
+    store.settleBooking(merged);
+  }
+  if (change.invoice && selected.value) {
+    selected.value = { ...selected.value, hoaDon: change.invoice };
+  }
+  if (change.pet && selected.value) {
+    selected.value = {
+      ...selected.value,
+      trangThai: change.reloadOnly ? selected.value.trangThai : change.trangThai,
+      thuCung: (selected.value.thuCung ?? []).map((pet) =>
+        pet.maChiTietDon === change.pet.maChiTietDon ? keepPetInfo([pet], [change.pet])[0] : pet,
+      ),
     };
   }
-  if (change.invoice && selected.value) selected.value = { ...selected.value, hoaDon: change.invoice };
-  if (change.pet && selected.value) selected.value = { ...selected.value, trangThai: change.reloadOnly ? selected.value.trangThai : change.trangThai,
-    thuCung: selected.value.thuCung.map(pet => pet.maChiTietDon === change.pet.maChiTietDon ? change.pet : pet) };
-  const loaded = await load(change.trangThai ? { trangThai: change.trangThai } : {});
-  if (loaded === null) return;
-  if (change.reloadOnly && selected.value && !store.bookings.some(booking => booking.maDon === selected.value.maDon)) {
+
+  const loaded = await loadAll();
+  if (!loaded) return;
+
+  const stillLoaded =
+    selected.value &&
+    (store.calendarBookings.some((b) => b.maDon === selected.value.maDon) ||
+      store.pendingBookings.some((b) => b.maDon === selected.value.maDon));
+
+  if (change.reloadOnly && selected.value && !stillLoaded) {
     selected.value = null;
-    message.value = "Đã bàn giao. Đơn không nằm trong trang hiện tại; đổi bộ lọc hoặc trang để xem trạng thái từ server.";
+    message.value =
+      "Đã bàn giao. Đơn không nằm trong trang hiện tại; đổi bộ lọc hoặc trang để xem trạng thái từ server.";
     return;
   }
   if (!change.reloadOnly && selected.value) {
-    const refreshed = loaded ? store.bookings.find(booking => booking.maDon === selected.value.maDon) : null;
+    const refreshed =
+      store.calendarBookings.find((b) => b.maDon === selected.value.maDon) ??
+      store.pendingBookings.find((b) => b.maDon === selected.value.maDon);
     await openDetail(refreshed ? { ...selected.value, ...refreshed } : selected.value, focusedPetId.value);
   }
   if (viewMode.value === "stays") {
     await hotelStayListRef.value?.refresh({ checkPetId: change.pet?.maChiTietDon ?? focusedPetId.value });
   }
 }
-async function openNotification(code) {
+
+async function openNotification(code, pendingLoad = null) {
   if (!code || detailBusy.value) return;
-  const current = ++lookupSequence; selected.value = null; loading.value = true;
+  const current = ++lookupSequence;
+  selected.value = null;
+  loading.value = true;
   try {
-    for (let trang = 1; ; trang++) {
-      const response = await bookingService.getWorkspace({ trang, kichThuocTrang: 100, trangThai: "PENDING" });
-      if (current !== lookupSequence) return;
-      if (response.success === false) throw response;
-      const found = response.data.bookings.find(booking => booking.trackingCode === code);
-      if (found) { selected.value = { ...found }; error.value = ""; return; }
-      if (trang * 100 >= response.data.tongSo || !response.data.bookings.length) break;
+    if (pendingLoad) {
+      await pendingLoad;
+    } else {
+      await store.loadBookingQueue();
     }
-    message.value = "Không tìm thấy lịch hẹn đang chờ từ thông báo. Đơn có thể đã đổi trạng thái; chọn bộ lọc để kiểm tra lại.";
-  } catch (e) {
-    if (current === lookupSequence) { error.value = e.message || "Không tải được lịch hẹn từ thông báo."; if (["FORBIDDEN", "UNAUTHENTICATED"].includes(e.errorCode)) store.resetPrivate(); }
-  } finally { if (current === lookupSequence) loading.value = false; }
+    if (current !== lookupSequence) return;
+    if (store.queueFailed) {
+      error.value = "Không tải được lịch hẹn từ thông báo.";
+      return;
+    }
+    const found = store.pendingBookings.find((b) => b.trackingCode === code);
+    if (found) {
+      error.value = "";
+      await openDetail(found);
+      return;
+    }
+    message.value =
+      "Không tìm thấy lịch hẹn đang chờ từ thông báo. Đơn có thể đã đổi trạng thái; chọn bộ lọc để kiểm tra lại.";
+  } finally {
+    if (current === lookupSequence) loading.value = false;
+  }
 }
-watch(() => route.query.code, code => { if (code) openNotification(code); });
-function close(visible) { if (!visible && !detailBusy.value) { selected.value = null; focusedPetId.value = null; lookupSequence++; if (route.query.code) router.replace({ query: { ...route.query, code: undefined } }); } }
-function refresh() { if (!detailBusy.value) load(); }
-onMounted(() => { window.addEventListener("petspa-workspace-updated", refresh); load(); if (route.query.code) openNotification(route.query.code); });
-onBeforeUnmount(() => { sequence++; lookupSequence++; window.removeEventListener("petspa-workspace-updated", refresh); });
+
+watch(
+  () => route.query.code,
+  (code) => {
+    if (code) openNotification(code);
+  },
+);
+
+function close(visible) {
+  if (!visible && !detailBusy.value) {
+    selected.value = null;
+    focusedPetId.value = null;
+    lookupSequence++;
+    if (route.query.code) router.replace({ query: { ...route.query, code: undefined } });
+  }
+}
+
+function refresh() {
+  if (!detailBusy.value) loadAll();
+}
+
+onMounted(() => {
+  window.addEventListener("petspa-workspace-updated", refresh);
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  media?.addEventListener?.("change", onMediaChange);
+  clockTimer = setInterval(syncClock, 60_000);
+  loadShifts();
+  const initialLoad = loadAll();
+  if (route.query.code) openNotification(route.query.code, initialLoad);
+});
+
+onBeforeUnmount(() => {
+  loadSequence++;
+  lookupSequence++;
+  detailSequence++;
+  if (clockTimer) clearInterval(clockTimer);
+  window.removeEventListener("petspa-workspace-updated", refresh);
+  document.removeEventListener("visibilitychange", onVisibilityChange);
+  media?.removeEventListener?.("change", onMediaChange);
+});
+
+defineExpose({ goToDay, showBooking });
 </script>
