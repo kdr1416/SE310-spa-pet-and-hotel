@@ -481,6 +481,8 @@ describe("Wave 3 reports", () => {
     await flushPromises();
     expect(wrapper.get('[aria-label^="Xu hướng số pet"]').exists()).toBe(true);
     expect(wrapper.get('[data-testid="kpi-tooltip-soCaApproved"]').attributes("title")).toContain("APPROVED");
+    // aria-label is only announced on an element with a role.
+    expect(wrapper.findAll('[data-testid^="kpi-tooltip-"]').every((el) => el.attributes("role") === "img")).toBe(true);
     expect(wrapper.get('[data-testid="kpi-tooltip-tyLeDungHan"]').attributes("aria-label")).toContain("mốc cuối ca");
     expect(wrapper.get('[data-testid="kpi-tooltip-diemDanhGiaTb"]').attributes("aria-label")).toBe("Điểm sao trung bình của nhân viên từ các đánh giá trong kỳ, tính theo giờ Việt Nam. Mỗi đánh giá chỉ tính một lần cho mỗi nhân viên. Không có đánh giá hợp lệ hiển thị —.");
     expect(wrapper.get("table").text()).toContain("Nhân viên A");
@@ -508,6 +510,7 @@ describe("Wave 3 reports", () => {
     expect(wrapper.get('[aria-label="Số khách mới và khách quay lại"]').exists()).toBe(true);
     expect(wrapper.get('[data-testid="customers-tooltip-khachMoi"]').attributes("title")).toContain("đã thanh toán");
     expect(wrapper.html()).not.toMatch(/\b(?:PAID|UNPAID)\b|paid_at/);
+    expect(wrapper.findAll('[data-testid^="customers-tooltip-"]').every((el) => el.attributes("role") === "img")).toBe(true);
     const suggestionTooltip = wrapper.get('[data-testid="customers-tooltip-datNguongDeXuat"]').attributes("aria-label");
     expect(suggestionTooltip).toContain("no-show + số lần khách hủy");
     expect(suggestionTooltip).toContain("< 24 giờ");

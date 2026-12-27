@@ -51,6 +51,25 @@ describe("live tracking", () => {
     lookup.mockReset();
   });
 
+  it("shows the return shift, sessions and private care that the lookup already returns", async () => {
+    const pet = {
+      id: 1, maLoaiPhong: 2, trangThaiChamSoc: "WAITING", label: "Tắm + Sấy", nhatKyChamSoc: [], thuCung: { tenThuCung: "Milo" },
+      chamSocRieng: { viec: ["UONG_THUOC"], phiMoiDem: 50000 },
+      dichVu: [
+        { maDichVuTrongDon: 1, tenDichVu: "Tắm", ngay: "2035-01-02", tenCa: "Sáng", giaChot: 120000, trangThai: "CHO_THUC_HIEN" },
+        { maDichVuTrongDon: 2, tenDichVu: "Sấy", ngay: "2035-01-03", tenCa: "Chiều", giaChot: null, trangThai: "HUY" },
+      ],
+    };
+    await search(result({ date: "2035-01-01", endDate: "2035-01-04", tenCaTra: "Sáng", chiTietDonList: [pet] }));
+    expect(w.get("[data-testid=tracking-return]").text()).toMatch(/04\/01\/2035.*Sáng/);
+    const lines = w.findAll("[data-testid=tracking-pet-line]").map((line) => line.text().replace(/\s+/g, " "));
+    expect(lines).toEqual([
+      expect.stringMatching(/^Tắm · 02\/01 · Sáng · 120\.000/),
+      expect.stringMatching(/^Sấy · 03\/01 · Chiều · Đã hủy$/),
+      expect.stringMatching(/^Chăm sóc riêng · 50\.000 ₫\/đêm$/),
+    ]);
+  });
+
   it("opens cancellation on demand and preserves the draft during polling", async () => {
     await search(allowed);
     expect(w.find(input).exists()).toBe(false);

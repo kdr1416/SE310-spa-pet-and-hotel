@@ -20,6 +20,7 @@
                     class="inline-flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full border border-app-border bg-app-surface text-[11px] font-bold text-stone-600"
                     :title="column.tooltip"
                     :aria-label="column.tooltip"
+                    role="img"
                     tabindex="0"
                     :data-testid="`kpi-tooltip-${column.key}`"
                   >?</span>

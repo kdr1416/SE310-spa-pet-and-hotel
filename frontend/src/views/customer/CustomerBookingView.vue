@@ -29,7 +29,7 @@
   </div>
 </template>
 <script setup>
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, onActivated, onDeactivated, ref } from "vue";
 import { IS_MOCK_ENABLED } from "@/services/api/httpClient";
 import BookingForm from "@/components/booking/BookingForm.vue";
 import PaymentQrPanel from "@/components/booking/PaymentQrPanel.vue";
@@ -37,6 +37,10 @@ import { formatCurrency, formatDateTime } from "@/utils/formatters";
 const created = ref(null);
 const createdHeading = ref(null);
 const total = computed(() => created.value?.tongTienTamTinh ?? created.value?.tongTamTinh);
+// The layout keeps this page alive: a confirmation already seen gives way to a new form on the next visit.
+let seen = false;
+onDeactivated(() => { seen = Boolean(created.value); });
+onActivated(() => { if (seen) created.value = null; });
 async function showCreated(booking) {
   created.value = booking;
   await nextTick();
