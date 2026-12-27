@@ -154,6 +154,7 @@
         <HotelStayList
           v-else
           ref="hotelStayListRef"
+          :today="today"
           :initial-group="stayGroup"
           @open-booking="openStayFromList"
         />
