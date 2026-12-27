@@ -822,3 +822,113 @@ it("Task 6: dời lịch sang ngày ngoài dải chuyển lịch và giữ khung
   expect(wrapper.get('[data-testid="booking-search"]').element.value).toBe("");
   wrapper.unmount();
 });
+
+it("Task 7: hàng chờ duyệt mở trong khung, quay lại hàng chờ khi xem chi tiết/từ chối, và xác nhận cập nhật lịch ngay", async () => {
+  const today = localDate();
+  api.getWorkspace.mockImplementation(async (query) => {
+    if (query.trangThai === "PENDING") {
+      return workspacePage([
+        sampleOrder(201, "PENDING", today, { trackingCode: "Q201" }),
+        sampleOrder(202, "PENDING", today, { trackingCode: "Q202" }),
+      ]);
+    }
+    if (query.trangThai === "CONFIRMED") {
+      // Đơn 202 đã được tuần thấy ở CONFIRMED -> phải loại khỏi hàng chờ và đếm còn 1
+      return workspacePage([sampleOrder(202, "CONFIRMED", today, { trackingCode: "Q202" })]);
+    }
+    return workspacePage([]);
+  });
+
+  const wrapper = mount(Workspace, {
+    global: {
+      plugins: [pinia],
+      stubs: {
+        ...baseStubs,
+        BookingApprovalQueue: {
+          props: ["bookings"],
+          template: `
+            <div data-testid="queue-stub">
+              <span data-testid="queue-count">{{ bookings.length }}</span>
+              <button v-for="b in bookings" :key="b.maDon" :data-testid="'q-open-'+b.maDon" @click="$emit('open', b)">open</button>
+              <button v-for="b in bookings" :key="'c'+b.maDon" :data-testid="'q-ok-'+b.maDon" @click="$emit('confirmed', { ...b, trangThai: 'CONFIRMED' })">ok</button>
+            </div>
+          `,
+        },
+        LiveSpaBookingDetail: {
+          props: ["booking"],
+          template: `
+            <div data-testid="detail-stub">
+              {{ booking.maDon }}
+              <button data-testid="emit-reject" @click="$emit('changed', { trangThai: 'CANCELLED', booking: { ...booking, trangThai: 'CANCELLED' } })">rej</button>
+            </div>
+          `,
+        },
+      },
+    },
+  });
+  await flushPromises();
+
+  // Đơn 202 đã ở CONFIRMED nên dải báo chỉ đếm 1 đơn chờ (201)
+  expect(wrapper.get('[data-testid="open-queue"]').text()).toContain("1 đơn chờ duyệt");
+  await wrapper.get('[data-testid="open-queue"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.get('[data-testid="queue-count"]').text()).toBe("1");
+
+  // Mở chi tiết từ hàng chờ -> có nút Quay lại hàng chờ; bấm quay lại về queue
+  await wrapper.get('[data-testid="q-open-201"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.get('[data-testid="back-to-queue"]').text()).toContain("Quay lại hàng chờ");
+  await wrapper.get('[data-testid="back-to-queue"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.find('[data-testid="queue-stub"]').exists()).toBe(true);
+
+  // Xác nhận từ hàng chờ khi lần tải lại treo -> đơn rời hàng ngay, dải báo ẩn, thẻ trên lịch thành Đã xác nhận
+  api.getWorkspace.mockImplementation(() => new Promise(() => {}));
+  await wrapper.get('[data-testid="q-ok-201"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.get('[data-testid="queue-count"]').text()).toBe("0");
+  expect(wrapper.find('[data-testid="open-queue"]').exists()).toBe(false);
+  expect(wrapper.get('[data-testid="open-201"]').text()).toContain("Đã xác nhận");
+  wrapper.unmount();
+});
+
+it("Task 7: từ chối đơn mở từ hàng chờ sẽ tự quay lại hàng chờ và bỏ đơn đó", async () => {
+  const today = localDate();
+  api.getWorkspace.mockImplementation(async (query) => {
+    if (query.trangThai === "PENDING") {
+      return workspacePage([sampleOrder(301, "PENDING", today, { trackingCode: "Q301" })]);
+    }
+    return workspacePage([]);
+  });
+
+  const wrapper = mount(Workspace, {
+    global: {
+      plugins: [pinia],
+      stubs: {
+        ...baseStubs,
+        BookingApprovalQueue: {
+          props: ["bookings"],
+          template: '<div data-testid="queue-stub">{{ bookings.length }}<button v-for="b in bookings" :key="b.maDon" :data-testid="\'q-open-\'+b.maDon" @click="$emit(\'open\', b)">open</button></div>',
+        },
+        LiveSpaBookingDetail: {
+          props: ["booking"],
+          template: '<button data-testid="emit-reject" @click="$emit(\'changed\', { trangThai: \'CANCELLED\', booking: { ...booking, trangThai: \'CANCELLED\' } })">rej</button>',
+        },
+      },
+    },
+  });
+  await flushPromises();
+
+  await wrapper.get('[data-testid="open-queue"]').trigger("click");
+  await flushPromises();
+  await wrapper.get('[data-testid="q-open-301"]').trigger("click");
+  await flushPromises();
+
+  api.getWorkspace.mockResolvedValue(workspacePage([]));
+  await wrapper.get('[data-testid="emit-reject"]').trigger("click");
+  await flushPromises();
+
+  expect(wrapper.find('[data-testid="queue-stub"]').exists()).toBe(true);
+  expect(wrapper.get('[data-testid="queue-stub"]').text()).toContain("0");
+  wrapper.unmount();
+});

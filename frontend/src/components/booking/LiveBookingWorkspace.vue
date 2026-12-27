@@ -117,7 +117,7 @@
             data-testid="open-queue"
             class="flex min-h-11 w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-pastel-amber px-4 py-3 text-left text-sm text-stone-900 transition-colors duration-150 hover:border-amber-300 hover:bg-amber-50"
             :disabled="isLocked"
-            @click="openFirstPending"
+            @click="openQueue"
           >
             <span class="break-words">
               <strong class="font-extrabold text-amber-900">{{ orderedPending.length }} đơn chờ duyệt.</strong>
@@ -168,9 +168,22 @@
         @keydown.esc="onPaneEsc"
       >
         <div class="mb-4 flex items-center justify-between gap-2 border-b border-app-border pb-3">
-          <h2 ref="paneTitleRef" data-testid="pane-title" tabindex="-1" class="min-w-0 break-words text-lg font-extrabold text-stone-900">
-            {{ paneHeading }}
-          </h2>
+          <div class="min-w-0 space-y-1">
+            <button
+              v-if="pane.kind === 'booking' && pane.fromQueue"
+              type="button"
+              data-testid="back-to-queue"
+              class="inline-flex min-h-11 items-center gap-1 text-xs font-bold text-teal-700 hover:text-teal-800"
+              :disabled="isLocked"
+              @click="openQueue"
+            >
+              <ChevronLeft :size="16" aria-hidden="true" />
+              <span>Quay lại hàng chờ</span>
+            </button>
+            <h2 ref="paneTitleRef" data-testid="pane-title" tabindex="-1" class="min-w-0 break-words text-lg font-extrabold text-stone-900">
+              {{ paneHeading }}
+            </h2>
+          </div>
           <button
             type="button"
             data-testid="close-detail"
@@ -193,6 +206,18 @@
           @changed="changed"
           @busy="detailBusy = $event"
         />
+        <BookingApprovalQueue
+          v-else-if="pane.kind === 'queue'"
+          ref="queueRef"
+          :bookings="store.pendingBookings"
+          :shifts="shifts"
+          :failed="store.queueFailed"
+          @open="openFromQueue"
+          @confirmed="onQueueConfirmed"
+          @stale="onQueueStale"
+          @busy="queueBusy = $event"
+          @reload="loadAll"
+        />
         <CustomerLookupPanel v-else-if="pane.kind === 'lookup'" @select="applyCustomer" />
       </aside>
     </div>
@@ -212,9 +237,22 @@
     >
       <div data-testid="booking-pane" @keydown.esc="onPaneEsc">
         <div class="mb-4 flex items-center justify-between gap-2 border-b border-app-border pb-3">
-          <h2 ref="paneTitleRef" data-testid="pane-title" tabindex="-1" class="min-w-0 break-words text-lg font-extrabold text-stone-900">
-            {{ paneHeading }}
-          </h2>
+          <div class="min-w-0 space-y-1">
+            <button
+              v-if="pane.kind === 'booking' && pane.fromQueue"
+              type="button"
+              data-testid="back-to-queue"
+              class="inline-flex min-h-11 items-center gap-1 text-xs font-bold text-teal-700 hover:text-teal-800"
+              :disabled="isLocked"
+              @click="openQueue"
+            >
+              <ChevronLeft :size="16" aria-hidden="true" />
+              <span>Quay lại hàng chờ</span>
+            </button>
+            <h2 ref="paneTitleRef" data-testid="pane-title" tabindex="-1" class="min-w-0 break-words text-lg font-extrabold text-stone-900">
+              {{ paneHeading }}
+            </h2>
+          </div>
           <button
             type="button"
             data-testid="close-detail"
@@ -236,6 +274,18 @@
           :detail-state="detailState"
           @changed="changed"
           @busy="detailBusy = $event"
+        />
+        <BookingApprovalQueue
+          v-else-if="pane.kind === 'queue'"
+          ref="queueRef"
+          :bookings="store.pendingBookings"
+          :shifts="shifts"
+          :failed="store.queueFailed"
+          @open="openFromQueue"
+          @confirmed="onQueueConfirmed"
+          @stale="onQueueStale"
+          @busy="queueBusy = $event"
+          @reload="loadAll"
         />
         <CustomerLookupPanel v-else-if="pane.kind === 'lookup'" @select="applyCustomer" />
       </div>
@@ -265,12 +315,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import Dialog from "primevue/dialog";
-import { ChevronRight, X } from "lucide-vue-next";
+import { ChevronLeft, ChevronRight, X } from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
 import { bookingService } from "@/services/api/bookingService";
 import { catalogService } from "@/services/api/catalogService";
 import BookingCalendar from "./BookingCalendar.vue";
+import BookingApprovalQueue from "./BookingApprovalQueue.vue";
 import LiveSpaBookingDetail from "./LiveSpaBookingDetail.vue";
 import HotelStayList from "./HotelStayList.vue";
 import LiveSpaBookingForm from "./LiveSpaBookingForm.vue";
@@ -313,20 +364,25 @@ const pane = ref(null);
 const paneMode = ref("side");
 const paneTitleRef = ref(null);
 const detailRef = ref(null);
+const queueRef = ref(null);
 const selected = ref(null);
 const detailState = ref("ready");
 const detailBusy = ref(false);
+const queueBusy = ref(false);
 const focusedPetId = ref(null);
 const hotelStayListRef = ref(null);
 const createOpen = ref(false);
 const initialPhone = ref("");
 const initialCustomerId = ref(undefined);
 
-const isLocked = computed(() => {
-  if (detailBusy.value) return true;
-  const exposed = detailRef.value?.locked;
+function unwrapLocked(refObj) {
+  const exposed = refObj.value?.locked;
   return Boolean(typeof exposed === "object" && exposed !== null ? exposed.value : exposed);
-});
+}
+
+const isLocked = computed(() =>
+  detailBusy.value || queueBusy.value || unwrapLocked(detailRef) || unwrapLocked(queueRef),
+);
 
 const paneHeading = computed(() => {
   if (pane.value?.kind === "lookup") return "Tra khách";
@@ -371,6 +427,7 @@ watch(
     initialPhone.value = "";
     initialCustomerId.value = undefined;
     detailBusy.value = false;
+    queueBusy.value = false;
     loading.value = false;
     message.value = "";
     error.value = "";
@@ -540,9 +597,21 @@ function clearFilters() {
   search.value = "";
 }
 
-function openFirstPending() {
-  if (isLocked.value || !orderedPending.value.length) return;
-  openDetail(orderedPending.value[0]);
+function openQueue() {
+  openPane({ kind: "queue" });
+}
+
+function openFromQueue(booking) {
+  openDetail(booking, null, { fromQueue: true });
+}
+
+function onQueueConfirmed(booking) {
+  store.settleBooking(normalizeBooking(booking));
+  loadAll();
+}
+
+function onQueueStale() {
+  loadAll();
 }
 
 function switchTab(tab) {
@@ -659,6 +728,7 @@ async function counterCreated(created) {
 
 async function changed(change = {}) {
   const prevDate = selected.value?.date;
+  const openedFromQueue = Boolean(pane.value?.kind === "booking" && pane.value.fromQueue);
   if (change.booking) {
     const nextStart = change.booking.batDauDuKien ?? change.booking.thoiGianBatDau;
     const nextDate = change.booking.date || (nextStart ? localDate(new Date(nextStart)) : prevDate);
@@ -674,6 +744,11 @@ async function changed(change = {}) {
     });
     selected.value = merged;
     store.settleBooking(merged);
+    if (openedFromQueue && merged.trangThai && merged.trangThai !== "PENDING") {
+      openPane({ kind: "queue" });
+      loadAll();
+      return;
+    }
     if (merged.date && merged.date !== prevDate) {
       await showBooking(merged);
     }
