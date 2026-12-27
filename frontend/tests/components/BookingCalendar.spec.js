@@ -206,3 +206,16 @@ it("a11y ngày và nút lọc đang chọn có aria-pressed=true, nút Hôm nay 
   await goToday.trigger("click");
   expect(wrapper.emitted("go-today")).toHaveLength(1);
 });
+
+it("AC8 cho phép bấm chuyển tuần nhanh và Hôm nay ngay cả khi đang tải", async () => {
+  const wrapper = mount(BookingCalendar, {
+    props: baseProps({ weekStart: "2027-01-03", day: "2027-01-03", today: "2026-12-27", loading: true }),
+  });
+
+  await wrapper.get('[data-testid="week-prev"]').trigger("click");
+  await wrapper.get('[data-testid="week-next"]').trigger("click");
+  await wrapper.get('[data-testid="go-today"]').trigger("click");
+
+  expect(wrapper.emitted("move-week")).toEqual([[-7], [7]]);
+  expect(wrapper.emitted("go-today")).toHaveLength(1);
+});

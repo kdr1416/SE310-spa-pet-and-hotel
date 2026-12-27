@@ -38,7 +38,6 @@
           data-testid="week-prev"
           aria-label="7 ngày trước"
           class="btn min-w-11 px-2.5"
-          :disabled="loading"
           @click="$emit('move-week', -7)"
         >
           <ChevronLeft :size="18" aria-hidden="true" />
@@ -48,7 +47,6 @@
           data-testid="week-next"
           aria-label="7 ngày sau"
           class="btn min-w-11 px-2.5"
-          :disabled="loading"
           @click="$emit('move-week', 7)"
         >
           <ChevronRight :size="18" aria-hidden="true" />
@@ -64,7 +62,6 @@
           type="button"
           data-testid="go-today"
           class="btn"
-          :disabled="loading"
           @click="$emit('go-today')"
         >
           Hôm nay
