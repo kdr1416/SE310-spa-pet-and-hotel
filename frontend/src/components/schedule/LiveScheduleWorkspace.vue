@@ -19,7 +19,8 @@
       <template v-else>
         <UpcomingShiftsCard v-if="!admin" :regs="upcoming" :shifts="allShifts" :clock="clock"
           :failed="upcomingError || shiftsError" @retry="retryUpcoming" />
-        <div v-if="windowsError" role="alert">
+        <p v-if="!windowsReady" role="status">Đang tải đợt đăng ký…</p>
+        <div v-else-if="windowsError" role="alert">
           Chưa tải được đợt đăng ký
           <button type="button" class="btn" @click="loadWindows">Tải lại</button>
         </div>
@@ -28,7 +29,8 @@
           <div><p v-for="(line, i) in windowLines(windows, clock.ms)" :key="i">{{ line }}</p></div>
         </div>
         <div v-if="canManage" data-testid="alert-strip" class="flex flex-wrap items-center gap-3 rounded-xl border border-stone-200 bg-white p-3">
-          <template v-if="upcomingError">
+          <span v-if="!upcomingReady" role="status">Đang tải danh sách chờ duyệt…</span>
+          <template v-else-if="upcomingError">
             <button type="button" class="btn" data-testid="open-queue" :disabled="locked"
               @click="openPane({ kind: 'queue' })">Chưa tải được danh sách chờ duyệt</button>
           </template>
@@ -88,7 +90,7 @@
             <div class="schedule-pane">
               <div class="flex items-center justify-between gap-2 border-b border-stone-200 pb-3">
                 <h3 ref="paneTitle" id="pane-heading" data-testid="pane-title" tabindex="-1" class="text-lg font-bold">
-                  {{ pane.kind === "queue" ? (upcomingError ? "Chờ duyệt" : "Chờ duyệt (" + queue.length + ")")
+                  {{ pane.kind === "queue" ? (!upcomingReady || upcomingError ? "Chờ duyệt" : "Chờ duyệt (" + queue.length + ")")
                     : pane.kind === "window" ? "Mở đợt đăng ký" : "Chi tiết ca" }}
                 </h3>
                 <button class="btn" type="button" aria-label="Đóng" data-testid="close-pane"
@@ -99,7 +101,8 @@
                 <button v-if="uncertain" type="button" class="btn" data-testid="command-retry"
                   :disabled="sending" @click="retryCommand">Thử lại</button>
               </div>
-              <ShiftApprovalQueue v-if="pane.kind === 'queue'" :regs="queue" :rejected="rejected" :shifts="allShifts"
+              <p v-if="pane.kind === 'queue' && !upcomingReady" class="py-3">Đang tải…</p>
+              <ShiftApprovalQueue v-else-if="pane.kind === 'queue'" :regs="queue" :rejected="rejected" :shifts="allShifts"
                 :uncovered="uncovered" :failed="upcomingError" :locked="locked" @retry="loadUpcoming" @approve="approve" @reject="ask('reject', $event)" />
               <ShiftWindowForm v-else-if="pane.kind === 'window'" :today="clock.today" :locked="locked" @submit="createWindow" />
               <ShiftDetail v-else :reg="detail" :shift="detailShift" :shifts="allShifts"
@@ -114,7 +117,7 @@
           @register="registerShift" @withdraw="ask('withdraw', $event)" @explain="explainRejection"
           @open-day="showPeriod($event, 'week')" />
         <p v-else-if="!visibleError" role="status">Đang tải lịch…</p>
-        <ConfirmReasonDialog v-if="confirmTarget" :visible="true" :title="dialog.title"
+        <ConfirmReasonDialog v-if="confirmTarget" class="schedule-confirm" :visible="true" :title="dialog.title"
           :description="dialog.description" :reason-label="dialog.reason" :reason-required="confirmTarget.kind === 'reject'"
           cancel-label="Quay lại" :confirm-label="uncertain ? 'Thử lại' : dialog.action"
           :busy="sending" :uncertain="uncertain" :error="commandError"
@@ -176,7 +179,7 @@ const paneAttrs = computed(() => bottom.value ? {
 const closedToday = computed(() => (shifts.value ?? []).filter(s => s.moNhanKhach === false)
   .map(s => ({ maCa: s.maCa, ngay: clock.value.today, moNhanKhach: false })));
 const unknownDemand = computed(() => shiftsError.value || !canReadSlots.value ||
-  (visible.value !== null && !visibleSlots.value) || (canManage.value && !upcomingError.value && !upcomingSlots.value));
+  (visible.value !== null && !visibleSlots.value) || (canManage.value && upcomingReady.value && !upcomingError.value && !upcomingSlots.value));
 const filteredShifts = computed(() => filter.value === null ? allShifts.value :
   allShifts.value.filter(s => s.maCa === filter.value));
 const queue = computed(() => pendingQueue(upcoming.value, allShifts.value, clock.value));
@@ -240,8 +243,10 @@ async function showUncovered() {
   const { ngay, maCa } = uncovered.value[0];
   filter.value = null;
   const current = scope;
-  if (ngay < range.value.tuNgay || ngay > range.value.denNgay) await showPeriod(ngay);
-  if (current !== scope) return;
+  const loading = ngay < range.value.tuNgay || ngay > range.value.denNgay ? showPeriod(ngay) : null;
+  const request = visibleLoad;
+  await loading;
+  if (current !== scope || request !== visibleLoad || ngay < range.value.tuNgay || ngay > range.value.denNgay) return;
   selectedDay.value = ngay;
   await nextTick();
   document.querySelector(`[data-testid="roster-count-${ngay}-${maCa}"]`)?.scrollIntoView?.({ block: "nearest", inline: "center" });
@@ -272,6 +277,8 @@ const canCare = computed(() => hasExplicitGrant(auth.user, "CARE_UPDATE"));
 const clock = ref(clockAt());
 const shifts = ref(null);
 const shiftsError = ref(false);
+const windowsReady = ref(false);
+const upcomingReady = ref(false);
 const windowsError = ref(false);
 const range = ref(null);
 const visible = ref(null);
@@ -337,6 +344,7 @@ function resetAll() {
   windows.value = [];
   holidays.value = new Set();
   holidaysUnknown.value = visibleError.value = upcomingError.value = false;
+  windowsReady.value = upcomingReady.value = false;
   windowsError.value = shiftsError.value = false;
   commandError.value = message.value = sendingKey.value = "";
   calendarView.value = "week";
@@ -370,6 +378,8 @@ async function loadWindows() {
     if (id !== windowsLoad) return;
     windows.value = [];
     windowsError.value = true;
+  } finally {
+    if (id === windowsLoad) windowsReady.value = true;
   }
 }
 
@@ -389,6 +399,8 @@ async function loadUpcoming() {
     upcomingError.value = false;
   } catch {
     if (id === upcomingLoad) upcomingError.value = true;
+  } finally {
+    if (id === upcomingLoad) upcomingReady.value = true;
   }
 }
 
@@ -694,7 +706,7 @@ onUnmounted(() => {
 
 <style scoped>
 .schedule button { min-height: 44px; min-width: 44px; transition: background-color 180ms, color 180ms; }
-.schedule button[aria-pressed=true] { background: white; color: #9a3412; box-shadow: 0 1px 4px #78350f20; }
+.schedule button[aria-pressed=true] { background: #fff7ed; border-color: #c2410c; color: #9a3412; box-shadow: 0 1px 4px #78350f20; }
 .schedule button:enabled:hover { background: #fff7ed; color: #9a3412; }
 .schedule button:focus-visible { outline: 2px solid #9a3412; outline-offset: 2px; }
 .schedule [role=alert] { color: #9f1239; }
@@ -711,5 +723,12 @@ onUnmounted(() => {
 .schedule-pane :deep(button:focus-visible), .schedule-pane h3:focus { outline: 2px solid #9a3412; outline-offset: 2px; }
 @media (max-width: 900px) {
   .sidebar { position: fixed; inset: 0; z-index: 900; width: 100%; max-height: 100dvh; border-radius: 0; }
+}
+.schedule .btn-primary, .schedule-pane :deep(.btn-primary) { background: #c2410c; color: white; }
+.schedule .btn-primary:enabled:hover, .schedule-pane :deep(.btn-primary:enabled:hover) { background: #9a3412; color: white; }
+:global(.schedule-confirm .p-dialog-close-button) { min-height: 44px; min-width: 44px; }
+:global(.schedule-confirm .btn-primary) { background: #be123c !important; }
+@media (prefers-reduced-motion: reduce) {
+  .schedule-pane :deep(button), .schedule :deep(button) { transition: none; transform: none; }
 }
 </style>

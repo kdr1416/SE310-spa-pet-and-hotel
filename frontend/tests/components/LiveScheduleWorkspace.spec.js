@@ -967,5 +967,51 @@ describe("LiveScheduleWorkspace v4 Master-Detail Board", () => {
       expect(byId("pane-title").exists()).toBe(false);
       expect(byId("window-lines").text()).toContain("04/01–10/01");
     });
+
+    it("AC14 ignores late show-uncovered navigation after moving to a newer week", async () => {
+      slots = [{ ...slot, ngay: "2027-01-06" }];
+      await start({ narrow: true });
+      const late = Promise.withResolvers();
+      read.mockReturnValueOnce(late.promise);
+      await click("show-uncovered");
+      await click("nav-next-period");
+      late.resolve(ok([]));
+      await flushPromises();
+      expect(byId("strip-2027-01-11").attributes("aria-pressed")).toBe("true");
+      expect(board.get(".mobile-roster").text()).toContain("Ca Sáng");
+    });
+
+    it("does not declare an empty queue or closed registration during slow reads", async () => {
+      const future = Promise.withResolvers();
+      const periods = Promise.withResolvers();
+      read.mockImplementation(async q => q.denNgay === "2027-03-27" ? future.promise : ok(rows));
+      scheduleApi.listShiftWindows.mockReturnValueOnce(periods.promise);
+      await start();
+      expect(byId("roster-shift-11").exists()).toBe(true);
+      expect(board.text()).not.toMatch(/Không có yêu cầu chờ duyệt|Chờ duyệt \(0\)|Hiện chưa mở đăng ký ca/);
+      future.resolve(ok([]));
+      await flushPromises();
+      expect(board.text()).toContain("Không có yêu cầu chờ duyệt");
+      expect(board.text()).not.toContain("Hiện chưa mở đăng ký ca");
+      periods.resolve(ok([]));
+      await flushPromises();
+      expect(board.text()).toContain("Hiện chưa mở đăng ký ca");
+    });
+
+    it.each([false, true])("AC2 Escape in rejection returns to the same shift detail, narrow=%s", async narrow => {
+      await start({ narrow, real: true });
+      await click("roster-shift-11");
+      document.querySelector('[data-testid="reject-11"]').click();
+      await flushPromises();
+      expect(document.querySelector("textarea")).toBeTruthy();
+      await esc();
+      expect(document.querySelector("textarea")).toBeNull();
+      const panel = document.querySelector(".schedule-pane");
+      expect(panel.textContent).toContain("Chi tiết ca");
+      expect(panel.textContent).toContain("Lan");
+      expect(panel.querySelector('[data-testid="approve-11"]')).toBeTruthy();
+      expect(decide).not.toHaveBeenCalled();
+    });
+
   });
 });
