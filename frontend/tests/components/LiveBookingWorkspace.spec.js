@@ -665,6 +665,14 @@ it("Task 6: kéo cửa sổ qua mốc 900px giữ nguyên chữ đang gõ, đón
     await wrapper.get('[data-testid="open-101"]').trigger("click");
     await flushPromises();
     expect(wrapper.find('[data-testid="bottom-sheet"]').exists()).toBe(true);
+
+    // Nếu trình duyệt đổi kích thước lại >900px mà không phát sự kiện change, mở khung mới vẫn đọc lại media.matches
+    await wrapper.get('[data-testid="close-detail"]').trigger("click");
+    await flushPromises();
+    mql.matches = true;
+    await wrapper.get('[data-testid="open-101"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find("aside[data-testid='booking-pane']").exists()).toBe(true);
     wrapper.unmount();
   } finally {
     window.matchMedia = origMatchMedia;

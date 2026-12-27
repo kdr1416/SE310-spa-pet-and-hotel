@@ -417,6 +417,10 @@ function onVisibilityChange() {
   }
 }
 
+function syncWide() {
+  if (media) wide.value = media.matches;
+}
+
 function onMediaChange(event) {
   wide.value = event.matches;
 }
@@ -424,6 +428,7 @@ function onMediaChange(event) {
 function openPane(nextPane) {
   if (isLocked.value) return false;
   if (!pane.value) {
+    syncWide();
     paneMode.value = wide.value ? "side" : "sheet";
   }
   if (nextPane.kind !== "booking") {
@@ -758,6 +763,7 @@ function refresh() {
 onMounted(() => {
   window.addEventListener("petspa-workspace-updated", refresh);
   window.addEventListener("keydown", onWindowKeydown);
+  window.addEventListener("resize", syncWide);
   document.addEventListener("visibilitychange", onVisibilityChange);
   media?.addEventListener?.("change", onMediaChange);
   clockTimer = setInterval(syncClock, 60_000);
@@ -773,6 +779,7 @@ onBeforeUnmount(() => {
   if (clockTimer) clearInterval(clockTimer);
   window.removeEventListener("petspa-workspace-updated", refresh);
   window.removeEventListener("keydown", onWindowKeydown);
+  window.removeEventListener("resize", syncWide);
   document.removeEventListener("visibilitychange", onVisibilityChange);
   media?.removeEventListener?.("change", onMediaChange);
 });
