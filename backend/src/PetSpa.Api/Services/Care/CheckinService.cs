@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Api.Data;
+using PetSpa.Api.Services.Booking;
 using PetSpa.Api.Services.Scheduling;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
@@ -311,7 +312,7 @@ public class CheckinService(PetSpaDbContext dbContext, CareOperation operation, 
         if (booking.KhungGio.Ngay != today)
             return CareResult<BookingPet>.InvalidTransition("Chỉ có thể check-in đúng ngày nhận đã đặt.");
 
-        var (vaccinationRequired, frozenSize) = ReadBookingPolicy(pet);
+        var (vaccinationRequired, _, _) = BookedPetInfo.ReadPolicy(pet);
         if (await ValidateVaccinationAsync(pet, request, vaccinationRequired, today, cancellationToken) is { } invalidVaccination)
             return invalidVaccination;
 
@@ -326,7 +327,7 @@ public class CheckinService(PetSpaDbContext dbContext, CareOperation operation, 
                 "Đơn có dịch vụ Spa phải check-in đúng ca đã đặt; đơn chỉ lưu trú chỉ nhận ở ca đang mở nhận khách.");
 
         var bands = await dbContext.HeSoCanNangSet.AsNoTracking().OrderBy(band => band.CanNangTu).ToListAsync(cancellationToken);
-        var actualBand = FindBand(bands, request.CanNangThucTe);
+        var actualBand = BookedPetInfo.FindBand(bands, request.CanNangThucTe);
         if (actualBand is null)
             return new CareResult<BookingPet>(400, Message: "Không xác định được khoảng size phù hợp với cân nặng thực tế.",
                 ErrorCode: "VALIDATION_FAILED", Errors:
@@ -335,8 +336,7 @@ public class CheckinService(PetSpaDbContext dbContext, CareOperation operation, 
             return new CareResult<BookingPet>(200);
 
         var lines = pet.DichVuTrongDonChiTietDonItems.Where(line => line.TrangThai != OrderServiceState.HUY).ToList();
-        var committedSize = frozenSize ?? pet.SizeChot ?? lines.Select(line => line.SizeChot).FirstOrDefault(size => size.HasValue)
-            ?? FindBand(bands, pet.CanNangKhaiBao)?.MaSize;
+        var committedSize = BookedPetInfo.CommittedSize(pet, bands);
         var reduce = request.QuyetDinhGia == PriceDecision.THU_GON;
         if (reduce && committedSize is null)
             return CareResult<BookingPet>.InvalidTransition("Không xác định được size đã cam kết để thu gọn dịch vụ.");
@@ -485,9 +485,6 @@ public class CheckinService(PetSpaDbContext dbContext, CareOperation operation, 
     private static CareResult<BookingPet> AssignmentUnavailable(string message) =>
         new(409, Message: message, ErrorCode: "ASSIGNMENT_UNAVAILABLE");
 
-    private static HeSoCanNang? FindBand(List<HeSoCanNang> bands, decimal weight) =>
-        bands.Find(band => weight >= band.CanNangTu && (band.CanNangDen is null || weight < band.CanNangDen));
-
     private async Task<CareResult<BookingPet>?> ValidateFurConditionsAsync(
         List<string> normalizedFurConditions,
         CancellationToken cancellationToken)
@@ -597,49 +594,6 @@ public class CheckinService(PetSpaDbContext dbContext, CareOperation operation, 
         }
 
         return errors;
-    }
-
-    private static (bool VaccinationRequired, SizeBand? CommittedSize) ReadBookingPolicy(ChiTietDon pet)
-    {
-        var requiredByCatalog = pet.DichVuTrongDonChiTietDonItems.Any(line =>
-            line.TrangThai != OrderServiceState.HUY &&
-            (line.DichVu?.YeuCauTiemChung == true ||
-             line.ThanhPhanDichVuTrongDonDichVuTrongDonItems.Any(part => part.DichVu?.YeuCauTiemChung == true)));
-        if (string.IsNullOrWhiteSpace(pet.DonDatLich.ChinhSachSnapshot))
-            return (requiredByCatalog, null);
-
-        try
-        {
-            using var document = JsonDocument.Parse(pet.DonDatLich.ChinhSachSnapshot);
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-                return (requiredByCatalog, null);
-
-            var legacyRequired = requiredByCatalog ||
-                (root.TryGetProperty("yeuCauTiemChung", out var legacy) && legacy.ValueKind == JsonValueKind.True);
-
-            if (root.TryGetProperty("thuCung", out var pets) && pets.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var entry in pets.EnumerateArray())
-                {
-                    if (entry.ValueKind != JsonValueKind.Object || !entry.TryGetProperty("maChiTietDon", out var id) ||
-                        id.ValueKind != JsonValueKind.Number || !id.TryGetInt32(out var persistedId) || persistedId != pet.Id)
-                        continue;
-
-                    var required = entry.TryGetProperty("yeuCauTiemChung", out var vaccine) &&
-                        vaccine.ValueKind is JsonValueKind.True or JsonValueKind.False ? vaccine.GetBoolean() : legacyRequired;
-                    SizeBand? size = entry.TryGetProperty("sizeCamKet", out var frozen) &&
-                        frozen.ValueKind == JsonValueKind.String && Enum.TryParse<SizeBand>(frozen.GetString(), out var parsed) &&
-                        Enum.IsDefined(parsed) ? parsed : null;
-                    return (required, size);
-                }
-            }
-            return (legacyRequired, null);
-        }
-        catch (JsonException)
-        {
-            return (requiredByCatalog, null);
-        }
     }
 
     private async Task<decimal?> ResolveActualPriceAsync(DichVuTrongDon line, HeSoCanNang band, CancellationToken cancellationToken)

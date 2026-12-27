@@ -89,7 +89,7 @@
 ### Q08 — Hoàn tất
 
 - Pet: chưa check-in → WAITING → IN_PROGRESS (có ảnh đầu) → READY (có ảnh cuối) → DONE. PAUSED quay lại làm sau khi xử lý phát sinh.
-- Mọi pet READY/DONE: booking READY và được tạo invoice. Pet READY có thể DONE lẻ trước khi tất cả pet xong; booking vẫn theo tiến độ những pet còn lại.
+- Mọi pet READY/DONE: booking READY và được tạo invoice. Pet READY có thể DONE lẻ trước khi tất cả pet xong; booking vẫn theo tiến độ những pet còn lại. **Làm rõ 27/12/2026:** trạng thái "Chờ nhận pet" (hiển thị READY ở cấp đơn) do giao diện suy ra từ trạng thái các bé; máy chủ vẫn giữ đơn ở `IN_PROGRESS` (chỉ có 5 trạng thái đơn: `PENDING`, `CONFIRMED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`).
 - Chỉ thu đủ tiền khi mọi pet READY/DONE, invoice còn UNPAID. Một transaction: PAID + READY còn lại thành DONE + booking COMPLETED. Nếu pet đã DONE thì giữ nguyên, không yêu cầu ảnh READY mới lần nữa.
 
 ## 4. Các chi tiết kỹ thuật đã giải quyết bằng T01–T09
@@ -203,7 +203,7 @@ Phần này chốt phạm vi nghiệp vụ cho các module sau F0, bổ sung D05
 
 ### Quyền và lịch
 
-- Trên Care, kể cả tài khoản kiêm nhiệm, chỉ hiện dữ liệu phục vụ chăm sóc, tên khách và bốn số cuối khi cần. Không hiện, sao chép hay chuyển tiếp tracking code, số đầy đủ hoặc tài chính qua link và thông báo. E38 vẫn có trackingCode và giaChot trong Network với người được phép. Không dùng E10b làm fallback. Ghi chú sức khỏe và dị ứng theo đúng assignment và grant.
+- Trên Care, kể cả tài khoản kiêm nhiệm, chỉ hiện dữ liệu phục vụ chăm sóc, tên khách và bốn số cuối khi cần. Không hiện, sao chép hay chuyển tiếp tracking code, số đầy đủ hoặc tài chính qua link và thông báo. E38 vẫn có trackingCode và giaChot trong Network với người được phép. Không dùng E10b làm fallback. Ghi chú sức khỏe và dị ứng theo đúng assignment và grant. **Bổ sung 27/12/2026 (B3, Tuấn duyệt):** nhân viên có `BOOKING_APPROVE` được xem ghi chú dị ứng (`ghiChuDiUng` từ hồ sơ và `ghiChuDiUngTheoDon` từ snapshot khi khác hồ sơ) tại chi tiết đơn E10b để rà soát trước tiếp nhận; không trả dị ứng ở danh sách E10a, vẫn cấm `ghiChuSucKhoe` ở E10b và không lộ các trường mới qua API công khai.
 - Giữ duyệt từng ca theo tuần. Tự rút PENDING của mình kể cả sau đóng kỳ, đăng ký lại bằng key mới khi kỳ mở. APPROVED chỉ Admin xử lý có kiểm assignment và slot. Giữ REJECTED, chưa cho đăng ký lại. Replay lệnh rút không được xóa đăng ký mới.
 - Quầy và Admin vào tổng quan phù hợp, KTV vào Care theo grant. Ưu tiên schema hiện có, thiếu bằng chứng bền vững cho phân quyền, proof hoặc tiền thì khóa thao tác liên quan để Tech Lead đánh giá.
 

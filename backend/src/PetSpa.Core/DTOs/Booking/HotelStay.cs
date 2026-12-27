@@ -24,7 +24,9 @@ public sealed record HotelStay(
     string TrangThai,
     string? TenNhanVienPhuTrach,
     bool ChoTraLai,
-    bool QuaHan);
+    bool QuaHan,
+    string TenKhachHang,
+    string SoDienThoai);
 
 public sealed record RoomHold(int MaDon, int MaChiTietDon, string TenThuCung);
 

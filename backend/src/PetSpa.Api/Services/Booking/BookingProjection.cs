@@ -4,6 +4,7 @@ using PetSpa.Api.Services.Billing;
 using PetSpa.Core.DTOs.Billing;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Care;
+using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Enums;
 
@@ -41,17 +42,47 @@ public static class BookingProjection
         return Project(booking, invoice is null ? null : InvoiceProjection.Project(invoice, configuration, includeInternalDetails: false), includeInternalDetails);
     }
 
-    internal static InternalBookingResponse ProjectInternalCurrent(
-        DonDatLich booking, IConfiguration configuration, CustomerRiskBadgeDto? riskBadge) =>
-        InternalBookingResponse.FromBooking(
-            ProjectCurrent(booking, configuration, includeInternalDetails: true),
-            riskBadge,
-            booking.MocCuoiCa);
+    internal static InternalBookingListItem ProjectInternalCurrent(
+        DonDatLich booking, IConfiguration configuration, CustomerRiskBadgeDto? riskBadge, List<HeSoCanNang> bands)
+    {
+        var current = ProjectCurrent(booking, configuration, includeInternalDetails: true);
+        var entities = booking.ChiTietDonDonDatLichItems.ToDictionary(pet => pet.Id);
+        var pets = current.ThuCung.Select(pet =>
+        {
+            var entity = entities[pet.MaChiTietDon];
+            return new InternalBookingListPet
+            {
+                MaChiTietDon = pet.MaChiTietDon,
+                MaThuCung = pet.MaThuCung,
+                TenThuCung = pet.TenThuCung,
+                TrangThai = pet.TrangThai,
+                CanNangChot = pet.CanNangChot,
+                SizeThucTe = pet.SizeThucTe,
+                SizeChot = pet.SizeChot,
+                TinhTrangLong = pet.TinhTrangLong,
+                MaLoaiPhong = pet.MaLoaiPhong,
+                TenNhanVienPhuTrach = pet.TenNhanVienPhuTrach,
+                DichVu = pet.DichVu,
+                NhatKy = pet.NhatKy,
+                NhanSom = pet.NhanSom,
+                BanGiaoAt = pet.BanGiaoAt,
+                TraLaiAt = pet.TraLaiAt,
+                ChamSocRieng = pet.ChamSocRieng,
+                LoaiPet = entity.ThuCung?.LoaiPet.ToString(),
+                SizeDuKien = BookedPetInfo.ExpectedSize(entity, bands)
+            };
+        }).ToArray();
+
+        return new InternalBookingListItem(
+            current.MaDon, current.TrackingCode, current.TrangThai, current.BatDauDuKien, current.KetThucDuKien,
+            current.LienHe, current.TongTamTinh, pets, current.TienCoc, current.HoaDon, current.EmailDelivery,
+            current.PhuPhi, riskBadge, booking.MocCuoiCa, current.MaKhungGioTra, current.TenCaTra);
+    }
 
     // E10b only. Shared BookingPet/OrderService stay free of these fields so public responses cannot leak them.
     internal static InternalBookingDetailResponse ProjectInternalDetail(
         DonDatLich booking, IConfiguration configuration, IReadOnlyDictionary<int, int> usableProofs,
-        CustomerRiskBadgeDto? riskBadge)
+        CustomerRiskBadgeDto? riskBadge, List<HeSoCanNang> bands)
     {
         var current = ProjectCurrent(booking, configuration, includeInternalDetails: true);
         var entities = booking.ChiTietDonDonDatLichItems.ToDictionary(pet => pet.Id);
@@ -77,6 +108,10 @@ public static class BookingProjection
                 TraLaiAt = pet.TraLaiAt,
                 SoDemChot = entity.SoDemChot,
                 CheckInAt = entity.CheckInAt,
+                LoaiPet = entity.ThuCung?.LoaiPet.ToString(),
+                SizeDuKien = BookedPetInfo.ExpectedSize(entity, bands),
+                GhiChuDiUng = entity.ThuCung?.GhiChuDiUng,
+                GhiChuDiUngTheoDon = BookedPetInfo.BookingAllergy(entity),
                 ChamSocRieng = InternalCare(entity, showMedicineNote: true),
                 MaBangChungSanSang = usableProofs.TryGetValue(entity.Id, out var proofId) ? proofId : null,
                 DichVu = pet.DichVu.Select(service => new InternalOrderService

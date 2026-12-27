@@ -59,8 +59,10 @@ public sealed class BookingManagementService(
                 return ApiResponse<InternalPageBooking>.Ok(new InternalPageBooking([], query.Trang, query.KichThuocTrang, total));
 
             var page = await BookingProjection.IncludeForRead(matches)
+                .Include(booking => booking.ChiTietDonDonDatLichItems).ThenInclude(pet => pet.ThuCung)
                 .OrderByDescending(booking => booking.CreatedAt).ThenByDescending(booking => booking.Id)
                 .Skip((int)offset).Take(query.KichThuocTrang).ToListAsync(cancellationToken);
+            var bands = await db.HeSoCanNangSet.AsNoTracking().OrderBy(band => band.CanNangTu).ToListAsync(cancellationToken);
             var badgesByPhone = await CustomerRiskService.ResolveBadgesByPhonesAsync(
                 db,
                 page.SelectMany(booking => new[] { booking.SoDienThoaiSnapshot, booking.KhachHang?.SoDienThoai }),
@@ -68,7 +70,8 @@ public sealed class BookingManagementService(
             var items = page.Select(booking => BookingProjection.ProjectInternalCurrent(
                 booking,
                 configuration,
-                CustomerRiskService.PickBadge(booking.SoDienThoaiSnapshot, booking.KhachHang?.SoDienThoai, booking.KhachHang, badgesByPhone))).ToList();
+                CustomerRiskService.PickBadge(booking.SoDienThoaiSnapshot, booking.KhachHang?.SoDienThoai, booking.KhachHang, badgesByPhone),
+                bands)).ToList();
             return ApiResponse<InternalPageBooking>.Ok(new InternalPageBooking(items, query.Trang, query.KichThuocTrang, total));
         }
         catch (NpgsqlException exception) when (exception.IsTransient)
@@ -125,7 +128,9 @@ public sealed class BookingManagementService(
                     stay.Pet.DonDatLich.KhungGio.Ngay, stay.NgayTra, stay.Pet.CheckInAt,
                     stay.Pet.TrangThaiChamSoc.ToString(), stay.Pet.NhanVien!.TenNhanVien,
                     stay.ConO && stay.Pet.TrangThaiChamSoc == PetCareState.CANCELLED,
-                    stay.ConO && stay.NgayTra < today))
+                    stay.ConO && stay.NgayTra < today,
+                    stay.Pet.DonDatLich.TenNguoiDat,
+                    stay.Pet.DonDatLich.SoDienThoaiSnapshot))
                 .ToListAsync(cancellationToken);
             return ApiResponse<PageHotelStay>.Ok(new PageHotelStay(items, query.Trang, query.KichThuocTrang, total));
         }
@@ -167,10 +172,12 @@ public sealed class BookingManagementService(
                 return Forbidden<InternalBookingDetailResponse>();
 
             var booking = await BookingProjection.IncludeForRead(db.DonDatLichSet.AsNoTracking())
+                .Include(b => b.ChiTietDonDonDatLichItems).ThenInclude(pet => pet.ThuCung)
                 .SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
             if (booking is null)
                 return ApiResponse<InternalBookingDetailResponse>.Fail("Không tìm thấy lịch hẹn.", "NOT_FOUND");
 
+            var bands = await db.HeSoCanNangSet.AsNoTracking().OrderBy(band => band.CanNangTu).ToListAsync(cancellationToken);
             var badgesByPhone = await CustomerRiskService.ResolveBadgesByPhonesAsync(
                 db, [booking.SoDienThoaiSnapshot, booking.KhachHang?.SoDienThoai], cancellationToken);
             // LatestAsync checks the proof itself; these are the booking and pet states early-ready also requires.
@@ -186,7 +193,8 @@ public sealed class BookingManagementService(
                 booking,
                 configuration,
                 proofs,
-                CustomerRiskService.PickBadge(booking.SoDienThoaiSnapshot, booking.KhachHang?.SoDienThoai, booking.KhachHang, badgesByPhone));
+                CustomerRiskService.PickBadge(booking.SoDienThoaiSnapshot, booking.KhachHang?.SoDienThoai, booking.KhachHang, badgesByPhone),
+                bands);
             return ApiResponse<InternalBookingDetailResponse>.Ok(result);
         }
         catch (NpgsqlException exception) when (exception.IsTransient)

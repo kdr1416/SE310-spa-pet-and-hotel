@@ -650,7 +650,8 @@ public sealed class Issue17EndpointTests
     private static readonly string[] DeferredF0Fields =
     [
         "maBangChungSanSang", "laPhatSinh", "choPhepGhiNhanTienMuon",
-        "ghiChuSucKhoe", "ghiChuDiUng", "soDemChot", "checkInAt", "ngayTraHotel"
+        "ghiChuSucKhoe", "ghiChuDiUng", "ghiChuDiUngTheoDon", "loaiPet", "sizeDuKien",
+        "soDemChot", "checkInAt", "ngayTraHotel"
     ];
 
     private static void AssertLegacyShape(string payload, bool forbidInternalRisk = false)
@@ -674,10 +675,10 @@ public sealed class Issue17EndpointTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
         var rawPayload = await response.Content.ReadAsStringAsync();
-        // A3 exposes the stay fields on E10b only; health notes and the Hotel return date stay out of it.
-        foreach (var field in new[] { "maBangChungSanSang", "laPhatSinh", "choPhepGhiNhanTienMuon", "soDemChot", "checkInAt" })
+        // A3 + B3 expose stay and allergy fields on E10b only; health notes and the Hotel return date stay out of it.
+        foreach (var field in new[] { "maBangChungSanSang", "laPhatSinh", "choPhepGhiNhanTienMuon", "soDemChot", "checkInAt", "ghiChuDiUng" })
             rawPayload.Should().Contain($"\"{field}\":");
-        foreach (var field in new[] { "ghiChuSucKhoe", "ghiChuDiUng", "ngayTraHotel" })
+        foreach (var field in new[] { "ghiChuSucKhoe", "ngayTraHotel" })
             rawPayload.Should().NotContain(field);
         var json = JsonSerializer.Deserialize<ApiResponse<BookingResponse>>(rawPayload, JsonOptions);
         json.Should().NotBeNull();

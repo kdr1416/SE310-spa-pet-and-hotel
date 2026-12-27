@@ -750,6 +750,19 @@ public sealed class BookingManagementEndpointTests
     }
 
     [Fact]
+    public async Task HotelStays_ReturnContactFromTheBooking()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await SeedHotelStaysAsync(fixture.Database);
+
+        var staying = await StaysAsync(fixture.Staff, "DANG_O");
+        using var document = System.Text.Json.JsonDocument.Parse(staying.ToJsonString());
+        var stay = document.RootElement.GetProperty("items")[0];
+        Assert.Equal("Khách", stay.GetProperty("tenKhachHang").GetString());
+        Assert.Equal("0901234567", stay.GetProperty("soDienThoai").GetString());
+    }
+
+    [Fact]
     public async Task Detail_AddsInternalStayFieldsWithoutLeakingThemToSharedResponses()
     {
         await using var fixture = await Fixture.CreateAsync();
@@ -811,6 +824,104 @@ public sealed class BookingManagementEndpointTests
         var detail = await DataAsync(await fixture.Staff.GetAsync($"{Bookings}/1"));
         Assert.Equal(expected, (bool?)detail["choPhepGhiNhanTienMuon"]);
     }
+
+    [Fact]
+    public async Task List_AddsSpeciesAndExpectedSizeWithoutAllergy()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await using (var db = fixture.Database.CreateContext())
+        {
+            SeedSizeBands(db);
+            await db.ThuCungSet.Where(pet => pet.Id == 1)
+                .ExecuteUpdateAsync(pets => pets.SetProperty(pet => pet.GhiChuDiUng, "sữa"));
+            await db.DonDatLichSet.Where(booking => booking.Id == 1)
+                .ExecuteUpdateAsync(bookings => bookings.SetProperty(
+                    booking => booking.ChinhSachSnapshot,
+                    """{"thuCung":[{"maChiTietDon":1,"ghiChuDiUng":"thịt gà"}]}"""));
+            await db.SaveChangesAsync();
+        }
+
+        var list = await DataAsync(await fixture.Staff.GetAsync(Bookings));
+        var booking1 = Assert.Single(list["items"]!.AsArray(), item => (int?)item!["maDon"] == 1)!;
+        var pet1 = Assert.Single(booking1["thuCung"]!.AsArray(), pet => (int?)pet!["maChiTietDon"] == 1)!;
+        Assert.Equal("CHO", (string?)pet1["loaiPet"]);
+        Assert.Equal("M", (string?)pet1["sizeDuKien"]);
+        Assert.DoesNotContain("ghiChuDiUng", list.ToJsonString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Detail_AddsSpeciesSizeAndBothAllergyNotes()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await using (var db = fixture.Database.CreateContext())
+        {
+            SeedSizeBands(db);
+            await db.ThuCungSet.Where(pet => pet.Id == 1)
+                .ExecuteUpdateAsync(pets => pets.SetProperty(pet => pet.GhiChuDiUng, "sữa"));
+            await db.ChiTietDonSet.Where(pet => pet.Id == 1)
+                .ExecuteUpdateAsync(pets => pets.SetProperty(pet => pet.GhiChuSucKhoe, "da hơi khô"));
+            await db.DonDatLichSet.Where(booking => booking.Id == 1)
+                .ExecuteUpdateAsync(bookings => bookings.SetProperty(
+                    booking => booking.ChinhSachSnapshot,
+                    """{"thuCung":[{"maChiTietDon":1,"ghiChuDiUng":"thịt gà"}]}"""));
+            await db.SaveChangesAsync();
+        }
+
+        var detail = await DataAsync(await fixture.Staff.GetAsync($"{Bookings}/1"));
+        var pet1 = Assert.Single(detail["thuCung"]!.AsArray(), pet => (int?)pet!["maChiTietDon"] == 1)!;
+        Assert.Equal("CHO", (string?)pet1["loaiPet"]);
+        Assert.Equal("M", (string?)pet1["sizeDuKien"]);
+        Assert.Equal("sữa", (string?)pet1["ghiChuDiUng"]);
+        Assert.Equal("thịt gà", (string?)pet1["ghiChuDiUngTheoDon"]);
+        Assert.DoesNotContain("ghiChuSucKhoe", detail.ToJsonString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task List_ReadsSizeTableOncePerPage()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await using (var db = fixture.Database.CreateContext())
+        {
+            SeedSizeBands(db);
+            await db.SaveChangesAsync();
+        }
+
+        fixture.Commands.Texts.Clear();
+        var list = await DataAsync(await fixture.Staff.GetAsync(Bookings));
+        Assert.True(list["items"]!.AsArray().Count >= 2);
+        Assert.Single(fixture.Commands.Texts, sql => sql.Contains("he_so_can_nang", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task PublicAndCommandResponses_NeverContainInternalPetFields()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await using (var db = fixture.Database.CreateContext())
+        {
+            SeedSizeBands(db);
+            await db.ThuCungSet.Where(pet => pet.Id == 1)
+                .ExecuteUpdateAsync(pets => pets.SetProperty(pet => pet.GhiChuDiUng, "sữa"));
+            await db.DonDatLichSet.Where(booking => booking.Id == 1)
+                .ExecuteUpdateAsync(bookings => bookings.SetProperty(
+                    booking => booking.ChinhSachSnapshot,
+                    """{"thuCung":[{"maChiTietDon":1,"sizeCamKet":"L","ghiChuDiUng":"thịt gà"}]}"""));
+            await db.SaveChangesAsync();
+        }
+
+        var tracking = await DataAsync(await LookupAsync(fixture.Public, Phone, TrackingCode));
+        var confirmed = await DataAsync(await fixture.Staff.PostAsJsonAsync($"{Bookings}/1/confirm", Command()));
+        foreach (var field in new[] { "loaiPet", "sizeDuKien", "ghiChuDiUng", "ghiChuDiUngTheoDon" })
+        {
+            Assert.DoesNotContain(field, tracking.ToJsonString(), StringComparison.Ordinal);
+            Assert.DoesNotContain(field, confirmed.ToJsonString(), StringComparison.Ordinal);
+        }
+    }
+
+    private static void SeedSizeBands(PetSpaDbContext db) => db.HeSoCanNangSet.AddRange(
+        new HeSoCanNang { Id = 1, MaSize = SizeBand.S, CanNangTu = 0m, CanNangDen = 5m },
+        new HeSoCanNang { Id = 2, MaSize = SizeBand.M, CanNangTu = 5m, CanNangDen = 15m },
+        new HeSoCanNang { Id = 3, MaSize = SizeBand.L, CanNangTu = 15m, CanNangDen = 25m },
+        new HeSoCanNang { Id = 4, MaSize = SizeBand.XL, CanNangTu = 25m, CanNangDen = null });
 
     private static object Command() => new { requestId = Guid.NewGuid() };
     private static object Cancel(string type) => new
