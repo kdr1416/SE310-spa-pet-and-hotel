@@ -128,7 +128,9 @@ public sealed class BookingManagementService(
                     stay.Pet.DonDatLich.KhungGio.Ngay, stay.NgayTra, stay.Pet.CheckInAt,
                     stay.Pet.TrangThaiChamSoc.ToString(), stay.Pet.NhanVien!.TenNhanVien,
                     stay.ConO && stay.Pet.TrangThaiChamSoc == PetCareState.CANCELLED,
-                    stay.ConO && stay.NgayTra < today))
+                    stay.ConO && stay.NgayTra < today,
+                    stay.Pet.DonDatLich.TenNguoiDat,
+                    stay.Pet.DonDatLich.SoDienThoaiSnapshot))
                 .ToListAsync(cancellationToken);
             return ApiResponse<PageHotelStay>.Ok(new PageHotelStay(items, query.Trang, query.KichThuocTrang, total));
         }

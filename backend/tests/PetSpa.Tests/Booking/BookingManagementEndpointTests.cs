@@ -750,6 +750,19 @@ public sealed class BookingManagementEndpointTests
     }
 
     [Fact]
+    public async Task HotelStays_ReturnContactFromTheBooking()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await SeedHotelStaysAsync(fixture.Database);
+
+        var staying = await StaysAsync(fixture.Staff, "DANG_O");
+        using var document = System.Text.Json.JsonDocument.Parse(staying.ToJsonString());
+        var stay = document.RootElement.GetProperty("items")[0];
+        Assert.Equal("Khách", stay.GetProperty("tenKhachHang").GetString());
+        Assert.Equal("0901234567", stay.GetProperty("soDienThoai").GetString());
+    }
+
+    [Fact]
     public async Task Detail_AddsInternalStayFieldsWithoutLeakingThemToSharedResponses()
     {
         await using var fixture = await Fixture.CreateAsync();
