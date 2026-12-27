@@ -452,6 +452,7 @@ public sealed class FinalBookingPostgresTests
         using var admin = await fixture.AdminClientAsync();
         using var care = host.CreateClient();
         care.DefaultRequestHeaders.Authorization = admin.DefaultRequestHeaders.Authorization;
+        using var visitor = host.CreateClient();
         var stay = await StayAsync(fixture, admin, days: 8);
         await using (var db = fixture.Database.CreateContext())
         {
@@ -501,6 +502,12 @@ public sealed class FinalBookingPostgresTests
                 Assert.DoesNotContain("ghiChuThuoc", json, StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain("Thuoc A", json);
             }
+            var estimate = await EstimateAsync(visitor, booking);
+            Assert.Equal((x.Case, x.Total), (x.Case, estimate!.Sum(line => line.Amount)));
+            if (x.Case == "V7")
+                Assert.Equal([("Tiền phòng", 3, 250_000m, 750_000m), ("Phụ thu ca trả", 1, 125_000m, 125_000m), ("Chăm sóc riêng", 3, 50_000m, 150_000m)], estimate!);
+            if (x.Case == "V3")
+                Assert.Equal([("Tiền phòng (gửi trong ngày)", 1, 125_000m, 125_000m), ("Chăm sóc riêng", 1, 50_000m, 50_000m)], estimate!);
 
             booking.TrangThai = BookingState.CONFIRMED;
             booking.TienCocDonDatLich.TrangThaiYeuCau = DepositRequestState.DA_DAP_UNG;
@@ -509,6 +516,7 @@ public sealed class FinalBookingPostgresTests
             db.ChangeTracker.Clear();
             var after = await db.ChiTietDonSet.Include(p => p.DonDatLich).SingleAsync(p => p.Id == pet.Id);
             Assert.Equal((x.Case, x.Total, x.Nights, 250_000m), (x.Case, after.DonDatLich.TongTamTinh, after.SoDemChot, after.GiaPhongChot));
+            Assert.Equal(estimate, await EstimateAsync(visitor, booking));
         }
 
         var spa = (int)(await ReadAsync(await stay.CreateAsync(stay.Slots[0, 1], 0, null, [stay.Bath(0, 1)], hotel: false), HttpStatusCode.Created))["maDon"]!;
@@ -517,6 +525,40 @@ public sealed class FinalBookingPostgresTests
         Assert.Equal((150_000m, (int?)null), (spaOnly.TongTamTinh, spaOnly.CaTraId));
         Assert.False(JsonNode.Parse(spaOnly.ChinhSachSnapshot)!.AsObject().ContainsKey("tyLePhuThuCaTra"));
         Assert.False(JsonNode.Parse(spaOnly.ChinhSachSnapshot)!.AsObject().ContainsKey("coPhuThuCaTra"));
+    }
+
+    [Fact]
+    public async Task TrackingEstimate_FollowsFees_HidesTheirReason_AndIsNullWhenItCannotMatchTheTotal()
+    {
+        await using var fixture = await FoundationTestSupport.CreateAsync(DayBefore);
+        using var admin = await fixture.AdminClientAsync();
+        using var visitor = fixture.Host.CreateClient();
+        var stay = await StayAsync(fixture, admin, days: 3);
+        var created = await ReadAsync(await stay.CreateAsync(stay.Slots[0, 0], 2, null, [stay.Bath(1, 0)]), HttpStatusCode.Created);
+        var id = (int)created["maDon"]!;
+        await using var db = fixture.Database.CreateContext();
+        var booking = await db.DonDatLichSet.Include(b => b.ChiTietDonDonDatLichItems).SingleAsync(b => b.Id == id);
+        booking.TrangThai = BookingState.CONFIRMED;
+        var creator = await db.NhanVienSet.Where(x => x.TenDangNhap == "admin").Select(x => x.Id).SingleAsync();
+        booking.PhuPhiDonDatLichItems.Add(new PhuPhi { TenPhuPhi = "Phí đã hủy", SoTien = 70_000m,
+            LyDo = "Nhập nhầm", TaoBoiId = creator, HuyAt = DayBefore });
+        await db.SaveChangesAsync();
+        await ReadAsync(await AddFeeAsync(admin, id), HttpStatusCode.Created);
+
+        var lookup = await LookupAsync(visitor, booking);
+        var lines = lookup["chiTietTamTinh"]!.AsArray();
+        var petId = booking.ChiTietDonDonDatLichItems.Single().Id;
+        var bathId = (int)created["thuCung"]![0]!["dichVu"]![0]!["maDichVuTrongDon"]!;
+        Assert.Equal([(petId, bathId, 150_000m), (petId, null, 500_000m), (null, null, 20_000m)],
+            lines.Select(x => ((int?)x!["maChiTietDon"], (int?)x["maDichVuTrongDon"], (decimal)x["thanhTien"]!)));
+        Assert.Equal((decimal)lookup["tongTamTinh"]!, lines.Sum(x => (decimal)x!["thanhTien"]!));
+        Assert.DoesNotContain("lyDo", lines.ToJsonString());
+
+        // Neither a drifted total nor a booking without its frozen room price may break the lookup or show a wrong breakdown.
+        await db.DonDatLichSet.Where(b => b.Id == id).ExecuteUpdateAsync(x => x.SetProperty(b => b.TongTamTinh, b => b.TongTamTinh + 1_000m));
+        Assert.Null(await EstimateAsync(visitor, booking));
+        await db.ChiTietDonSet.Where(p => p.Id == petId).ExecuteUpdateAsync(x => x.SetProperty(p => p.GiaPhongCamKet, (decimal?)null));
+        Assert.Null(await EstimateAsync(visitor, booking));
     }
 
     [Fact]
@@ -830,9 +872,16 @@ public sealed class FinalBookingPostgresTests
             requestId = Guid.NewGuid(), lyDo = "Khách bận"
         });
 
+    private static async Task<JsonNode> LookupAsync(HttpClient client, DonDatLich booking) =>
+        await ReadAsync(await client.PostAsJsonAsync("/api/tracking/lookup",
+            new { soDienThoai = booking.SoDienThoaiSnapshot, trackingCode = booking.TrackingCode }));
+
+    private static async Task<(string Name, int Quantity, decimal Price, decimal Amount)[]?> EstimateAsync(HttpClient client, DonDatLich booking) =>
+        (await LookupAsync(client, booking))["chiTietTamTinh"]?.AsArray()
+            .Select(x => ((string)x!["tenKhoan"]!, (int)x["soLuong"]!, (decimal)x["donGia"]!, (decimal)x["thanhTien"]!)).ToArray();
+
     private static async Task<IEnumerable<string?>> PublicActionsAsync(HttpClient client, DonDatLich booking) =>
-        (await ReadAsync(await client.PostAsJsonAsync("/api/tracking/lookup",
-            new { soDienThoai = booking.SoDienThoaiSnapshot, trackingCode = booking.TrackingCode })))
+        (await LookupAsync(client, booking))
         ["hanhDongChoPhep"]!.AsArray().Select(action => (string?)action);
 
     private static Task<HttpResponseMessage> RescheduleAsync(HttpClient client, int bookingId, int slotId, DateOnly checkout,

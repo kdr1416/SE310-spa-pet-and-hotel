@@ -1,4 +1,5 @@
 using System.Text.Json;
+using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Enums;
@@ -146,6 +147,40 @@ public sealed class BillingSettlementHelper : IBillingSettlementHelper
         catch (JsonException exception) { throw new InvalidOperationException("Snapshot chính sách không hợp lệ.", exception); }
         if (rate is null && (nights == 0 || hasSurcharge)) throw new InvalidOperationException("Thiếu tỷ lệ phụ thu trong snapshot.");
         return StayPricing.Calculate(nightlyRate, nights, hasSurcharge, privateCareFee, rate ?? 0m);
+    }
+
+    // What TongTamTinh is made of, for the customer lookup. Null when the frozen prices cannot explain that exact total.
+    internal static IReadOnlyList<EstimateLine>? EstimateLines(DonDatLich booking)
+    {
+        var lines = new List<EstimateLine>();
+        try
+        {
+            foreach (var pet in booking.ChiTietDonDonDatLichItems.OrderBy(p => p.Id))
+            {
+                foreach (var line in pet.DichVuTrongDonChiTietDonItems.Where(s => s.TrangThai != OrderServiceState.HUY).OrderBy(s => s.Id))
+                {
+                    var price = LinePrice(booking, pet, line);
+                    lines.Add(new EstimateLine(pet.Id, line.Id, line.TenSnapshot, 1, price, price));
+                }
+                if (!pet.LoaiPhongId.HasValue) continue;
+                int? stoppedAfter = pet.TrangThaiChamSoc == PetCareState.CANCELLED ? pet.SoDemDaO ?? 0 : null;
+                var stay = StayCharge(booking, pet, stoppedAfter);
+                var nights = stoppedAfter ?? pet.SoDemChot ?? 0;
+                AddStayLine(pet, nights == 0 ? "Tiền phòng (gửi trong ngày)" : "Tiền phòng", Math.Max(1, nights), stay.RoomAmount);
+                AddStayLine(pet, "Phụ thu ca trả", 1, stay.ReturnShiftSurcharge);
+                AddStayLine(pet, "Chăm sóc riêng", Math.Max(1, nights), stay.PrivateCareAmount);
+            }
+        }
+        catch (InvalidOperationException) { return null; }
+        // The fee reason is a staff note, so only its name goes out.
+        lines.AddRange(booking.PhuPhiDonDatLichItems.Where(fee => fee.HuyAt is null).OrderBy(fee => fee.Id)
+            .Select(fee => new EstimateLine(fee.ChiTietDonId, null, fee.TenPhuPhi, 1, fee.SoTien, fee.SoTien)));
+        return lines.Sum(line => line.ThanhTien) == booking.TongTamTinh ? lines : null;
+
+        void AddStayLine(ChiTietDon pet, string name, int quantity, decimal amount)
+        {
+            if (amount > 0) lines.Add(new EstimateLine(pet.Id, null, name, quantity, amount / quantity, amount));
+        }
     }
 
     private static SizeBand FrozenSize(DonDatLich booking, ChiTietDon pet)

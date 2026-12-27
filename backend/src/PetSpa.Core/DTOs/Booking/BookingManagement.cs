@@ -51,4 +51,8 @@ public sealed record TrackingResponse(
     IReadOnlyList<string> HanhDongChoPhep,
     int? MaKhungGioTra = null,
     string? TenCaTra = null,
-    string? LyDoKhongTheHuy = null);
+    string? LyDoKhongTheHuy = null,
+    IReadOnlyList<EstimateLine>? ChiTietTamTinh = null);
+
+public sealed record EstimateLine(
+    int? MaChiTietDon, int? MaDichVuTrongDon, string TenKhoan, int SoLuong, decimal DonGia, decimal ThanhTien);

@@ -90,7 +90,7 @@
               }}</span>
             </div>
             <ul v-if="petLines(d).length" class="muted mt-4 space-y-1">
-              <li v-for="line in petLines(d)" :key="line" data-testid="tracking-pet-line">{{ line }}</li>
+              <li v-for="(line, i) in petLines(d)" :key="i" data-testid="tracking-pet-line">{{ line }}</li>
             </ul>
             <p v-else class="muted mt-4">{{ d.label }}</p>
             <details class="mt-4">
@@ -282,6 +282,9 @@
             )
           }}
         </p>
+        <ul v-if="!booking.hoaDon && sharedLines.length" class="muted space-y-1">
+          <li v-for="(line, i) in sharedLines" :key="i" data-testid="tracking-shared-line">{{ line }}</li>
+        </ul>
         <template v-if="booking.hoaDon"
           ><p class="badge">{{ formatEnumLabel("InvoiceState", booking.hoaDon.trangThaiThanhToan) }}</p>
           <ul class="space-y-3 text-sm">
@@ -384,12 +387,25 @@ const booking = computed(() => verified.value ? store.currentBooking : null),
       ["CONFIRMED", "IN_PROGRESS"].includes(booking.value.trangThai) &&
       !booking.value.hoaDon,
   );
-// The lookup has no room price yet, so list only the amounts it returns; never derive the missing one.
+// Only nightly amounts have a quantity above one.
+const estimateLine = (line) => [
+  line.tenKhoan,
+  line.soLuong > 1 && `${line.soLuong} đêm × ${formatCurrency(line.donGia)}`,
+  formatCurrency(line.thanhTien),
+].filter(Boolean).join(" · ");
+const sharedLines = computed(() =>
+  (booking.value?.chiTietTamTinh ?? []).filter((line) => line.maChiTietDon == null).map(estimateLine));
+// Without a breakdown (it could not match the total) list only the amounts we have; never derive the missing one.
 function petLines(d) {
-  const lines = (d.dichVu ?? []).map((s) => [
-    s.tenDichVu, shortDate(s.ngay), s.tenCa,
-    s.trangThai === "HUY" ? "Đã hủy" : s.giaChot != null && formatCurrency(s.giaChot),
-  ].filter(Boolean).join(" · "));
+  const estimate = booking.value.chiTietTamTinh?.filter((line) => line.maChiTietDon === d.id);
+  const lines = (d.dichVu ?? []).map((s) => {
+    const price = estimate?.find((line) => line.maDichVuTrongDon === s.maDichVuTrongDon)?.thanhTien ?? s.giaChot;
+    return [
+      s.tenDichVu, shortDate(s.ngay), s.tenCa,
+      s.trangThai === "HUY" ? "Đã hủy" : price != null && formatCurrency(price),
+    ].filter(Boolean).join(" · ");
+  });
+  if (estimate) return [...lines, ...estimate.filter((line) => line.maDichVuTrongDon == null).map(estimateLine)];
   if (d.chamSocRieng?.phiMoiDem != null) {
     const unit = booking.value.date === booking.value.endDate ? "" : "/đêm";
     lines.push(`Chăm sóc riêng · ${formatCurrency(d.chamSocRieng.phiMoiDem)}${unit}`);
