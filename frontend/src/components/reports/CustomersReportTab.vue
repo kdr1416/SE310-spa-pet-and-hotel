@@ -15,6 +15,7 @@
                   class="inline-flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full border border-app-border bg-app-surface text-[11px] font-bold text-stone-600"
                   title="Khách đã thanh toán hóa đơn đầu tiên trong kỳ báo cáo."
                   aria-label="Khách đã thanh toán hóa đơn đầu tiên trong kỳ báo cáo."
+                  role="img"
                   tabindex="0"
                   data-testid="customers-tooltip-khachMoi"
                 >?</span>
@@ -30,6 +31,7 @@
                   class="inline-flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full border border-app-border bg-app-surface text-[11px] font-bold text-stone-600"
                   title="Khách đã thanh toán hóa đơn cả trước và trong kỳ báo cáo."
                   aria-label="Khách đã thanh toán hóa đơn cả trước và trong kỳ báo cáo."
+                  role="img"
                   tabindex="0"
                   data-testid="customers-tooltip-khachQuayLai"
                 >?</span>
@@ -73,6 +75,7 @@
               class="inline-flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full border border-app-border bg-app-surface text-[11px] font-bold text-stone-600"
               title="Số hồ sơ khách hàng theo SĐT hiện đang ở mức cảnh báo WARNING (ảnh chụp lúc gọi)."
               aria-label="Số hồ sơ khách hàng theo SĐT hiện đang ở mức cảnh báo WARNING (ảnh chụp lúc gọi)."
+              role="img"
               tabindex="0"
               data-testid="customers-tooltip-warning"
             >?</span>
@@ -86,6 +89,7 @@
               class="inline-flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full border border-app-border bg-app-surface text-[11px] font-bold text-stone-600"
               title="Số hồ sơ khách hàng theo SĐT hiện đang bị chặn BLOCKED (ảnh chụp lúc gọi)."
               aria-label="Số hồ sơ khách hàng theo SĐT hiện đang bị chặn BLOCKED (ảnh chụp lúc gọi)."
+              role="img"
               tabindex="0"
               data-testid="customers-tooltip-blocked"
             >?</span>
@@ -99,6 +103,7 @@
               class="inline-flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full border border-app-border bg-app-surface text-[11px] font-bold text-stone-600"
               title="Số SĐT chưa gắn cờ có tổng số lần no-show + số lần khách hủy trước giờ bắt đầu dự kiến < 24 giờ đạt ngưỡng trong 90 ngày gần nhất (ảnh chụp lúc gọi)."
               aria-label="Số SĐT chưa gắn cờ có tổng số lần no-show + số lần khách hủy trước giờ bắt đầu dự kiến < 24 giờ đạt ngưỡng trong 90 ngày gần nhất (ảnh chụp lúc gọi)."
+              role="img"
               tabindex="0"
               data-testid="customers-tooltip-datNguongDeXuat"
             >?</span>

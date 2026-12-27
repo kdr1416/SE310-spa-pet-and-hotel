@@ -308,7 +308,7 @@
 
 <script setup>
 import "@/assets/booking.css";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import Dialog from "primevue/dialog";
 import { catalogService } from "@/services/api/catalogService";
 import { callOperation } from "@/services/api/operationClient";
@@ -1038,10 +1038,25 @@ function setFile(pet, event) {
   try { validateImage(file); pet.vaccinationFile = file; }
   catch (e) { pet.vaccinationFile = null; event.target.value = ""; showError(e); }
 }
-onMounted(async () => {
+async function loadPage() {
   load().then(pickDefaults);
   try { const response = await catalogService.catalog(); if (response.success === false) throw response; catalog.value = response.data; applyPreselect(); }
   catch (e) { await showError(e); }
+}
+onMounted(loadPage);
+// Back/Forward keeps the draft, but prices and free places may have changed meanwhile.
+let away = false;
+onDeactivated(() => {
+  away = true;
+  if (checkTimer) clearTimeout(checkTimer);
+  checkTimer = null;
+  pendingRemoval.value = null; // its dialog lives in <body> and would stay on screen
+});
+onActivated(() => {
+  if (!away) return;
+  away = false;
+  loadPage();
+  if (!uncertain.value) scheduleCheck();
 });
 onBeforeUnmount(() => {
   if (checkTimer) clearTimeout(checkTimer);

@@ -2,6 +2,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AdminServicesView from "../../src/views/admin/AdminServicesView.vue";
+import { ENUM_BADGES } from "../../src/utils/formatters";
 
 const svc = vi.hoisted(() => ({
   getCatalog: vi.fn(),
@@ -87,6 +88,17 @@ describe("AdminServicesView — Dịch vụ", () => {
     expect(rows(wrapper)[1].text()).toContain("Đã tắt");
     expect(rows(wrapper)[0].text()).toContain("Đang hoạt động");
     expect(wrapper.get('[role="tablist"]').text()).toContain("Khoảng cân nặng");
+  });
+
+  it("shows a typed service category as entered and a known one by its label", async () => {
+    const data = catalog();
+    data.data.dichVu[0].loaiDichVu = "Spa kiểm thử";
+    data.data.dichVu[1].loaiDichVu = "SPA";
+    svc.getCatalog.mockResolvedValue(data);
+    const wrapper = await mountView();
+    expect(rows(wrapper)[0].text()).toContain("Spa kiểm thử");
+    expect(rows(wrapper)[1].text()).toContain(ENUM_BADGES.ServiceType.SPA.label);
+    expect(wrapper.text()).not.toContain("Không xác định");
   });
 
   it("filter shows only inactive", async () => {

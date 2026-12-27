@@ -89,7 +89,10 @@
                 getCareStatusBadge(d.trangThaiChamSoc).label
               }}</span>
             </div>
-            <p class="muted mt-4">{{ d.label }}</p>
+            <ul v-if="petLines(d).length" class="muted mt-4 space-y-1">
+              <li v-for="line in petLines(d)" :key="line" data-testid="tracking-pet-line">{{ line }}</li>
+            </ul>
+            <p v-else class="muted mt-4">{{ d.label }}</p>
             <details class="mt-4">
               <summary class="font-bold text-primary-700">
                 Nhật ký & lịch sử chăm sóc ({{ d.nhatKyChamSoc.length }})
@@ -266,6 +269,10 @@
             <dt class="muted">Ngày tiếp nhận</dt>
             <dd>{{ dateLabel(booking.date) }}</dd>
           </div>
+          <div v-if="booking.endDate && booking.chiTietDonList.some((d) => d.maLoaiPhong != null)" data-testid="tracking-return">
+            <dt class="muted">Ngày trả</dt>
+            <dd>{{ [dateLabel(booking.endDate), booking.tenCaTra].filter(Boolean).join(" · ") }}</dd>
+          </div>
         </dl>
         <p class="font-bold">
           {{ booking.hoaDon ? "Hóa đơn" : "Phí tạm tính" }}:
@@ -309,7 +316,7 @@ import { catalogService } from "@/services/api/catalogService";
 import { IS_MOCK_ENABLED } from "@/services/api/httpClient";
 import { useAction } from "@/composables/useAction";
 import { useSpaCommand } from "@/composables/useSpaCommand";
-import { dateLabel } from "@/utils/dates";
+import { dateLabel, shortDate } from "@/utils/dates";
 import {
   formatCurrency,
   formatDateTime,
@@ -377,6 +384,18 @@ const booking = computed(() => verified.value ? store.currentBooking : null),
       ["CONFIRMED", "IN_PROGRESS"].includes(booking.value.trangThai) &&
       !booking.value.hoaDon,
   );
+// The lookup has no room price yet, so list only the amounts it returns; never derive the missing one.
+function petLines(d) {
+  const lines = (d.dichVu ?? []).map((s) => [
+    s.tenDichVu, shortDate(s.ngay), s.tenCa,
+    s.trangThai === "HUY" ? "Đã hủy" : s.giaChot != null && formatCurrency(s.giaChot),
+  ].filter(Boolean).join(" · "));
+  if (d.chamSocRieng?.phiMoiDem != null) {
+    const unit = booking.value.date === booking.value.endDate ? "" : "/đêm";
+    lines.push(`Chăm sóc riêng · ${formatCurrency(d.chamSocRieng.phiMoiDem)}${unit}`);
+  }
+  return lines;
+}
 async function cancelOrder() {
   if (!verified.value || !canCancelTracking.value || cancelBusy.value || store.loading) return;
   if (!cancelReason.value.trim()) {
