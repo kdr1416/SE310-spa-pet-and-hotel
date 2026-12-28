@@ -44,8 +44,8 @@
 .bk .btn:hover:enabled { background: theme('colors.stone.50'); }
 .bk .btn[aria-pressed="true"], .bk .btn[aria-pressed="true"]:hover { background: var(--p50); border-color: var(--p); color: var(--p700); }
 /* Same look as the shared .btn-primary. */
-.bk .btn.pri { background: theme('colors.primary.600'); border-color: transparent; color: var(--sf); font-weight: 800; box-shadow: theme('boxShadow.warm-md'); }
-.bk .btn.pri:hover:enabled { background: theme('colors.primary.700'); box-shadow: theme('boxShadow.warm-lg'); }
+.bk .btn.pri { background: theme('colors.primary.500'); border-color: transparent; color: var(--sf); font-weight: 800; box-shadow: theme('boxShadow.warm-md'); }
+.bk .btn.pri:hover:enabled { background: theme('colors.primary.600'); box-shadow: theme('boxShadow.warm-lg'); }
 .bk .btn:disabled { opacity: .5; cursor: not-allowed; }
 .bk .g2, .bk .g3 { display: grid; gap: 12px 14px; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
 .bk .g2 > *, .bk .g3 > * { min-width: 0; }

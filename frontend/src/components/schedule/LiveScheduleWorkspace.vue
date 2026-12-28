@@ -706,7 +706,7 @@ onUnmounted(() => {
 
 <style scoped>
 .schedule button { min-height: 44px; min-width: 44px; transition: background-color 180ms, color 180ms; }
-.schedule button[aria-pressed=true] { background: #fff7ed; border-color: #c2410c; color: #9a3412; box-shadow: 0 1px 4px #78350f20; }
+.schedule button[aria-pressed=true] { background: #fff7ed; border-color: theme('colors.primary.500'); color: #9a3412; box-shadow: 0 1px 4px #78350f20; }
 .schedule button:enabled:hover { background: #fff7ed; color: #9a3412; }
 .schedule button:focus-visible { outline: 2px solid #9a3412; outline-offset: 2px; }
 .schedule [role=alert] { color: #9f1239; }
@@ -724,8 +724,7 @@ onUnmounted(() => {
 @media (max-width: 900px) {
   .sidebar { position: fixed; inset: 0; z-index: 900; width: 100%; max-height: 100dvh; border-radius: 0; }
 }
-.schedule .btn-primary, .schedule-pane :deep(.btn-primary) { background: #c2410c; color: white; }
-.schedule .btn-primary:enabled:hover, .schedule-pane :deep(.btn-primary:enabled:hover) { background: #9a3412; color: white; }
+.schedule .btn-primary:enabled:hover, .schedule-pane :deep(.btn-primary:enabled:hover) { background: theme('colors.primary.600'); color: white; }
 :global(.schedule-confirm .p-dialog-close-button) { min-height: 44px; min-width: 44px; }
 :global(.schedule-confirm .btn-primary) { background: #be123c !important; }
 @media (prefers-reduced-motion: reduce) {

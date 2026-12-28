@@ -133,8 +133,8 @@ th[aria-current] { color: #9a3412; background: #fff7ed; }
 .strip { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 2px; }
 .strip button { min-height: 64px; background: white; border: 1px solid #d6d3d1; border-radius: 8px; font-size: 12px; }
 .strip b { display: block; white-space: pre-line; word-spacing: 20px; }
-.strip [aria-pressed=true] { background: #fff7ed; border-color: #c2410c; color: #9a3412; }
-button:enabled:hover { border-color: #c2410c; }
+.strip [aria-pressed=true] { background: #fff7ed; border-color: theme('colors.primary.500'); color: #9a3412; }
+button:enabled:hover { border-color: theme('colors.primary.500'); }
 button:focus-visible, .scroll-area:focus-visible { outline: 2px solid #9a3412; outline-offset: -2px; }
 @media (prefers-reduced-motion: no-preference) { button { transition: border-color 180ms, background-color 180ms; } }
 </style>
