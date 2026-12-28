@@ -518,12 +518,18 @@ function closePane() {
   });
 }
 
+function hasNestedDialogOpen() {
+  if (typeof document === "undefined") return false;
+  const dialogs = document.querySelectorAll('[role="dialog"]');
+  return paneMode.value === "sheet" ? dialogs.length > 1 : dialogs.length > 0;
+}
+
 function onPaneEsc() {
-  if (!isLocked.value && !createOpen.value) closePane();
+  if (!isLocked.value && !createOpen.value && !hasNestedDialogOpen()) closePane();
 }
 
 function onWindowKeydown(event) {
-  if (event.key === "Escape" && pane.value && !createOpen.value && !isLocked.value) {
+  if (event.key === "Escape" && pane.value && !createOpen.value && !isLocked.value && !hasNestedDialogOpen()) {
     closePane();
   }
 }
@@ -746,6 +752,7 @@ async function changed(change = {}) {
     selected.value = merged;
     store.settleBooking(merged);
     if (openedFromQueue && merged.trangThai && merged.trangThai !== "PENDING") {
+      detailBusy.value = false;
       openPane({ kind: "queue" });
       loadAll();
       return;

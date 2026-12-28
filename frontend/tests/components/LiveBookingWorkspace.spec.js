@@ -932,3 +932,77 @@ it("Task 7: từ chối đơn mở từ hàng chờ sẽ tự quay lại hàng c
   expect(wrapper.get('[data-testid="queue-stub"]').text()).toContain("0");
   wrapper.unmount();
 });
+
+it("Task 9 self-review: từ chối đơn từ hàng chờ vẫn quay lại hàng chờ khi chi tiết emit busy(true) trước changed", async () => {
+  const today = localDate();
+  api.getWorkspace.mockImplementation(async (query) => {
+    if (query.trangThai === "PENDING") {
+      return workspacePage([sampleOrder(305, "PENDING", today, { trackingCode: "Q305" })]);
+    }
+    return workspacePage([]);
+  });
+
+  const wrapper = mount(Workspace, {
+    global: {
+      plugins: [pinia],
+      stubs: {
+        ...baseStubs,
+        BookingApprovalQueue: {
+          props: ["bookings"],
+          template: '<div data-testid="queue-stub">{{ bookings.length }}<button v-for="b in bookings" :key="b.maDon" :data-testid="\'q-open-\'+b.maDon" @click="$emit(\'open\', b)">open</button></div>',
+        },
+        LiveSpaBookingDetail: {
+          props: ["booking"],
+          methods: {
+            rejectLikeReal() {
+              this.$emit("busy", true);
+              this.$emit("changed", { trangThai: "CANCELLED", booking: { ...this.booking, trangThai: "CANCELLED" } });
+              this.$emit("busy", false);
+            },
+          },
+          template: '<button data-testid="emit-reject-real" @click="rejectLikeReal">rej</button>',
+        },
+      },
+    },
+  });
+  await flushPromises();
+
+  await wrapper.get('[data-testid="open-queue"]').trigger("click");
+  await flushPromises();
+  await wrapper.get('[data-testid="q-open-305"]').trigger("click");
+  await flushPromises();
+
+  api.getWorkspace.mockResolvedValue(workspacePage([]));
+  await wrapper.get('[data-testid="emit-reject-real"]').trigger("click");
+  await flushPromises();
+
+  expect(wrapper.find('[data-testid="queue-stub"]').exists()).toBe(true);
+  expect(wrapper.get('[data-testid="queue-stub"]').text()).toContain("0");
+  wrapper.unmount();
+});
+
+it("Task 9 self-review: phím Escape không đóng khung phải khi có dialog con đang mở", async () => {
+  const wrapper = mount(Workspace, {
+    attachTo: document.body,
+    global: {
+      plugins: [pinia],
+      stubs: {
+        ...baseStubs,
+        LiveSpaBookingDetail: {
+          props: ["booking"],
+          template: '<div data-testid="snapshot">{{ booking.maDon }}<div role="dialog">Confirm</div></div>',
+        },
+      },
+    },
+  });
+  await flushPromises();
+
+  await wrapper.get('[data-testid="open-101"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.find('[data-testid="booking-pane"]').exists()).toBe(true);
+
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await flushPromises();
+  expect(wrapper.find('[data-testid="booking-pane"]').exists()).toBe(true);
+  wrapper.unmount();
+});
