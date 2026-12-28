@@ -303,6 +303,7 @@
         </div>
       </div>
     </Dialog>
+    <BookingOtpDialog :contact="otpContact" @close="otpContact = null" @verified="useProof" />
   </div>
 </template>
 
@@ -319,6 +320,7 @@ import { addDays, heldNights, nights, shortDate, shortDay } from "@/utils/dates"
 import { estimateDeposit, estimateStay, LATE_RETURN_FROM, PRIVATE_CARE_PER_NIGHT } from "@/utils/pricing";
 import { isSpaFull, planIssues, returnIssue, roomStay, suggestSlots } from "@/utils/stayPlan";
 import { validateImage } from "@/utils/bookingRules";
+import BookingOtpDialog from "./BookingOtpDialog.vue";
 import CounterCustomerStep from "./CounterCustomerStep.vue";
 import SpaSessionPlanner from "./SpaSessionPlanner.vue";
 import StayCalendar from "./StayCalendar.vue";
@@ -918,6 +920,18 @@ async function showProblems(message, list) {
   errorSummary.value?.focus();
 }
 
+// The server asks for an email code only while otpEmail is on; its proof covers one phone + email pair.
+const otpContact = ref(null);
+let verified = null;
+const proofFor = ({ soDienThoai, email }) =>
+  verified?.soDienThoai === soDienThoai && verified.email === email ? verified.proof : undefined;
+function useProof(result) {
+  verified = result;
+  if (!otpContact.value) return; // left the page while the code was being checked
+  otpContact.value = null;
+  submit();
+}
+
 async function submit() {
   submitted.value = true;
   if (busy.value || (step.value === 3 && availabilityState.value === "checking")) return;
@@ -948,14 +962,21 @@ async function submit() {
         lienHe: { hoTen: contact.value.hoTen, soDienThoai: contact.value.soDienThoai, email: contact.value.email },
         requestId: crypto.randomUUID(),
       };
+      const bookingProof = proofFor(contact.value);
+      if (bookingProof) command.bookingProof = bookingProof;
     }
     busy.value = true;
     const response = props.internalMode
       ? await bookingService.createInternalBooking(command)
       : await createCustomerBooking(command);
     if (!response.success) throw response;
-    uncertain.value = false; command = null; emit("created", response.data);
+    uncertain.value = false; command = null; verified = null; emit("created", response.data);
   } catch (e) {
+    if (busy.value && !props.internalMode && e.errorCode === "PROOF_SCOPE_INVALID") {
+      uncertain.value = false; command = null; verified = null;
+      otpContact.value = { soDienThoai: contact.value.soDienThoai, email: contact.value.email };
+      return;
+    }
     if (busy.value && (!e.errorCode || e.errorCode === "TEMPORARY_FAILURE")) uncertain.value = true;
     else if (busy.value) {
       uncertain.value = false;
@@ -1057,7 +1078,7 @@ onDeactivated(() => {
   away = true;
   if (checkTimer) clearTimeout(checkTimer);
   checkTimer = null;
-  pendingRemoval.value = null; // its dialog lives in <body> and would stay on screen
+  pendingRemoval.value = otpContact.value = null; // their dialogs live in <body> and would stay on screen
 });
 onActivated(() => {
   if (!away) return;

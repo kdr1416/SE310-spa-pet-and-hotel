@@ -88,6 +88,14 @@ describe("sprint2Adapter — Cụm 1 (E05, E10b, E09, E13, E50)", () => {
     );
   });
 
+  it("E39/E40 send and verify the booking OTP without a token-bound mutation event", async () => {
+    http.post.mockResolvedValue({ success: true, data: {} });
+    await callOperation("sendBookingOtp", { requestId: "r1", soDienThoai: "0912-345-678", email: " lan@test.vn " }, true);
+    expect(http.post).toHaveBeenCalledWith("/otp/challenges", { requestId: "r1", mucDich: "BOOKING", soDienThoai: "0912345678", email: "lan@test.vn" });
+    await callOperation("verifyBookingOtp", { challengeId: "r1", maOtp: "123456" }, true);
+    expect(http.post).toHaveBeenLastCalledWith("/otp/verify", { challengeId: "r1", maOtp: "123456" });
+  });
+
   it("E50 resendTracking posts soDienThoai, email, optional ngayHen and is not blocked by unsupportedDemoActions", async () => {
     http.post.mockResolvedValue({ success: true, data: { daTiepNhan: true, thongBao: "Đã tiếp nhận" } });
     const res = await callOperation(
