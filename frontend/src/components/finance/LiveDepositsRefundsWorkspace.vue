@@ -24,7 +24,7 @@
       </div>
       <p v-if="loading" role="status">Đang tải danh sách cọc…</p>
       <article v-for="dep in deposits" :key="dep.maTienCoc" class="rounded-xl border border-primary-100 p-4 space-y-2 text-sm">
-        <p class="font-bold">Cọc #{{ dep.maTienCoc }} · Đơn #{{ dep.maDon }} · {{ formatEnumLabel("DepositRequestState", dep.trangThaiYeuCau) }}</p>
+        <p class="font-bold">Cọc #{{ dep.maTienCoc }} · Đơn {{ dep.trackingCode || `#${dep.maDon}` }} · {{ formatEnumLabel("DepositRequestState", dep.trangThaiYeuCau) }}</p>
         <p>Yêu cầu: {{ money(dep.soTienYeuCau) }} · Thực nhận: {{ money(dep.thucNhan) }} · Khấu trừ: {{ money(dep.khauTru) }} · Dành hoàn: {{ money(dep.danhHoan) }} · Đã hoàn: {{ money(dep.daHoan) }}</p>
         <p class="muted">Hạn cọc: {{ formatDateTime(dep.hetHanAt) }}</p>
         <ul v-if="dep.hoanCoc?.length" class="space-y-1 text-xs muted" data-testid="deposit-refund-orders">

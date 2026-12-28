@@ -1,4 +1,5 @@
 import { addDays, localDate } from "./dates";
+import { displayState } from "./bookingCalendar";
 import { canAccess } from "./permissions";
 
 const open = b => !["COMPLETED", "CANCELLED"].includes(b.trangThai);
@@ -14,9 +15,9 @@ export function dashboardSummary(bookings, user, date = new Date(), ledger = [])
   return {
     today, arrivals, tasks, net,
     pending: active.filter(b => b.trangThai === "PENDING"),
-    ready: active.filter(b => b.trangThai === "READY"),
+    ready: active.filter(b => displayState(b) === "READY"),
     caring: details.filter(({ detail }) => detail.checkedIn && detail.trangThaiChamSoc === "IN_PROGRESS").length,
-    awaitingCheckIn: arrivals.filter(b => ["CONFIRMED", "IN_PROGRESS", "READY"].includes(b.trangThai)).reduce((n, b) => n + b.chiTietDonList.filter(d => !d.checkedIn && !d.laDichVuThem).length, 0),
+    awaitingCheckIn: arrivals.filter(b => ["CONFIRMED", "IN_PROGRESS", "READY"].includes(b.trangThai)).reduce((n, b) => n + b.chiTietDonList.filter(d => !d.checkedIn && !d.laDichVuThem && d.trangThai !== "CANCELLED").length, 0),
     trend: Array.from({ length: 7 }, (_, i) => {
       const day = addDays(today, i - 6);
       return { date: day, count: bookings.filter(b => b.date === day && b.trangThai !== "CANCELLED").length };

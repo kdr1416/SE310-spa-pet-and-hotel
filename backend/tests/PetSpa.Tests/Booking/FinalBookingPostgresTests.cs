@@ -339,6 +339,38 @@ public sealed class FinalBookingPostgresTests
         Assert.Equal(1, await db.DonDatLichSet.CountAsync());
     }
 
+    [Theory]
+    [InlineData(Bookings, false, false, "CONFIRMED")]
+    [InlineData(Bookings, true, false, "CONFIRMED")]
+    [InlineData(Bookings, true, true, "PENDING")]      // The deposit still has to be collected first.
+    [InlineData("/api/bookings", false, false, "PENDING")]
+    public async Task CounterCreate_IsConfirmedByItsCreator_UnlessADepositIsDue(string route, bool hotel, bool deposit, string state)
+    {
+        await using var fixture = await FoundationTestSupport.CreateAsync(DayBefore);
+        using var admin = await fixture.AdminClientAsync();
+        var stay = await StayAsync(fixture, admin, days: 2);
+        await using var db = fixture.Database.CreateContext();
+        if (deposit)
+            await db.CauHinhHeThongSet.Where(x => x.Khoa == "EXTENSION_SETTINGS").ExecuteUpdateAsync(x =>
+                x.SetProperty(row => row.GiaTri, """{"otpEmail":false,"cocHotel":true,"giuCho":true}"""));
+        var requestId = Guid.NewGuid();
+        Task<HttpResponseMessage> CreateAsync() => hotel
+            ? stay.CreateAsync(stay.Slots[0, 0], 1, stay.Slots[1, 1], [], route: route, requestId: requestId)
+            : stay.CreateAsync(stay.Slots[0, 0], 0, null, [stay.Bath(0, 0)], hotel: false, route: route, requestId: requestId);
+
+        Assert.Equal(state, (string?)(await ReadAsync(await CreateAsync(), HttpStatusCode.Created))["trangThai"]);
+        var replay = await CreateAsync();
+        Assert.True(replay.IsSuccessStatusCode, await replay.Content.ReadAsStringAsync());
+        Assert.Equal(state, (string?)JsonNode.Parse(await replay.Content.ReadAsStringAsync())!["data"]!["trangThai"]);
+
+        var saved = await db.DonDatLichSet.AsNoTracking().SingleAsync();
+        Assert.Equal(state, saved.TrangThai.ToString());
+        Assert.Equal(route == Bookings, saved.TaoBoiId is not null);
+        Assert.Equal(state == "CONFIRMED" ? saved.TaoBoiId : null, saved.DuyetBoiId);
+        Assert.Equal(state == "CONFIRMED", saved.DuyetAt is not null);
+        Assert.Equal(["BOOKING_CREATED"], await db.EmailOutboxSet.Select(x => x.Loai).ToListAsync());
+    }
+
     [Fact]
     public async Task HotelStay_RejectsBadlyPlacedSpaSessions_AtCheckAndCreate()
     {
@@ -671,7 +703,7 @@ public sealed class FinalBookingPostgresTests
 
         var lookup = await ReadAsync(await visitor.PostAsJsonAsync("/api/tracking/lookup",
             new { soDienThoai = "0901234567", trackingCode = (string?)created["trackingCode"] }));
-        var list = (await ReadAsync(await admin.GetAsync(Bookings)))["items"]!.AsArray().Single(x => (int)x!["maDon"]! == id)!;
+        var list = (await ReadAsync(await admin.GetAsync($"{Bookings}?trangThai=CONFIRMED")))["items"]!.AsArray().Single(x => (int)x!["maDon"]! == id)!;
         var detail = await ReadAsync(await admin.GetAsync($"{Bookings}/{id}"));
         foreach (var booking in new[] { created, lookup, list, detail })
         {

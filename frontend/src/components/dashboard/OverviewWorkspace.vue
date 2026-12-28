@@ -69,15 +69,15 @@
             </RouterLink>
           </div>
           <template v-if="workspace">
-            <ul v-if="isSpa && summary.tasks.length" class="mt-4 divide-y divide-app-border">
-              <li v-for="task in summary.tasks.slice(0, 5)" :key="task.detail.id" class="flex flex-wrap items-center justify-between gap-3 py-3.5 rounded-xl px-2.5 transition-colors hover:bg-app-subtle">
+            <ul v-if="isSpa && tasks.length" class="mt-4 divide-y divide-app-border">
+              <li v-for="task in tasks.slice(0, 5)" :key="task.detail.id" class="flex flex-wrap items-center justify-between gap-3 py-3.5 rounded-xl px-2.5 transition-colors hover:bg-app-subtle">
                 <div class="flex items-center gap-3">
                   <div class="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-primary-500 text-white font-bold text-xs shadow-2xs">
                     <PawPrint :size="18" />
                   </div>
                   <div>
                     <p class="font-bold text-slate-900">{{ task.detail.thuCung.tenThuCung }}</p>
-                    <p class="muted mt-0.5 text-xs">{{ task.detail.label }} · {{ task.booking.trackingCode }}</p>
+                    <p class="muted mt-0.5 text-xs">{{ [task.detail.label, task.note].filter(Boolean).join(" · ") }}</p>
                   </div>
                 </div>
                 <span class="badge rounded-full px-3 py-0.5 text-xs font-bold shadow-2xs bg-amber-50 text-amber-900 border border-amber-200">{{ getCareStatusBadge(task.detail.trangThaiChamSoc).label }}</span>
@@ -87,7 +87,7 @@
               <li v-for="booking in orderedArrivals.slice(0, 5)" :key="booking.id" class="flex flex-wrap items-center justify-between gap-3 py-3.5 rounded-xl px-2.5 transition-colors hover:bg-app-subtle">
                 <div class="flex items-center gap-3">
                   <div class="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-primary-50 text-primary-700 border border-primary-200 font-bold text-xs shadow-2xs">
-                    Ca {{ booking.shiftId }}
+                    {{ IS_MOCK_ENABLED ? `Ca ${booking.shiftId}` : localHourMinute(new Date(booking.batDauDuKien)) }}
                   </div>
                   <div>
                     <p class="font-bold text-slate-900">{{ booking.khachHang.tenKhachHang }}</p>
@@ -212,7 +212,8 @@ import { reportService } from "@/services/api/reportService";
 import { catalogService } from "@/services/api/catalogService";
 import { IS_MOCK_ENABLED } from "@/services/api/httpClient";
 import { dashboardSummary, publishedShifts } from "@/utils/dashboardSummary";
-import { localDate, dateLabel } from "@/utils/dates";
+import { uniqueBookings } from "@/utils/bookingCalendar";
+import { addDays, localDate, localHourMinute, dateLabel } from "@/utils/dates";
 import { formatCurrency, getBookingStatusBadge, getCareStatusBadge } from "@/utils/formatters";
 import MetricCard from "./MetricCard.vue";
 import TrendChart from "./TrendChart.vue";
@@ -229,12 +230,15 @@ const isSpa = computed(() => !auth.isAdmin && auth.can("CARE_UPDATE"));
 const bookingPath = computed(() => auth.isAdmin ? "/admin/bookings" : "/staff/bookings");
 const primaryLink = computed(() => isSpa.value ? { to: "/staff/care-tasks", label: "Mở công việc của bạn" } : { to: bookingPath.value, label: "Mở lịch booking" });
 const summary = computed(() => dashboardSummary(workspace.value?.bookings || [], auth.user, selectedDay.value, finance.value?.ledger || []));
+const tasks = computed(() => workspace.value?.tasks
+  ?? summary.value.tasks.map(task => ({ ...task, note: task.booking.trackingCode })));
 const net = computed(() => {
   if (IS_MOCK_ENABLED) return finance.value ? summary.value.net : null;
   const totals = revenue.value?.tongQuan;
   return totals ? totals.thucThu - totals.hoanCoc : null;
 });
-const orderedArrivals = computed(() => [...summary.value.arrivals].sort((a, b) => a.shiftId - b.shiftId));
+const orderedArrivals = computed(() => [...summary.value.arrivals].sort((a, b) => IS_MOCK_ENABLED
+  ? a.shiftId - b.shiftId : Date.parse(a.batDauDuKien) - Date.parse(b.batDauDuKien)));
 const shifts = computed(() => {
   if (IS_MOCK_ENABLED) {
     return publishedShifts(schedule.value || {}, auth.user?.id, selectedDay.value)
@@ -254,10 +258,10 @@ const requestLabels = { ADDON: "Thêm dịch vụ", REFUND: "Hoàn tiền", COMP
 const metrics = computed(() => {
   const s = summary.value, known = workspace.value !== null, value = n => known ? n : "—";
   if (isSpa.value) return [
-    { label: "Pet được phân công", value: value(s.tasks.length), hint: "Các đơn còn mở", icon: HeartHandshake, variant: "orange" },
-    { label: "Chờ bạn bắt đầu", value: value(s.tasks.filter(t => t.detail.trangThaiChamSoc === "WAITING").length), hint: "Đã tiếp nhận", icon: Clock3, variant: "amber" },
-    { label: "Đang chăm sóc", value: value(s.tasks.filter(t => ["IN_PROGRESS", "PAUSED"].includes(t.detail.trangThaiChamSoc)).length), hint: "Gồm pet đang tạm dừng", icon: PawPrint, variant: "emerald" },
-    { label: "Sẵn sàng bàn giao", value: value(s.tasks.filter(t => t.detail.trangThaiChamSoc === "READY").length), hint: "Cần quầy hoàn tất bàn giao", icon: CheckCircle2, variant: "blue" },
+    { label: "Pet được phân công", value: value(tasks.value.length), hint: "Các đơn còn mở", icon: HeartHandshake, variant: "orange" },
+    { label: "Chờ bạn bắt đầu", value: value(tasks.value.filter(t => t.detail.trangThaiChamSoc === "WAITING").length), hint: "Đã tiếp nhận", icon: Clock3, variant: "amber" },
+    { label: "Đang chăm sóc", value: value(tasks.value.filter(t => ["IN_PROGRESS", "PAUSED"].includes(t.detail.trangThaiChamSoc)).length), hint: "Gồm pet đang tạm dừng", icon: PawPrint, variant: "emerald" },
+    { label: "Sẵn sàng bàn giao", value: value(tasks.value.filter(t => t.detail.trangThaiChamSoc === "READY").length), hint: "Cần quầy hoàn tất bàn giao", icon: CheckCircle2, variant: "blue" },
   ];
   return [
     { label: "Lịch nhận trong ngày", value: value(s.arrivals.length), hint: dateLabel(s.today), icon: CalendarDays, variant: "orange" },
@@ -278,13 +282,45 @@ const shortcuts = computed(() => {
   return links;
 });
 
+async function readAll(send, key, query = {}) {
+  const rows = [];
+  for (let trang = 1; ; trang++) {
+    const { data } = await send({ ...query, trang, kichThuocTrang: 100 });
+    rows.push(...data[key]);
+    if (!data[key].length || rows.length >= data.tongSo) return rows;
+  }
+}
+async function readWorkspace(day) {
+  if (isSpa.value) {
+    const pets = await readAll(bookingService.listCareTasks, "items");
+    return { bookings: [], tasks: pets.map(pet => ({
+      note: pet.tenCa,
+      detail: {
+        id: pet.maChiTietDon, thuCung: { tenThuCung: pet.tenThuCung }, trangThaiChamSoc: pet.trangThai,
+        label: pet.dichVu.map(service => service.tenDichVu).join(" + "),
+      },
+    })) };
+  }
+  // The API returns one state per call; finished bookings only matter for the seven-day trend.
+  const lists = await Promise.all([
+    ...["PENDING", "CONFIRMED", "IN_PROGRESS"].map(trangThai => ({ trangThai })),
+    { trangThai: "COMPLETED", tuNgay: addDays(day, -6), denNgay: day },
+  ].map(query => readAll(bookingService.getWorkspace, "bookings", query)));
+  return { bookings: uniqueBookings(lists.flat()) };
+}
+
 let dayLoad = 0;
 async function loadDay() {
   const current = ++dayLoad;
   const range = { tuNgay: selectedDay.value, denNgay: selectedDay.value };
   delete errors.value.day;
-  revenue.value = schedule.value = null;
+  delete errors.value.workspace;
+  workspace.value = revenue.value = schedule.value = null;
   loadingDay.value = true;
+  const bookings = readWorkspace(range.denNgay).then(
+    data => { if (current === dayLoad) workspace.value = data; },
+    e => { if (current === dayLoad) errors.value.workspace = `Lịch hẹn: ${e.message || "Không tải được dữ liệu."}`; },
+  );
   try {
     if (auth.isAdmin && auth.can("REPORT_VIEW")) {
       const result = await reportService.getRevenue({ ...range, nhom: "ngay" });
@@ -295,9 +331,9 @@ async function loadDay() {
     }
   } catch (e) {
     if (current === dayLoad) errors.value.day = `${auth.isAdmin ? "Doanh thu" : "Lịch làm việc"}: ${e.message || "Không tải được dữ liệu."}`;
-  } finally {
-    if (current === dayLoad) loadingDay.value = false;
   }
+  await bookings;
+  if (current === dayLoad) loadingDay.value = false;
 }
 if (!IS_MOCK_ENABLED) watch(selectedDay, loadDay);
 
@@ -320,16 +356,17 @@ async function load() {
     try { target.value = (await fn()).data; }
     catch (e) { errors.value[key] = `${label}: ${e.message || "Không tải được dữ liệu."}`; }
   };
-  const tasks = [source("workspace", "Lịch hẹn", () => bookingService.getWorkspace(), workspace)];
+  const jobs = [];
   if (!IS_MOCK_ENABLED) {
-    tasks.push(loadDay());
-    if (showSchedule.value) tasks.push(loadShiftOptions());
-  } else if (auth.isAdmin) {
-    tasks.push(source("finance", "Tài chính", () => financeService.getFinance(), finance));
+    jobs.push(loadDay());
+    if (showSchedule.value) jobs.push(loadShiftOptions());
   } else {
-    tasks.push(source("schedule", "Lịch làm việc", () => scheduleService.getSchedule(), schedule));
+    jobs.push(source("workspace", "Lịch hẹn", () => bookingService.getWorkspace(), workspace));
+    jobs.push(auth.isAdmin
+      ? source("finance", "Tài chính", () => financeService.getFinance(), finance)
+      : source("schedule", "Lịch làm việc", () => scheduleService.getSchedule(), schedule));
   }
-  await Promise.all(tasks);
+  await Promise.all(jobs);
   loading.value = false;
 }
 onMounted(load);

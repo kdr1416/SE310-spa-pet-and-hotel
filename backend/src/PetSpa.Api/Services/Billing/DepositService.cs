@@ -718,7 +718,8 @@ public sealed class DepositService(
             dto.DanhHoan,
             dto.DaHoan,
             dto.HoanCoc,
-            DepositAccounting.CanRecordLateReceipt(booking));
+            DepositAccounting.CanRecordLateReceipt(booking),
+            booking.TrackingCode);
     }
 
     private static RefundDto MapRefundDto(HoanCoc refund, bool includeInternalDetails) =>

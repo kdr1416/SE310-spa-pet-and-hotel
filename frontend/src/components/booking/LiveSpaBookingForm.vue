@@ -1046,6 +1046,13 @@ async function loadPage() {
 onMounted(loadPage);
 // Back/Forward keeps the draft, but prices and free places may have changed meanwhile.
 let away = false;
+// A reload loses the draft; it holds a phone number, so it is not saved in the browser. Ask first instead.
+function warnBeforeReload(event) {
+  const { hoTen, soDienThoai, email } = contact.value;
+  if (away || !(hoTen || email || soDienThoai !== (props.initialPhone || "") || !pets.value.every(isBlankPet))) return;
+  event.preventDefault();
+}
+onMounted(() => window.addEventListener("beforeunload", warnBeforeReload));
 onDeactivated(() => {
   away = true;
   if (checkTimer) clearTimeout(checkTimer);
@@ -1059,6 +1066,7 @@ onActivated(() => {
   if (!uncertain.value) scheduleCheck();
 });
 onBeforeUnmount(() => {
+  window.removeEventListener("beforeunload", warnBeforeReload);
   if (checkTimer) clearTimeout(checkTimer);
 });
 </script>

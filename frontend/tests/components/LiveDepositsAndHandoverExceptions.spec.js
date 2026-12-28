@@ -124,11 +124,12 @@ describe("Cụm 3 components — Staff inline E42 & Admin refund retry", () => {
   it("deposit list row shows Vietnamese status label and formatted datetime, not raw codes or ISO", async () => {
     useAuthStore().user = { maNhanVien: 1, vaiTro: "ADMIN", dangHoatDong: true, quyen: [] };
     financeApi.listDeposits.mockResolvedValue({
-      success: true, data: { items: [{ maTienCoc: 1, maDon: 2, trangThaiYeuCau: "CHO_THU", soTienYeuCau: 100000, thucNhan: 0, khauTru: 0, danhHoan: 0, daHoan: 0, hetHanAt: "2026-12-20T05:00:00.000Z" }] },
+      success: true, data: { items: [{ maTienCoc: 1, maDon: 2, trackingCode: "HOTL0002", trangThaiYeuCau: "CHO_THU", soTienYeuCau: 100000, thucNhan: 0, khauTru: 0, danhHoan: 0, daHoan: 0, hetHanAt: "2026-12-20T05:00:00.000Z" }] },
     });
     const wrapper = mount(LiveDepositsRefundsWorkspace, { global: { plugins: [pinia] } });
     await flushPromises();
     const text = wrapper.text();
+    expect(text).toContain("HOTL0002");
     expect(text).toContain("Chờ thu cọc");
     expect(text).not.toContain("CHO_THU");
     expect(text).not.toContain("2026-12-20T05:00:00");

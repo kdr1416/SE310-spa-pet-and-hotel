@@ -110,3 +110,23 @@ it("still shows the confirmation when the booking finished while the visitor was
   await forward();
   expect(wrapper.text()).toContain("ABCD1234");
 });
+
+const leavePage = () => {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+};
+
+it("M-11 asks before a reload throws away what was typed, and only while the form is on screen", async () => {
+  await toPets();
+  expect(leavePage()).toBe(false);
+  await field("pet-name").setValue("Milo");
+  expect(leavePage()).toBe(true);
+  await back();
+  expect(leavePage()).toBe(false);
+  await forward();
+  expect(leavePage()).toBe(true);
+  wrapper.findComponent({ name: "LiveSpaBookingForm" }).vm.$emit("created", { trackingCode: "ABCD1234" });
+  await flushPromises();
+  expect(leavePage()).toBe(false);
+});

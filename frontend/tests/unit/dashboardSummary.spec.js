@@ -16,6 +16,12 @@ describe("overview summary", () => {
     expect([result.arrivals.length, result.pending.length, result.awaitingCheckIn, result.ready.length]).toEqual([2, 1, 1, 1]);
     expect(result.trend.at(-1).count).toBe(2);
   });
+  it("treats a live booking as ready once every remaining pet is ready, and skips cancelled pets", () => {
+    const live = (id, ...states) => ({ ...booking(id, "IN_PROGRESS", today, states.map((s, i) => ({ ...pet(`${id}${i}`, s, null, false), trangThai: s }))), thuCung: states.map(trangThai => ({ trangThai })) });
+    const result = dashboardSummary([live("a", "READY", "CANCELLED"), live("b", "READY", "IN_PROGRESS")], { vaiTro: "ADMIN" }, today);
+    expect(result.ready.map(b => b.id)).toEqual(["a"]);
+    expect(result.awaitingCheckIn).toBe(3);
+  });
   it("only includes assigned checked-in pets in open bookings for Spa", () => {
     const bookings = [booking("a", "IN_PROGRESS", today, [pet("mine", "WAITING"), pet("other", "IN_PROGRESS", 4), pet("not-in", "WAITING", 3, false), pet("ready", "READY")]), booking("closed", "COMPLETED", today, [pet("done", "IN_PROGRESS")])];
     const result = dashboardSummary(bookings, { id: 3, vaiTro: "STAFF", workGroup: "SPA" }, today, [{ date: today, type: "PAYMENT", amount: 100 }]);
