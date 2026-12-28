@@ -687,7 +687,8 @@ function createWindow(fields) {
   });
 }
 
-watch(() => [props.admin, auth.user?.maNhanVien, auth.user?.vaiTro, auth.user?.quyen?.join(","), canView.value],
+// Separate getters: one getter returning an array would fire on every 30-second session check.
+watch([() => props.admin, () => auth.user?.maNhanVien, () => auth.user?.vaiTro, () => auth.user?.quyen?.join(","), canView],
   startCalendar, { flush: "sync" });
 
 onMounted(() => {

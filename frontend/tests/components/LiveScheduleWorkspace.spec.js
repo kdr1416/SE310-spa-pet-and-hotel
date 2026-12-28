@@ -829,6 +829,18 @@ describe("LiveScheduleWorkspace v4 Master-Detail Board", () => {
       expect(byId("roster-count-2026-12-28-1").text()).toContain("Sáng 1");
     });
 
+    it("keeps the open dialog and typed reason when the same session is verified again", async () => {
+      await start();
+      await click("reject-11");
+      await board.get("textarea").setValue("Trùng lịch");
+      const reads = read.mock.calls.length;
+      useAuthStore().user = { ...account, quyen: [...account.quyen] };
+      await flushPromises();
+      expect(board.find("textarea").exists()).toBe(true);
+      expect(board.get("textarea").element.value).toBe("Trùng lịch");
+      expect(read).toHaveBeenCalledTimes(reads);
+    });
+
     it("AC2 AC15 validates rejection then trims and moves to rejected", async () => {
       respondToDecision();
       await start();
