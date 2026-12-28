@@ -19,6 +19,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     bookingQueue: [],
     queueFailed: false,
     queueReady: false,
+    accessDenied: false,
     bookingWeek: { start: "", bookings: [], failures: [], ready: false },
     careTasks: [],
     careQuery: { trang: 1, kichThuocTrang: 20 },
@@ -41,7 +42,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   function resetPrivate(resetQueries = false) {
     state.bookingsSequence++; state.queueSequence++; state.weekSequence++; state.careSequence++; state.scopeEpoch++;
     state.bookings = []; state.users = []; state.requests = []; state.careTasks = [];
-    state.bookingQueue = []; state.queueFailed = false; state.queueReady = false;
+    state.bookingQueue = []; state.queueFailed = false; state.queueReady = false; state.accessDenied = false;
     state.bookingWeek = { start: "", bookings: [], failures: [], ready: false };
     state.bookingsPage = { trang: 1, kichThuocTrang: 20, tongSo: 0 };
     state.carePage = { trang: 1, kichThuocTrang: 20, tongSo: 0 };
@@ -59,7 +60,9 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   async function readProtected(send) {
     const epoch = state.scopeEpoch;
     function denied(error) {
-      if (epoch === state.scopeEpoch && ["FORBIDDEN", "UNAUTHENTICATED"].includes(error?.errorCode)) resetPrivate();
+      if (epoch !== state.scopeEpoch || !["FORBIDDEN", "UNAUTHENTICATED"].includes(error?.errorCode)) return;
+      resetPrivate();
+      state.accessDenied = true;
     }
     try { const response = await send(); if (response.success === false) denied(response); return response; }
     catch (error) { denied(error); throw error; }
@@ -102,9 +105,14 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     const pendingInWeek = dates ? pendingBookings.value.filter((row) => dates.has(row.date)) : [];
     return uniqueBookings([...pendingInWeek, ...state.bookingWeek.bookings]);
   });
-  const calendarFailures = computed(() => [
+  // A denied read clears every private row, so the whole calendar counts as failed until the next load.
+  const calendarFailures = computed(() => state.accessDenied ? [...BOOKING_STATES] : [
     ...(state.queueFailed ? ["PENDING"] : []),
     ...state.bookingWeek.failures,
+  ]);
+  const calendarUnloaded = computed(() => [
+    ...(state.queueReady ? [] : ["PENDING"]),
+    ...(state.bookingWeek.ready ? [] : WEEK_STATES),
   ]);
   const actions = {
     async loadBookings(query = {}) {
@@ -121,6 +129,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       return response;
     },
     async loadBookingQueue() {
+      state.accessDenied = false;
       const sequence = ++state.queueSequence;
       const epoch = state.scopeEpoch;
       const isStale = () => sequence !== state.queueSequence || epoch !== state.scopeEpoch;
@@ -136,6 +145,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       state.queueReady = true;
     },
     async loadBookingWeek(start) {
+      state.accessDenied = false;
       const sequence = ++state.weekSequence;
       const epoch = state.scopeEpoch;
       const isStale = () => sequence !== state.weekSequence || epoch !== state.scopeEpoch;
@@ -204,5 +214,5 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       this.catalog = data;
     },
   };
-  return { ...toRefs(state), pendingBookings, calendarBookings, calendarFailures, ...actions, resetPrivate };
+  return { ...toRefs(state), pendingBookings, calendarBookings, calendarFailures, calendarUnloaded, ...actions, resetPrivate };
 });

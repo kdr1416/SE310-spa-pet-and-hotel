@@ -132,7 +132,7 @@ it("closes a final-handover snapshot when its authoritative completed row is out
   await flushPromises();
 
   expect(wrapper.find('[data-testid="finish"]').exists()).toBe(false);
-  expect(wrapper.text()).toContain("không nằm trong trang hiện tại");
+  expect(wrapper.text()).toContain("Đã bàn giao thú cưng.");
   wrapper.unmount();
 });
 
@@ -1004,5 +1004,112 @@ it("Task 9 self-review: phím Escape không đóng khung phải khi có dialog c
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await flushPromises();
   expect(wrapper.find('[data-testid="booking-pane"]').exists()).toBe(true);
+  wrapper.unmount();
+});
+
+it("tải lại danh sách lưu trú khi bàn giao đơn nằm ngoài 7 ngày đang xem", async () => {
+  testRoute.query = { tab: "stays", group: "DANG_O" };
+  api.getBookingDetail.mockResolvedValue({ success: true, data: sampleOrder(9, "IN_PROGRESS", "2026-01-10") });
+  const refresh = vi.fn();
+  const wrapper = mount(Workspace, {
+    global: {
+      plugins: [pinia],
+      stubs: {
+        ...baseStubs,
+        HotelStayList: {
+          emits: ["open-booking"],
+          template: '<button data-testid="stay" @click="$emit(\'open-booking\', { maDon: 9, maChiTietDon: 90 })">stay</button>',
+          methods: { refresh },
+        },
+        LiveSpaBookingDetail: {
+          props: ["booking"],
+          emits: ["changed"],
+          template: '<button data-testid="finish" @click="$emit(\'changed\', { trangThai: \'COMPLETED\', reloadOnly: true, pet: { maChiTietDon: 90, trangThai: \'DONE\' } })">finish</button>',
+        },
+      },
+    },
+  });
+  await flushPromises();
+  await wrapper.get('[data-testid="stay"]').trigger("click");
+  await flushPromises();
+  await wrapper.get('[data-testid="finish"]').trigger("click");
+  await flushPromises();
+
+  expect(wrapper.find('[data-testid="finish"]').exists()).toBe(false);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(refresh).toHaveBeenCalledWith({ checkPetId: 90 });
+  wrapper.unmount();
+});
+
+it("báo lỗi thay vì lịch trống khi server từ chối quyền, tải lại được", async () => {
+  const allowed = api.getWorkspace.getMockImplementation();
+  api.getWorkspace.mockResolvedValue({ success: false, errorCode: "FORBIDDEN", message: "Không có quyền" });
+  const wrapper = mount(Workspace, { global: { plugins: [pinia], stubs: baseStubs } });
+  await flushPromises();
+
+  expect(wrapper.text()).toContain("Không tải được lịch hẹn");
+  expect(wrapper.get('[data-testid="state-ALL"]').text()).toContain("–");
+  expect(wrapper.text()).not.toMatch(/trống|Chưa có đơn/);
+
+  api.getWorkspace.mockImplementation(allowed);
+  await wrapper.get('[data-testid="calendar-reload"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.text()).not.toContain("Không tải được lịch hẹn");
+  expect(wrapper.find('[data-testid="open-101"]').exists()).toBe(true);
+  wrapper.unmount();
+});
+
+it("không báo 0 hoặc trống khi tuần còn đang tải", async () => {
+  const allowed = api.getWorkspace.getMockImplementation();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  api.getWorkspace.mockImplementation(async (query) => {
+    if (query.trangThai !== "PENDING") await gate;
+    return allowed(query);
+  });
+  const wrapper = mount(Workspace, { global: { plugins: [pinia], stubs: baseStubs } });
+  await flushPromises();
+
+  expect(wrapper.find('[data-testid="open-101"]').exists()).toBe(true);
+  expect(wrapper.get('[data-testid="state-PENDING"]').text()).toContain("1");
+  for (const key of ["ALL", "CONFIRMED", "IN_PROGRESS", "READY", "COMPLETED", "CANCELLED"]) {
+    expect(wrapper.get(`[data-testid="state-${key}"]`).text()).toContain("–");
+  }
+  expect(wrapper.text()).not.toMatch(/trống|Chưa có đơn/);
+
+  await wrapper.get('[data-testid="state-CONFIRMED"]').trigger("click");
+  expect(wrapper.text()).toContain("Đang tải");
+  expect(wrapper.text()).not.toContain("Không có đơn khớp");
+
+  release();
+  await flushPromises();
+  expect(wrapper.get('[data-testid="state-CONFIRMED"]').text()).toContain("0");
+  expect(wrapper.text()).toContain("Không có đơn khớp");
+  wrapper.unmount();
+});
+
+it("đổi tuần sau khi bị từ chối quyền thì đọc lại cả hàng chờ", async () => {
+  const allowed = api.getWorkspace.getMockImplementation();
+  api.getWorkspace.mockResolvedValue({ success: false, errorCode: "FORBIDDEN", message: "Không có quyền" });
+  const wrapper = mount(Workspace, { global: { plugins: [pinia], stubs: baseStubs } });
+  await flushPromises();
+  api.getWorkspace.mockImplementation(allowed);
+
+  await wrapper.get('[data-testid="week-next"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.text()).toContain("1 đơn chờ duyệt");
+  expect(wrapper.text()).not.toContain("Đang tải");
+  wrapper.unmount();
+});
+
+it("quyền đổi khi đang mở lịch thì tự tải lại, không kẹt ở trạng thái đang tải", async () => {
+  const wrapper = mount(Workspace, { global: { plugins: [pinia], stubs: baseStubs } });
+  await flushPromises();
+  const auth = useAuthStore();
+  auth.user = { ...auth.user, quyen: ["BOOKING_APPROVE"] };
+  await flushPromises();
+
+  expect(wrapper.find('[data-testid="open-101"]').exists()).toBe(true);
+  expect(wrapper.text()).not.toContain("Đang tải");
   wrapper.unmount();
 });

@@ -219,7 +219,7 @@ it("403 xóa sạch state lịch và chặn các lần đọc song song còn l�
 
   expect(store.bookingQueue).toEqual([]);
   expect(store.bookingWeek).toEqual({ start: "", bookings: [], failures: [], ready: false });
-  expect(store.calendarFailures).toEqual([]);
+  expect(store.calendarFailures).toEqual(["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED"]);
 });
 
 it("hai lần đọc cùng thấy một đơn thì bỏ khỏi hàng chờ và chỉ giữ bản đi xa hơn", async () => {

@@ -145,15 +145,15 @@
       @retry="$emit('reload')"
     />
 
-    <!-- Khung chờ lần tải đầu khi chưa có dữ liệu -->
+    <!-- Khung chờ khi chưa có đơn nào để hiện -->
     <LoadingState
-      v-else-if="loading && bookings.length === 0"
+      v-else-if="(loading && bookings.length === 0) || (stillLoading && nothingVisible)"
       message="Đang tải lịch booking…"
     />
 
     <!-- Không có đơn khớp khi đang lọc/tìm -->
     <div
-      v-else-if="hasActiveFilter && ((mode === 'day' && dayBookings.length === 0) || (mode === 'week' && visibleWeekBookings.length === 0))"
+      v-else-if="hasActiveFilter && nothingVisible"
       role="status"
       class="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-app-border bg-app-subtle px-6 py-10 text-center"
     >
@@ -205,7 +205,7 @@
             </p>
           </div>
           <span class="text-xs font-bold tabular-nums text-stone-600">
-            {{ group.bookings.length }} đơn, {{ shiftPetCount(group.bookings) }} bé
+            {{ stillLoading ? "–" : `${group.bookings.length} đơn, ${shiftPetCount(group.bookings)} bé` }}
           </span>
         </header>
 
@@ -242,7 +242,7 @@
         </div>
 
         <p v-else class="py-6 text-center text-sm text-stone-500">
-          Chưa có đơn
+          {{ stillLoading ? "Đang tải…" : "Chưa có đơn" }}
         </p>
       </section>
     </div>
@@ -330,6 +330,7 @@ const SHORT_WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 const props = defineProps({
   bookings: { type: Array, default: () => [] },
   failures: { type: Array, default: () => [] },
+  unloaded: { type: Array, default: () => [] },
   shifts: { type: Array, default: () => [] },
   weekStart: { type: String, required: true },
   day: { type: String, required: true },
@@ -344,7 +345,9 @@ const props = defineProps({
 defineEmits(["update:day", "update:filter", "move-week", "go-today", "clear", "reload", "open"]);
 
 const week = computed(() => weekDates(props.weekStart));
-const stateCounts = computed(() => countStates(props.bookings, props.failures));
+const missingStates = computed(() => [...props.failures, ...props.unloaded]);
+const stillLoading = computed(() => isMissing(props.filter, props.unloaded));
+const stateCounts = computed(() => countStates(props.bookings, missingStates.value));
 const allFailed = computed(
   () => props.bookings.length === 0 && BOOKING_STATES.every((state) => props.failures.includes(state)),
 );
@@ -357,6 +360,9 @@ const visibleWeekBookings = computed(() =>
   props.bookings.filter((item) => matchesFilter(item, props.filter) && matchesSearch(item, props.search)),
 );
 const dayBookings = computed(() => visibleWeekBookings.value.filter((item) => item.date === props.day));
+const nothingVisible = computed(
+  () => (props.mode === "day" ? dayBookings.value : visibleWeekBookings.value).length === 0,
+);
 const dayShiftGroups = computed(() => groupByShift(dayBookings.value, props.shifts));
 const weekShiftRows = computed(() => groupByShift(visibleWeekBookings.value, props.shifts));
 
@@ -381,7 +387,7 @@ function shortWeekday(date) {
 function dayCountLabel(date) {
   const count = visibleWeekBookings.value.filter((item) => item.date === date).length;
   if (count > 0) return `${count} đơn`;
-  return isMissing(props.filter, props.failures) ? "–" : "trống";
+  return isMissing(props.filter, missingStates.value) ? "–" : "trống";
 }
 
 function dayPendingCount(date) {

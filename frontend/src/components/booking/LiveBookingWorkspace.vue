@@ -132,6 +132,7 @@
           <BookingCalendar
             :bookings="store.calendarBookings"
             :failures="store.calendarFailures"
+            :unloaded="store.calendarUnloaded"
             :shifts="shifts"
             :week-start="weekStart"
             :day="selectedDay"
@@ -438,6 +439,14 @@ watch(
   { flush: "sync" },
 );
 
+// A different account or grant set clears the calendar while this screen stays open.
+watch(
+  () => store.scopeKey,
+  () => {
+    if (auth.user) loadAll();
+  },
+);
+
 function normalizeBooking(booking) {
   if (!booking) return booking;
   const startIso = booking.thoiGianBatDau ?? booking.batDauDuKien;
@@ -550,6 +559,8 @@ async function loadShifts() {
 }
 
 async function loadWeek(start = weekStart.value) {
+  // A denied read also cleared the queue, so both parts must be read again.
+  if (store.accessDenied) return loadAll();
   const seq = ++loadSequence;
   loading.value = true;
   try {
@@ -777,6 +788,10 @@ async function changed(change = {}) {
   }
 
   const loaded = await loadAll();
+  // Stays can start before the loaded week, so refresh them before any early return below.
+  if (viewMode.value === "stays") {
+    hotelStayListRef.value?.refresh({ checkPetId: change.pet?.maChiTietDon ?? focusedPetId.value });
+  }
   if (!loaded) return;
 
   const stillLoaded =
@@ -789,15 +804,11 @@ async function changed(change = {}) {
     pane.value = null;
     selected.value = null;
     focusedPetId.value = null;
-    message.value =
-      "Đã bàn giao. Đơn không nằm trong trang hiện tại; đổi bộ lọc hoặc trang để xem trạng thái từ server.";
+    message.value = "Đã bàn giao thú cưng.";
     return;
   }
   if (!change.reloadOnly && selected.value) {
     await refreshDetail(selected.value.maDon);
-  }
-  if (viewMode.value === "stays") {
-    await hotelStayListRef.value?.refresh({ checkPetId: change.pet?.maChiTietDon ?? focusedPetId.value });
   }
 }
 
