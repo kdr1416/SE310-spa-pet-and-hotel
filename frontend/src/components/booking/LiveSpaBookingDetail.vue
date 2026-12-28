@@ -32,7 +32,7 @@
         <dd class="mt-0.5">
           <a
             :href="`tel:${customerPhone}`"
-            class="inline-flex min-h-11 items-center font-bold tabular-nums text-teal-700 underline decoration-teal-300 underline-offset-2 hover:text-teal-800"
+            class="inline-flex min-h-11 items-center font-bold tabular-nums text-primary-700 underline decoration-primary-300 underline-offset-2 hover:text-primary-800"
           >
             {{ customerPhone }}
           </a>
@@ -49,7 +49,7 @@
       <p class="text-sm">
         Yêu cầu: {{ money(booking.tienCoc.soTienYeuCau) }} · Thực nhận: {{ money(booking.tienCoc.thucNhan) }} · Khấu trừ: {{ money(booking.tienCoc.khauTru) }} · Đã hoàn: {{ money(booking.tienCoc.daHoan) }}
       </p>
-      <p v-if="canShowLateDeposit" data-testid="late-deposit-warning" role="alert" class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+      <p v-if="canShowLateDeposit" data-testid="late-deposit-warning" role="alert" class="rounded-xl border border-amber-200 bg-pastel-amber px-3 py-2 text-xs font-semibold text-amber-900">
         Tiền đến muộn, không khôi phục giữ chỗ, tạo lệnh chờ hoàn.
       </p>
       <form
@@ -294,14 +294,14 @@
       <!-- Form thêm dịch vụ phát sinh inline -->
       <form v-if="extraPetTarget?.maChiTietDon === pet.maChiTietDon" data-testid="extra-service-form" class="space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4" @submit.prevent="submitExtra">
         <h4>Thêm dịch vụ phát sinh cho {{ pet.tenThuCung }}</h4>
-        <div v-if="extraComboDuplicateWarning" data-testid="extra-combo-warning" role="alert" class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 space-y-2">
+        <div v-if="extraComboDuplicateWarning" data-testid="extra-combo-warning" role="alert" class="rounded-xl border border-amber-200 bg-pastel-amber px-3 py-2 text-xs font-semibold text-amber-900 space-y-2">
           <p>{{ extraComboDuplicateWarning }}</p>
           <label class="flex items-center gap-2 font-medium">
             <input v-model="extraForm.xacNhanTrungCombo" data-testid="extra-combo-confirm" type="checkbox" />
             <span>Tôi xác nhận khách vẫn muốn mua thêm dịch vụ lẻ này ngoài combo</span>
           </label>
         </div>
-        <p v-else-if="petHasCombo" data-testid="extra-combo-hint" class="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs font-medium text-amber-900">
+        <p v-else-if="petHasCombo" data-testid="extra-combo-hint" class="rounded-xl border border-amber-200 bg-pastel-amber px-3 py-2 text-xs font-medium text-amber-900">
           Thú cưng đang có Combo: hãy xác nhận kỹ trước khi thêm dịch vụ phát sinh riêng.
         </p>
         <fieldset :disabled="locked" class="grid gap-3 sm:grid-cols-2">

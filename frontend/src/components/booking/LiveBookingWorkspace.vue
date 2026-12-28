@@ -36,7 +36,7 @@
         <div class="flex flex-wrap items-center gap-3">
           <div
             v-if="hasExplicitGrant(auth.user, 'BOOKING_APPROVE')"
-            class="inline-flex rounded-xl border border-app-border bg-app-surface p-1"
+            class="inline-flex rounded-xl bg-app-border p-1"
             role="tablist"
             aria-label="Chế độ xem quầy"
           >
@@ -44,7 +44,7 @@
               type="button"
               role="tab"
               class="min-h-11 rounded-lg px-3.5 text-sm font-bold transition-colors duration-150"
-              :class="viewMode === 'bookings' ? 'bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-200' : 'text-stone-700 hover:bg-app-subtle'"
+              :class="viewMode === 'bookings' ? 'bg-app-surface text-primary-700 shadow-sm' : 'text-stone-700 hover:text-slate-900'"
               :aria-selected="viewMode === 'bookings'"
               data-testid="tab-bookings"
               :disabled="isLocked"
@@ -56,7 +56,7 @@
               type="button"
               role="tab"
               class="min-h-11 rounded-lg px-3.5 text-sm font-bold transition-colors duration-150"
-              :class="viewMode === 'stays' ? 'bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-200' : 'text-stone-700 hover:bg-app-subtle'"
+              :class="viewMode === 'stays' ? 'bg-app-surface text-primary-700 shadow-sm' : 'text-stone-700 hover:text-slate-900'"
               :aria-selected="viewMode === 'stays'"
               data-testid="tab-hotel-stays"
               :disabled="isLocked"
@@ -68,7 +68,7 @@
 
           <div
             v-if="viewMode === 'bookings' && wide"
-            class="inline-flex rounded-xl border border-app-border bg-app-surface p-1"
+            class="inline-flex rounded-xl bg-app-border p-1"
             role="group"
             aria-label="Kiểu xem lịch"
           >
@@ -76,7 +76,7 @@
               type="button"
               data-testid="mode-day"
               class="min-h-11 rounded-lg px-3.5 text-sm font-bold transition-colors duration-150"
-              :class="effectiveMode === 'day' ? 'bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-200' : 'text-stone-700 hover:bg-app-subtle'"
+              :class="effectiveMode === 'day' ? 'bg-app-surface text-primary-700 shadow-sm' : 'text-stone-700 hover:text-slate-900'"
               :aria-pressed="effectiveMode === 'day'"
               @click="displayMode = 'day'"
             >
@@ -86,7 +86,7 @@
               type="button"
               data-testid="mode-week"
               class="min-h-11 rounded-lg px-3.5 text-sm font-bold transition-colors duration-150"
-              :class="effectiveMode === 'week' ? 'bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-200' : 'text-stone-700 hover:bg-app-subtle'"
+              :class="effectiveMode === 'week' ? 'bg-app-surface text-primary-700 shadow-sm' : 'text-stone-700 hover:text-slate-900'"
               :aria-pressed="effectiveMode === 'week'"
               @click="displayMode = 'week'"
             >
@@ -174,7 +174,7 @@
               v-if="pane.kind === 'booking' && pane.fromQueue"
               type="button"
               data-testid="back-to-queue"
-              class="inline-flex min-h-11 items-center gap-1 text-xs font-bold text-teal-700 hover:text-teal-800"
+              class="inline-flex min-h-11 items-center gap-1 text-xs font-bold text-primary-700 hover:text-primary-800"
               :disabled="isLocked"
               @click="openQueue"
             >
@@ -243,7 +243,7 @@
               v-if="pane.kind === 'booking' && pane.fromQueue"
               type="button"
               data-testid="back-to-queue"
-              class="inline-flex min-h-11 items-center gap-1 text-xs font-bold text-teal-700 hover:text-teal-800"
+              class="inline-flex min-h-11 items-center gap-1 text-xs font-bold text-primary-700 hover:text-primary-800"
               :disabled="isLocked"
               @click="openQueue"
             >

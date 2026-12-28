@@ -9,7 +9,7 @@
           class="inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors duration-150"
           :class="
             activeGroup === group.key
-              ? 'border-teal-600 bg-teal-50 text-teal-800'
+              ? 'border-primary-500 bg-primary-50 text-primary-700'
               : 'border-app-border bg-app-surface text-stone-700 hover:border-stone-300 hover:bg-app-subtle'
           "
           :aria-pressed="activeGroup === group.key"
@@ -20,7 +20,7 @@
           <span
             :data-testid="`stay-count-${group.key}`"
             class="tabular-nums text-xs font-bold"
-            :class="activeGroup === group.key ? 'text-teal-700' : 'text-stone-500'"
+            :class="activeGroup === group.key ? 'text-primary-700' : 'text-stone-500'"
           >
             {{ groupCounts[group.key] == null ? "–" : groupCounts[group.key] }}
           </span>
@@ -125,7 +125,7 @@
                 <a
                   v-if="item.soDienThoai"
                   :href="`tel:${item.soDienThoai}`"
-                  class="inline-flex min-h-11 items-center font-bold tabular-nums text-teal-700 underline decoration-teal-300 underline-offset-2 hover:text-teal-800"
+                  class="inline-flex min-h-11 items-center font-bold tabular-nums text-primary-700 underline decoration-primary-300 underline-offset-2 hover:text-primary-800"
                 >
                   {{ item.soDienThoai }}
                 </a>

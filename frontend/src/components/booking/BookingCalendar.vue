@@ -15,7 +15,7 @@
         class="inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors duration-150"
         :class="
           filter === stateKey
-            ? 'border-teal-600 bg-teal-50 text-teal-800'
+            ? 'border-primary-500 bg-primary-50 text-primary-700'
             : 'border-app-border bg-app-surface text-stone-700 hover:border-stone-300 hover:bg-app-subtle'
         "
         @click="$emit('update:filter', stateKey)"
@@ -23,7 +23,7 @@
         <span>{{ filterLabel(stateKey) }}</span>
         <span
           class="tabular-nums text-xs font-bold"
-          :class="filter === stateKey ? 'text-teal-700' : 'text-stone-500'"
+          :class="filter === stateKey ? 'text-primary-700' : 'text-stone-500'"
         >
           {{ stateCounts[stateKey] === null ? "–" : stateCounts[stateKey] }}
         </span>
@@ -95,10 +95,10 @@
         class="flex min-h-16 min-w-[84px] shrink-0 flex-col items-start justify-between rounded-xl border px-2 py-2 text-left transition-colors duration-150 md:min-w-0 lg:px-2.5"
         :class="
           day === date
-            ? 'border-teal-600 bg-teal-600 text-white'
+            ? 'border-primary-500 bg-primary-50 text-primary-700 ring-1 ring-inset ring-primary-500'
             : date === today
-              ? 'border-teal-300 bg-teal-50/70 text-teal-900 hover:bg-teal-50'
-              : 'border-app-border bg-app-surface text-stone-800 hover:border-stone-300 hover:bg-app-subtle'
+              ? 'border-primary-200 bg-pastel-orange text-primary-900 hover:bg-primary-50'
+              : 'border-app-border bg-app-surface text-stone-800 hover:border-primary-300 hover:bg-app-subtle'
         "
         @click="$emit('update:day', date)"
       >
@@ -110,14 +110,13 @@
         </span>
         <span
           class="mt-0.5 whitespace-nowrap text-xs font-semibold tabular-nums"
-          :class="day === date ? 'text-teal-50' : 'text-stone-600'"
+          :class="day === date ? 'text-primary-700' : 'text-stone-600'"
         >
           {{ dayCountLabel(date) }}
         </span>
         <span
           v-if="dayPendingCount(date) > 0"
-          class="mt-0.5 whitespace-nowrap text-xs font-bold tabular-nums"
-          :class="day === date ? 'rounded-md bg-pastel-amber px-1.5 py-0.5 text-amber-900' : 'text-amber-800'"
+          class="mt-0.5 whitespace-nowrap text-xs font-bold tabular-nums text-amber-800"
         >
           {{ dayPendingCount(date) }} chờ
         </span>
@@ -201,11 +200,11 @@
         <header class="flex flex-wrap items-baseline justify-between gap-2 border-b border-app-border pb-2.5">
           <div class="min-w-0">
             <h3 class="text-base font-extrabold text-slate-900">{{ group.tenCa }}</h3>
-            <p v-if="group.gioKetThuc" class="text-xs font-semibold tabular-nums text-slate-500">
+            <p v-if="group.gioKetThuc" class="text-xs font-semibold tabular-nums text-stone-500">
               {{ formatTime(group.gioBatDau) }}–{{ formatTime(group.gioKetThuc) }}
             </p>
           </div>
-          <span class="text-xs font-bold tabular-nums text-slate-600">
+          <span class="text-xs font-bold tabular-nums text-stone-600">
             {{ group.bookings.length }} đơn, {{ shiftPetCount(group.bookings) }} bé
           </span>
         </header>
@@ -222,7 +221,7 @@
           >
             <div class="flex flex-wrap items-center justify-between gap-2">
               <StatusBadge domain="BookingState" :value="displayState(item)" />
-              <span class="text-sm font-extrabold tabular-nums text-slate-800">
+              <span class="text-sm font-extrabold tabular-nums text-slate-900">
                 {{ formatCurrency(item.tongTamTinh ?? item.tongTienTamTinh) }}
               </span>
             </div>
@@ -242,14 +241,14 @@
           </button>
         </div>
 
-        <p v-else class="py-6 text-center text-sm text-slate-500">
+        <p v-else class="py-6 text-center text-sm text-stone-500">
           Chưa có đơn
         </p>
       </section>
     </div>
 
     <!-- Chế độ 7 ngày: bảng ca × ngày -->
-    <div v-else class="table-wrap bg-white">
+    <div v-else class="table-wrap bg-app-surface">
       <table class="min-w-[760px]">
         <thead>
           <tr>
@@ -258,10 +257,10 @@
               v-for="date in week"
               :key="date"
               scope="col"
-              :class="date === today ? 'bg-teal-50/70 text-teal-900' : ''"
+              :class="date === today ? 'bg-primary-50 text-primary-700' : ''"
             >
               <span class="block text-xs font-bold">{{ date === today ? "Hôm nay" : shortWeekday(date) }}</span>
-              <span class="tabular-nums text-xs font-semibold text-slate-500">{{ shortDate(date) }}</span>
+              <span class="tabular-nums text-xs font-semibold text-stone-500">{{ shortDate(date) }}</span>
             </th>
           </tr>
         </thead>
@@ -269,7 +268,7 @@
           <tr v-for="row in weekShiftRows" :key="row.key">
             <th scope="row" class="align-top">
               <span class="block font-bold text-slate-900">{{ row.tenCa }}</span>
-              <span v-if="row.gioKetThuc" class="block text-xs font-medium tabular-nums text-slate-500">
+              <span v-if="row.gioKetThuc" class="block text-xs font-medium tabular-nums text-stone-500">
                 {{ formatTime(row.gioBatDau) }}–{{ formatTime(row.gioKetThuc) }}
               </span>
             </th>
@@ -277,7 +276,7 @@
               v-for="date in week"
               :key="date"
               class="min-w-[110px]"
-              :class="date === today ? 'bg-teal-50/30' : ''"
+              :class="date === today ? 'bg-primary-50/40' : ''"
             >
               <div class="flex flex-col gap-1.5">
                 <button
@@ -290,7 +289,7 @@
                   @click="$emit('open', item)"
                 >
                   <span class="break-words font-bold text-slate-900">{{ customerName(item) }}</span>
-                  <span class="tabular-nums text-slate-600">
+                  <span class="tabular-nums text-stone-600">
                     {{ item.thuCung?.length ?? 0 }} bé · {{ formatEnumLabel("BookingState", displayState(item)) }}
                   </span>
                 </button>
