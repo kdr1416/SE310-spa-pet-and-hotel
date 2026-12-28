@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   listCareTasks: vi.fn(),
@@ -116,9 +116,11 @@ const samplePets = [
 
 describe("S3-U1 CareBoard & CarePetCard (AC5.1, AC5.2, AC5.4)", () => {
   beforeEach(() => {
+    vi.setSystemTime(new Date("2026-12-27T05:00:00Z")); // dữ liệu mẫu có ngày cố định
     vi.resetAllMocks();
     setActivePinia(createPinia());
   });
+  afterEach(() => vi.useRealTimers());
 
   it("places each pet into its status column, filters mine strictly by maNhanVienPhuTrach, uses masked phone tail, and exposes no raw technical IDs (AC5.1, AC5.2, COR-W1-16)", async () => {
     const wrapper = mount(CareBoard, {

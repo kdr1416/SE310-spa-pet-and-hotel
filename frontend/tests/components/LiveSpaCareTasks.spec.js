@@ -16,6 +16,7 @@ import View from "../../src/components/care/LiveSpaCareTasks.vue";
 let pinia;
 const pet = (state = "WAITING") => ({ maNhanVienPhuTrach: 72, maChiTietDon: 301, tenThuCung: "Milo", trangThai: state, canNangChot: 4, dichVu: [{ tenDichVu: "Tắm", maDichVu: 8 }], nhatKy: [] });
 beforeEach(() => {
+  vi.setSystemTime(new Date("2026-12-28T05:00:00Z")); // dữ liệu mẫu có ngày cố định
   vi.resetAllMocks(); pinia = createPinia(); setActivePinia(pinia);
   useAuthStore().user = { maNhanVien: 72, vaiTro: "STAFF", isActive: true, quyen: ["CARE_UPDATE", "PHOTO_UPLOAD"] };
   api.listCareTasks.mockResolvedValue({ success: true, data: { items: [pet()], trang: 1, kichThuocTrang: 20, tongSo: 101 } });
@@ -516,6 +517,7 @@ it("lỗi tải khác danh sách trống",async()=>{
   expect(w.text()).toContain("Milo");
 });
 it("đổi tab, sự kiện cập nhật, một form và bảo vệ nháp",async()=>{
+  clock();
   const w=await screen([row(1,{trangThai:"IN_PROGRESS"}),row(2,{trangThai:"IN_PROGRESS"})]);
   const refresh=async()=>{document.dispatchEvent(new Event("visibilitychange"));await flushPromises();
     window.dispatchEvent(new Event("petspa-workspace-updated"));await flushPromises()};
@@ -524,10 +526,14 @@ it("đổi tab, sự kiện cập nhật, một form và bảo vệ nháp",async
   await click(w,"act-pause-1");await click(w,"act-ready-2");
   expect(w.findAll("form")).toHaveLength(1);
   await refresh();
+  expect(api.listCareTasks).toHaveBeenCalledTimes(3);
+  // Mở bé 1 đóng form trống của bé 2, nên lần tải đang hoãn chạy bù.
   await click(w,"open-1");
+  expect(w.find("form[data-testid=action-form]").exists()).toBe(false);
+  expect(api.listCareTasks).toHaveBeenCalledTimes(4);
   await byId(w,"log-note").setValue("nháp");
   await refresh();
-  expect(api.listCareTasks).toHaveBeenCalledTimes(3);
+  expect(api.listCareTasks).toHaveBeenCalledTimes(4);
   expect(byId(w,"log-note").element.value).toBe("nháp");
 });
 it("đổi tài khoản bỏ lệnh đang chờ",async()=>{
