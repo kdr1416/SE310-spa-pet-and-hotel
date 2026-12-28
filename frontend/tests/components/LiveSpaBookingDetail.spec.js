@@ -35,13 +35,13 @@ function makeBooking(overrides = {}) {
   };
 }
 
-function mountDetail(booking, role = "STAFF", permissions = ["BOOKING_APPROVE"]) {
+function mountDetail(booking, role = "STAFF", permissions = ["BOOKING_APPROVE"], extraProps = {}) {
   const pinia = createPinia();
   setActivePinia(pinia);
   const auth = useAuthStore();
   auth.user = { maNhanVien: 2, vaiTro: role, quyen: permissions, dangHoatDong: true };
   return mount(LiveSpaBookingDetail, {
-    props: { booking },
+    props: { booking, ...extraProps },
     global: {
       plugins: [pinia],
       stubs: {
@@ -430,5 +430,115 @@ describe("E1 LiveSpaBookingDetail — cancel-extra, E42 bank/late receipt, Hotel
     await flushPromises();
     expect(bookingApi.addExtraService).toHaveBeenCalledWith(expect.objectContaining({ maChiTietDon: 101, maDichVu: 8 }));
     comboWrapper.unmount();
+  });
+});
+
+describe("Task 6 booking detail footer, AC7, detail-more & AC16 allergy", () => {
+  beforeEach(() => {
+    bookingApi.reviewBooking.mockReset();
+  });
+
+  it("chân khung chỉ có ở PENDING duyệt được; đơn chờ cọc khóa Xác nhận nhưng vẫn cho Từ chối", () => {
+    const pending = mountDetail(makeBooking({ trangThai: "PENDING" }), "STAFF", ["BOOKING_APPROVE"]);
+    const footer = pending.get('[data-testid="detail-footer"]');
+    expect(footer.text()).toContain("Từ chối");
+    expect(footer.text()).toContain("Xác nhận đơn");
+    pending.unmount();
+
+    const confirmed = mountDetail(makeBooking({ trangThai: "CONFIRMED" }), "STAFF", ["BOOKING_APPROVE"]);
+    expect(confirmed.find('[data-testid="detail-footer"]').exists()).toBe(false);
+    confirmed.unmount();
+
+    const waitDeposit = mountDetail(
+      makeBooking({
+        trangThai: "PENDING",
+        tienCoc: { maTienCoc: 9, trangThaiYeuCau: "CHO_THU", soTienYeuCau: 100000, thucNhan: 0, khauTru: 0, daHoan: 0 },
+      }),
+      "STAFF",
+      ["BOOKING_APPROVE"],
+    );
+    const depositFooter = waitDeposit.get('[data-testid="detail-footer"]');
+    expect(depositFooter.text()).toContain("Chờ đủ cọc");
+    expect(depositFooter.get('[data-testid="confirm-booking"]').attributes("disabled")).toBeDefined();
+    expect(depositFooter.get('[data-testid="open-reject"]').attributes("disabled")).toBeUndefined();
+    waitDeposit.unmount();
+  });
+
+  it("AC7 bấm Từ chối mở form lý do, chặn lý do rỗng và thử lại dùng cùng requestId", async () => {
+    bookingApi.reviewBooking
+      .mockRejectedValueOnce({ errorCode: "TEMPORARY_FAILURE", message: "Mất kết nối" })
+      .mockResolvedValueOnce({ success: true, data: { maDon: 42, trangThai: "CANCELLED" } });
+
+    const wrapper = mountDetail(makeBooking({ trangThai: "PENDING" }), "STAFF", ["BOOKING_APPROVE"]);
+    await wrapper.get('[data-testid="open-reject"]').trigger("click");
+    const form = wrapper.get('[data-testid="reject-form"]');
+    expect(form.text()).toContain("Lý do từ chối, khách sẽ nhận qua email");
+
+    await form.trigger("submit");
+    await flushPromises();
+    expect(bookingApi.reviewBooking).not.toHaveBeenCalled();
+
+    await wrapper.get('[data-testid="reject-reason"]').setValue("Hết chỗ ca này");
+    await form.trigger("submit");
+    await flushPromises();
+    expect(bookingApi.reviewBooking).toHaveBeenCalledTimes(1);
+    const firstRequestId = bookingApi.reviewBooking.mock.calls[0][0].requestId;
+    expect(firstRequestId).toBeTruthy();
+    expect(wrapper.get('[data-testid="detail-footer"]').text()).toContain("Thử lại từ chối đơn");
+
+    await wrapper.get('[data-testid="reject-form"]').trigger("submit");
+    await flushPromises();
+    expect(bookingApi.reviewBooking).toHaveBeenCalledTimes(2);
+    expect(bookingApi.reviewBooking.mock.calls[1][0].requestId).toBe(firstRequestId);
+    wrapper.unmount();
+  });
+
+  it("thao tác khác đóng sẵn khi có quyền và ẩn hoàn toàn khi không có quyền nào", () => {
+    const canMove = mountDetail(makeBooking({ trangThai: "PENDING" }), "STAFF", ["BOOKING_RESCHEDULE"]);
+    const more = canMove.get('[data-testid="detail-more"]');
+    expect(more.element.open).toBe(false);
+    canMove.unmount();
+
+    const noRights = mountDetail(makeBooking({ trangThai: "PENDING" }), "STAFF", []);
+    expect(noRights.find('[data-testid="detail-more"]').exists()).toBe(false);
+    noRights.unmount();
+  });
+
+  it("AC16 hiện cả dị ứng hồ sơ và dị ứng theo đơn, và báo lỗi tải khi detailState=error", () => {
+    const both = mountDetail(
+      makeBooking({
+        thuCung: [
+          {
+            maChiTietDon: 1,
+            tenThuCung: "Bông",
+            loaiPet: "CHO",
+            sizeDuKien: "M",
+            ghiChuDiUng: "sữa",
+            ghiChuDiUngTheoDon: "thịt gà",
+            trangThai: "NOT_ARRIVED",
+            dichVu: [],
+          },
+        ],
+      }),
+      "STAFF",
+      ["BOOKING_APPROVE"],
+      { detailState: "ready" },
+    );
+    const allergy = both.get('[data-testid="pet-allergy-1"]').text();
+    expect(allergy).toContain("Dị ứng:");
+    expect(allergy).toContain("Hồ sơ: sữa");
+    expect(allergy).toContain("Đơn này: thịt gà");
+    both.unmount();
+
+    const failed = mountDetail(
+      makeBooking({
+        thuCung: [{ maChiTietDon: 1, tenThuCung: "Bông", trangThai: "NOT_ARRIVED", dichVu: [] }],
+      }),
+      "STAFF",
+      ["BOOKING_APPROVE"],
+      { detailState: "error" },
+    );
+    expect(failed.get('[data-testid="pet-allergy-1"]').text()).toContain("Chưa tải được dị ứng");
+    failed.unmount();
   });
 });

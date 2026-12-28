@@ -125,10 +125,10 @@ div.slot:not(.APPROVED) strong { font-weight: 500; }
 .REJECTED { background: #fff1f2; border-color: #fecdd3; color: #9f1239; }
 .month { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 5px; text-align: center; }
 .month button { background: white; border: 1px solid #e7e5e4; border-radius: 10px; padding: 7px; min-height: 84px; display: grid; align-content: start; text-align: left; gap: 4px; overflow-wrap: anywhere; }
-.month button[aria-current] { border-color: #c2410c; background: #fff7ed; }
+.month button[aria-current] { border-color: theme('colors.primary.500'); background: #fff7ed; }
 .month span { border-radius: 5px; padding: 3px; }
 button { transition: background-color 180ms, border-color 180ms; }
-button:enabled:hover { border-color: #c2410c; background: #fff7ed; color: #9a3412; }
+button:enabled:hover { border-color: theme('colors.primary.500'); background: #fff7ed; color: #9a3412; }
 button:focus-visible { outline: 2px solid #9a3412; outline-offset: 1px; }
 button:disabled { cursor: wait; }
 .compact { min-width: 0; }

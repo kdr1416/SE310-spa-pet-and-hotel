@@ -20,7 +20,7 @@
           </div>
         </div>
         <div class="hidden shrink-0 items-center gap-3 rounded-2xl border border-white/30 bg-white/95 p-4 text-center shadow-lg backdrop-blur-sm md:flex md:flex-col md:min-w-[170px]">
-          <span class="grid h-12 w-12 place-items-center rounded-2xl bg-orange-500 text-white shadow-xs">
+          <span class="grid h-12 w-12 place-items-center rounded-2xl bg-primary-500 text-white shadow-xs">
             <PawPrint :size="24" />
           </span>
           <div>
