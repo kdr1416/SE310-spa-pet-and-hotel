@@ -16,7 +16,7 @@
         :class="
           filter === stateKey
             ? 'border-primary-500 bg-primary-50 text-primary-700'
-            : 'border-app-border bg-app-surface text-stone-700 hover:border-stone-300 hover:bg-app-subtle'
+            : 'border-app-border bg-app-surface text-stone-700 hover:border-primary-300 hover:bg-app-subtle'
         "
         @click="$emit('update:filter', stateKey)"
       >
@@ -51,7 +51,7 @@
         >
           <ChevronRight :size="18" aria-hidden="true" />
         </button>
-        <span class="px-1.5 text-sm font-bold tabular-nums text-slate-800">
+        <span class="px-1.5 text-sm font-bold tabular-nums text-slate-900">
           {{ shortDate(week[0]) }} – {{ shortDate(week[6]) }}
         </span>
       </div>
@@ -422,7 +422,7 @@ function cardClass(item) {
   if (item.trangThai === "CANCELLED") {
     return "border-stone-200 bg-stone-50 text-stone-600 hover:border-stone-300";
   }
-  return "border-app-border bg-app-surface hover:border-stone-300 hover:bg-app-subtle";
+  return "border-app-border bg-app-surface hover:border-primary-300 hover:bg-app-subtle";
 }
 
 function cellBookings(list, date) {

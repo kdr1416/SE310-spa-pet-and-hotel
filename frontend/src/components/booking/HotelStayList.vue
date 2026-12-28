@@ -10,7 +10,7 @@
           :class="
             activeGroup === group.key
               ? 'border-primary-500 bg-primary-50 text-primary-700'
-              : 'border-app-border bg-app-surface text-stone-700 hover:border-stone-300 hover:bg-app-subtle'
+              : 'border-app-border bg-app-surface text-stone-700 hover:border-primary-300 hover:bg-app-subtle'
           "
           :aria-pressed="activeGroup === group.key"
           :data-testid="`filter-${group.key}`"
@@ -88,7 +88,7 @@
       class="panel space-y-3"
     >
       <div class="flex items-center justify-between border-b border-app-border pb-2.5">
-        <h3 class="text-base font-extrabold text-stone-900">{{ currentGroupLabel }}</h3>
+        <h3 class="text-base font-extrabold text-slate-900">{{ currentGroupLabel }}</h3>
         <span class="rounded-full border border-app-border bg-app-subtle px-2.5 py-0.5 text-xs font-bold tabular-nums text-stone-700">
           {{ items.length }} / {{ pagination.tongSo }}
         </span>
@@ -104,7 +104,7 @@
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-0 flex-1 space-y-1">
               <div class="flex flex-wrap items-center gap-2">
-                <strong class="break-words text-base font-extrabold text-stone-900">{{ item.tenThuCung }}</strong>
+                <strong class="break-words text-base font-extrabold text-slate-900">{{ item.tenThuCung }}</strong>
                 <span
                   v-if="item.trangThai === 'READY'"
                   class="inline-flex items-center rounded-full border border-emerald-200 bg-pastel-emerald px-2.5 py-0.5 text-xs font-bold text-emerald-800"
@@ -120,8 +120,8 @@
                 <span v-if="item.choTraLai" class="text-xs font-bold text-amber-800">· Chờ trả lại</span>
               </div>
 
-              <p v-if="item.tenKhachHang || item.soDienThoai" class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-stone-700">
-                <span v-if="item.tenKhachHang" class="break-words font-semibold text-stone-900">{{ item.tenKhachHang }}</span>
+              <p v-if="item.tenKhachHang || item.soDienThoai" class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-slate-700">
+                <span v-if="item.tenKhachHang" class="break-words font-semibold text-slate-900">{{ item.tenKhachHang }}</span>
                 <a
                   v-if="item.soDienThoai"
                   :href="`tel:${item.soDienThoai}`"
@@ -247,7 +247,7 @@ function nightSegments(item) {
   const filled = total > 0 ? Math.round((stayed / total) * segCount) : 0;
   return Array.from({ length: segCount }, (_, index) => ({
     index,
-    cls: lateDays > 0 ? "bg-rose-500" : index < filled ? "bg-teal-600" : "bg-stone-200",
+    cls: lateDays > 0 ? "bg-rose-500" : index < filled ? "bg-teal-500" : "bg-stone-200",
   }));
 }
 

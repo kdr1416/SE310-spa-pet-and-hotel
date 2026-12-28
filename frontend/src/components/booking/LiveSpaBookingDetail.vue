@@ -3,7 +3,7 @@
     <!-- 1. Tên khách, trạng thái, mã đơn, cảnh báo -->
     <div class="space-y-2">
       <div class="flex flex-wrap items-center gap-2">
-        <h3 v-if="customerName" class="break-words text-base font-extrabold text-stone-900">{{ customerName }}</h3>
+        <h3 v-if="customerName" class="break-words text-base font-extrabold text-slate-900">{{ customerName }}</h3>
         <StatusBadge domain="BookingState" :value="displayState(booking)" />
         <span class="text-xs font-bold tabular-nums text-stone-500">{{ booking.trackingCode }}</span>
       </div>
@@ -25,7 +25,7 @@
     <dl class="grid grid-cols-1 gap-x-4 gap-y-2 rounded-2xl border border-app-border bg-app-subtle p-4 text-sm sm:grid-cols-2">
       <div v-if="bookingTimeRange">
         <dt class="text-xs font-bold uppercase tracking-wider text-stone-500">Lịch hẹn</dt>
-        <dd class="mt-0.5 font-semibold tabular-nums text-stone-900">{{ bookingTimeRange }}</dd>
+        <dd class="mt-0.5 font-semibold tabular-nums text-slate-900">{{ bookingTimeRange }}</dd>
       </div>
       <div v-if="customerPhone">
         <dt class="text-xs font-bold uppercase tracking-wider text-stone-500">Điện thoại</dt>
@@ -40,7 +40,7 @@
       </div>
       <div>
         <dt class="text-xs font-bold uppercase tracking-wider text-stone-500">Tạm tính</dt>
-        <dd class="mt-0.5 font-extrabold tabular-nums text-stone-900">{{ money(booking.tongTamTinh ?? booking.tongTienTamTinh) }}</dd>
+        <dd class="mt-0.5 font-extrabold tabular-nums text-slate-900">{{ money(booking.tongTamTinh ?? booking.tongTienTamTinh) }}</dd>
       </div>
     </dl>
 
@@ -107,7 +107,7 @@
       :data-testid="`pet-article-${pet.maChiTietDon}`"
       :tabindex="resolvedFocusPetId === pet.maChiTietDon ? -1 : undefined"
       class="panel space-y-3"
-      :class="{ 'ring-2 ring-primary-400': resolvedFocusPetId === pet.maChiTietDon }"
+      :class="{ 'border-primary-500 ring-2 ring-primary-500/20': resolvedFocusPetId === pet.maChiTietDon }"
     >
       <div class="space-y-1.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -278,7 +278,7 @@
       </form>
 
       <!-- Form đổi KTV inline -->
-      <form v-if="reassignPetTarget?.maChiTietDon === pet.maChiTietDon" data-testid="reassign-form" class="space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4" @submit.prevent="submitReassign">
+      <form v-if="reassignPetTarget?.maChiTietDon === pet.maChiTietDon" data-testid="reassign-form" class="space-y-3 rounded-xl border border-app-border bg-app-subtle p-4" @submit.prevent="submitReassign">
         <h4>Phân công lại KTV cho {{ pet.tenThuCung }}</h4>
         <fieldset :disabled="locked || loading" class="grid gap-3 sm:grid-cols-2">
           <label class="label">Ca thao tác *<select v-model.number="maCa" class="field" required @change="loadEmployees"><option value="">Chọn ca</option><option v-for="shift in shifts" :key="shift.maCa" :value="shift.maCa">{{ shift.tenCa }}</option></select></label>
@@ -292,7 +292,7 @@
       </form>
 
       <!-- Form thêm dịch vụ phát sinh inline -->
-      <form v-if="extraPetTarget?.maChiTietDon === pet.maChiTietDon" data-testid="extra-service-form" class="space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4" @submit.prevent="submitExtra">
+      <form v-if="extraPetTarget?.maChiTietDon === pet.maChiTietDon" data-testid="extra-service-form" class="space-y-3 rounded-xl border border-app-border bg-app-subtle p-4" @submit.prevent="submitExtra">
         <h4>Thêm dịch vụ phát sinh cho {{ pet.tenThuCung }}</h4>
         <div v-if="extraComboDuplicateWarning" data-testid="extra-combo-warning" role="alert" class="rounded-xl border border-amber-200 bg-pastel-amber px-3 py-2 text-xs font-semibold text-amber-900 space-y-2">
           <p>{{ extraComboDuplicateWarning }}</p>
@@ -317,7 +317,7 @@
       </form>
 
       <!-- Form tiếp nhận inline -->
-      <form v-if="intakePet?.maChiTietDon === pet.maChiTietDon" data-testid="checkin-form" class="space-y-4 rounded-xl border border-primary-200 bg-stone-50 p-4" novalidate :aria-busy="busy || loading" @submit.prevent="checkIn">
+      <form v-if="intakePet?.maChiTietDon === pet.maChiTietDon" data-testid="checkin-form" class="space-y-4 rounded-xl border border-primary-200 bg-app-subtle p-4" novalidate :aria-busy="busy || loading" @submit.prevent="checkIn">
         <h4>Tiếp nhận {{ pet.tenThuCung }}</h4>
         <div class="flex gap-2">
           <button type="button" class="btn" :disabled="locked || loading" @click="loadReferences">Tải lại ca và danh mục</button>

@@ -182,7 +182,7 @@
               <ChevronLeft :size="16" aria-hidden="true" />
               <span>Quay lại hàng chờ</span>
             </button>
-            <h2 ref="paneTitleRef" data-testid="pane-title" tabindex="-1" class="min-w-0 break-words text-lg font-extrabold text-stone-900">
+            <h2 ref="paneTitleRef" data-testid="pane-title" tabindex="-1" class="min-w-0 break-words text-lg font-extrabold text-slate-900">
               {{ paneHeading }}
             </h2>
           </div>
@@ -251,7 +251,7 @@
               <ChevronLeft :size="16" aria-hidden="true" />
               <span>Quay lại hàng chờ</span>
             </button>
-            <h2 ref="paneTitleRef" data-testid="pane-title" tabindex="-1" class="min-w-0 break-words text-lg font-extrabold text-stone-900">
+            <h2 ref="paneTitleRef" data-testid="pane-title" tabindex="-1" class="min-w-0 break-words text-lg font-extrabold text-slate-900">
               {{ paneHeading }}
             </h2>
           </div>

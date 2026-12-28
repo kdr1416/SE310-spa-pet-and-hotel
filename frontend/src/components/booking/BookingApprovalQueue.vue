@@ -50,7 +50,7 @@
         class="space-y-2.5 rounded-2xl border border-app-border bg-app-subtle p-3.5"
       >
         <div class="flex flex-wrap items-baseline justify-between gap-2">
-          <span class="break-words text-sm font-extrabold text-stone-900">{{ customerName(item) }}</span>
+          <span class="break-words text-sm font-extrabold text-slate-900">{{ customerName(item) }}</span>
           <span class="text-xs font-semibold text-stone-600">{{ scheduleLabel(item) }}</span>
         </div>
 
@@ -61,9 +61,9 @@
           Đã qua giờ hẹn
         </p>
 
-        <ul v-if="item.thuCung?.length" class="space-y-1 text-xs leading-relaxed text-stone-700">
+        <ul v-if="item.thuCung?.length" class="space-y-1 text-xs leading-relaxed text-slate-700">
           <li v-for="pet in item.thuCung" :key="pet.maChiTietDon ?? pet.tenThuCung" class="break-words">
-            <strong class="font-bold text-stone-900">{{ pet.tenThuCung }}</strong>,
+            <strong class="font-bold text-slate-900">{{ pet.tenThuCung }}</strong>,
             {{ petFacts(pet) }}<template v-if="petSummary(pet, item)">: {{ petSummary(pet, item) }}</template>
           </li>
         </ul>
