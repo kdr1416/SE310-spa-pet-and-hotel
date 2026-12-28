@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { it, expect, vi, beforeEach, describe, afterEach } from "vitest";
-import { localDate } from "../../src/utils/dates";
+import { addDays, localDate } from "../../src/utils/dates";
 import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia } from "pinia";
 import { useAuthStore } from "../../src/stores/auth";
 import Overview from "../../src/components/dashboard/OverviewWorkspace.vue";
 const flags = vi.hoisted(() => ({ mock: true }));
 const api = vi.hoisted(() => ({
-  workspace: vi.fn(), finance: vi.fn(), schedule: vi.fn(),
+  workspace: vi.fn(), care: vi.fn(), finance: vi.fn(), schedule: vi.fn(),
   revenue: vi.fn(), roster: vi.fn(), options: vi.fn(),
 }));
 vi.mock("../../src/services/api/httpClient", async importOriginal => ({
@@ -16,7 +16,7 @@ vi.mock("../../src/services/api/httpClient", async importOriginal => ({
 }));
 vi.mock("../../src/services/api/reportService", () => ({ reportService: { getRevenue: api.revenue } }));
 vi.mock("../../src/services/api/catalogService", () => ({ catalogService: { getBookingOptions: api.options } }));
-vi.mock("../../src/services/api/bookingService", () => ({ bookingService: { getWorkspace: api.workspace } }));
+vi.mock("../../src/services/api/bookingService", () => ({ bookingService: { getWorkspace: api.workspace, listCareTasks: api.care } }));
 vi.mock("../../src/services/api/financeService", () => ({ financeService: { getFinance: api.finance } }));
 vi.mock("../../src/services/api/scheduleService", () => ({ scheduleService: { getSchedule: api.schedule, getWorkSchedule: api.roster } }));
 beforeEach(() => {
@@ -169,5 +169,73 @@ describe("live overview", () => {
     expect(api.schedule).not.toHaveBeenCalled();
     expect(w.text()).not.toMatch(/Ca làm trong ngày|Lịch làm việc của bạn/);
     expect(w.find('[role="alert"]').exists()).toBe(false);
+  });
+
+  const card = label => w.findAll("article").find(x => x.text().includes(label)).get("p.text-3xl").text();
+  const livePet = trangThai => ({ trangThai, trangThaiChamSoc: trangThai, checkedIn: trangThai !== "NOT_ARRIVED" });
+  const live = (maDon, trangThai, date, pets = [], hour = "08") => ({
+    id: maDon, maDon, trangThai, date, trackingCode: `CODE${maDon}`, batDauDuKien: `${date}T${hour}:00:00+07:00`,
+    khachHang: { tenKhachHang: `Khách ${maDon}` }, thuCung: pets, chiTietDonList: pets,
+  });
+  // Like the real API: one state per call (PENDING when omitted), filtered by reception date, paged.
+  function serveBookings(rows, pageSize = 100) {
+    api.workspace.mockImplementation(async ({ trangThai = "PENDING", tuNgay, denNgay, trang = 1 } = {}) => {
+      const match = rows.filter(b => b.trangThai === trangThai && (!tuNgay || b.date >= tuNgay) && (!denNgay || b.date <= denNgay));
+      return { data: { bookings: match.slice((trang - 1) * pageSize, trang * pageSize), trang, kichThuocTrang: pageSize, tongSo: match.length } };
+    });
+  }
+
+  it("counts every booking state for the day, not only pending ones", async () => {
+    const day = localDate();
+    serveBookings([
+      live(1, "PENDING", addDays(day, 3)), live(2, "CONFIRMED", day, [livePet("NOT_ARRIVED")]),
+      live(3, "IN_PROGRESS", day, [livePet("IN_PROGRESS")]), live(4, "IN_PROGRESS", addDays(day, -1), [livePet("IN_PROGRESS")]),
+      live(5, "IN_PROGRESS", day, [livePet("READY")]), live(6, "COMPLETED", day), live(7, "CANCELLED", day),
+    ], 1);
+    w = render(admin);
+    await flushPromises();
+    expect(card("Lịch nhận trong ngày")).toBe("4");
+    expect(card("Đơn chờ duyệt")).toBe("1");
+    expect(card("Pet đang chăm sóc")).toBe("2");
+    expect(w.findAll(".overview-queue-link").map(x => x.get("strong").text())).toEqual(["1", "1"]);
+  });
+
+  it("reloads arrivals for the selected day and lists them by start time", async () => {
+    serveBookings([
+      live(1, "COMPLETED", otherDay, [], "13"), live(2, "COMPLETED", otherDay, [], "08"),
+    ]);
+    w = render(admin);
+    await selectDay(otherDay);
+    await flushPromises();
+    expect(card("Lịch nhận trong ngày")).toBe("2");
+    expect(w.findAll("ul.divide-y li").map(x => x.text())).toEqual([expect.stringMatching(/^08:00\s*Khách 2/), expect.stringMatching(/^13:00\s*Khách 1/)]);
+    expect(w.text()).not.toContain("Ca undefined");
+  });
+
+  it("shows a load failure instead of partial counts", async () => {
+    api.workspace.mockImplementation(async ({ trangThai } = {}) => {
+      if (trangThai === "IN_PROGRESS") throw new Error("Mất kết nối");
+      return { data: { bookings: [], tongSo: 0 } };
+    });
+    w = render(admin);
+    await flushPromises();
+    expect(w.get('[role="alert"]').text()).toContain("Lịch hẹn: Mất kết nối");
+    expect(card("Lịch nhận trong ngày")).toBe("—");
+  });
+
+  it("reads a technician's own care tasks without calling the booking list", async () => {
+    const task = (maChiTietDon, trangThai) => ({
+      maChiTietDon, trangThai, tenThuCung: `Bé ${maChiTietDon}`, tenCa: "Ca Chiều", dichVu: [{ tenDichVu: "Tắm sấy" }],
+    });
+    const rows = [task(1, "WAITING"), task(2, "IN_PROGRESS"), task(3, "READY")];
+    api.care.mockImplementation(async ({ trang }) => ({ data: { items: rows.slice(trang - 1, trang), trang, kichThuocTrang: 1, tongSo: 3 } }));
+    w = render({ ...staff, quyen: ["CARE_UPDATE"] });
+    await flushPromises();
+    expect(api.workspace).not.toHaveBeenCalled();
+    expect(card("Pet được phân công")).toBe("3");
+    expect(card("Chờ bạn bắt đầu")).toBe("1");
+    expect(card("Đang chăm sóc")).toBe("1");
+    expect(w.text()).toContain("Bé 1");
+    expect(w.text()).toContain("Tắm sấy · Ca Chiều");
   });
 });

@@ -727,7 +727,7 @@ public sealed class CustomerRiskContractTests
         await using (var before = fixture.Database.CreateContext())
         {
             var booking = await before.DonDatLichSet.SingleAsync(x => x.Id == bookingId);
-            Assert.Equal(BookingState.PENDING, booking.TrangThai);
+            Assert.Equal(BookingState.CONFIRMED, booking.TrangThai);
             Assert.True(booking.BatDauDuKien - Now >= TimeSpan.FromHours(2));
         }
         using var client = host.CreateClient();
@@ -740,7 +740,7 @@ public sealed class CustomerRiskContractTests
         Assert.Equal(tracking, json.GetProperty("data").GetProperty("trackingCode").GetString());
         await using var db = fixture.Database.CreateContext();
         var persisted = await db.DonDatLichSet.SingleAsync(x => x.Id == bookingId);
-        Assert.Equal(cancel ? BookingState.CANCELLED : BookingState.PENDING, persisted.TrangThai);
+        Assert.Equal(cancel ? BookingState.CANCELLED : BookingState.CONFIRMED, persisted.TrangThai);
         if (cancel)
         {
             var audit = await db.AuditLogSet.SingleAsync(x => x.HanhDong == "TRACKING_CANCEL" && x.DoiTuongId == bookingId);

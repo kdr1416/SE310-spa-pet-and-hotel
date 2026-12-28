@@ -10,7 +10,7 @@ public sealed record DepositDto(int MaTienCoc, int MaDon, string TrangThaiYeuCau
 public sealed record DepositListItemDto(int MaTienCoc, int MaDon, string TrangThaiYeuCau, decimal CoSoTinh,
     decimal TyLe, decimal SoTienYeuCau, DateTimeOffset HetHanAt, decimal ThucNhan, decimal KhauTru,
     decimal GiuLai, decimal DanhHoan, decimal DaHoan, IReadOnlyList<RefundDto> HoanCoc,
-    bool ChoPhepGhiNhanTienMuon);
+    bool ChoPhepGhiNhanTienMuon, string TrackingCode);
 public sealed record RefundDto(int MaHoanCoc, int MaTienCoc, decimal SoTien, string LyDo,
     string TrangThai, DateTimeOffset? HoanAt, string? ThamChieu);
 public sealed record PageDeposit(IReadOnlyList<DepositListItemDto> Items, int Trang, int KichThuocTrang, int TongSo);

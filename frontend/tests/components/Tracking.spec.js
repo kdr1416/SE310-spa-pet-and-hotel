@@ -51,6 +51,12 @@ describe("live tracking", () => {
     lookup.mockReset();
   });
 
+  it("shows no empty customer row, since the public lookup returns no name", async () => {
+    await search(result());
+    expect(w.text()).toContain("Điện thoại");
+    expect(w.text()).not.toContain("Khách hàng");
+  });
+
   it("shows the return shift, sessions and private care that the lookup already returns", async () => {
     const pet = {
       id: 1, maLoaiPhong: 2, trangThaiChamSoc: "WAITING", label: "Tắm + Sấy", nhatKyChamSoc: [], thuCung: { tenThuCung: "Milo" },

@@ -220,3 +220,11 @@ Người dùng chốt ngày 24/12/2026. Chi tiết và ví dụ V1–V7: [spec 2
 - **Tiệm buộc dừng (E47, Admin duyệt, sau khi nhận bé).** Chỉ thu phần đã ở: phòng và chăm sóc riêng theo số đêm thực tế, bỏ phụ thu ca trả, Spa theo phần đã làm. Đơn gửi trong ngày đã nhận bé vẫn tính 50% giá đêm và chăm sóc riêng một lần.
 - **Quản lý phòng.** Đếm theo loại phòng và theo đêm, xem được các bé đang giữ chỗ. Không đánh số từng phòng.
 - **Thứ tự.** Phần đón sớm và đánh dấu từng buổi làm ở C1. Phần đặt lịch, giá và lịch phòng làm ở module G sau khi A, B, C đã ghép.
+
+<a id="don-quay-2712"></a>
+## 11. Đơn tạo tại quầy · 27/12/2026
+
+- Tuấn chốt 27/12/2026: đơn tạo tại quầy không phải thu cọc được xác nhận ngay khi tạo. Người tạo được ghi là người duyệt và chỉ cần `BOOKING_CREATE`.
+- Đơn này không còn "từ chối" được, chỉ hủy, và không tính vào giới hạn đơn PENDING theo số điện thoại.
+- Đơn khách tự đặt vẫn chờ duyệt. Đơn Hotel tại quầy phải thu cọc hiện vẫn PENDING tới khi đủ cọc và được duyệt tay; việc tự xác nhận khi đủ cọc chưa chốt.
+- Đơn quầy PENDING có từ trước không tự đổi trạng thái.

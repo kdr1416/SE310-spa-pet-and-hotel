@@ -991,6 +991,14 @@ public sealed class DepositsRefundsEndpointTests
         var page = (await resp.Content.ReadFromJsonAsync<ApiResponse<PageDeposit>>(JsonOptions))!.Data!;
         page.Items.Single(i => i.MaTienCoc == seed.DepositId).ChoPhepGhiNhanTienMuon.Should().BeTrue();
         page.Items.Single(i => i.MaTienCoc == activeDepositId).ChoPhepGhiNhanTienMuon.Should().BeFalse();
+
+        using var json = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        await using var read = database.CreateContext();
+        foreach (var item in json.RootElement.GetProperty("data").GetProperty("items").EnumerateArray())
+        {
+            var booking = await read.DonDatLichSet.FindAsync(item.GetProperty("maDon").GetInt32());
+            item.GetProperty("trackingCode").GetString().Should().Be(booking!.TrackingCode);
+        }
     }
 
     private sealed class SeedRefs

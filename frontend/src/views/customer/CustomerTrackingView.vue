@@ -254,7 +254,7 @@
         <h2>Thông tin lịch hẹn</h2>
         <p class="break-all font-mono font-bold">{{ booking.trackingCode }}</p>
         <dl class="space-y-3 text-sm">
-          <div>
+          <div v-if="booking.khachHang.tenKhachHang">
             <dt class="muted">Khách hàng</dt>
             <dd>{{ booking.khachHang.tenKhachHang }}</dd>
           </div>

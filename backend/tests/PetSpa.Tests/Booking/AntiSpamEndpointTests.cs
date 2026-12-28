@@ -158,12 +158,12 @@ public sealed class AntiSpamEndpointTests
         var fourthInternal = await staff.PostAsJsonAsync("/api/internal/bookings", BuildPayload(phone, today), JsonOptions);
         fourthInternal.StatusCode.Should().Be(HttpStatusCode.Created);
 
-        // Once one PENDING transitions to CONFIRMED (no longer PENDING? Wait: internal added 4th PENDING, so move 2 to CONFIRMED so 2 PENDING remain)
+        // The counter booking is already CONFIRMED, so confirming one of the 3 PENDING frees a place
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
             var pending = await db.DonDatLichSet.Where(b => b.SoDienThoaiSnapshot == phone && b.TrangThai == BookingState.PENDING)
-                .Take(2).ToListAsync();
+                .Take(1).ToListAsync();
             foreach (var b in pending) b.TrangThai = BookingState.CONFIRMED;
             await db.SaveChangesAsync();
         }

@@ -508,12 +508,14 @@ public sealed class BookingCreateService(
         var contact = request.LienHe;
         var hasHotel = request.ThuCung.Any(p => p.MaLoaiPhong.HasValue);
         var soDemChot = (int)(request.NgayTra.DayNumber - intake.Ngay.DayNumber);
+        // Staff already checked the booking at the counter; only an unpaid deposit still needs a separate confirm.
+        var confirmed = actorId.HasValue && !createDeposit;
 
         var booking = new DonDatLich
         {
             RequestId = request.RequestId,
             Fingerprint = fingerprint,
-            TrangThai = BookingState.PENDING,
+            TrangThai = confirmed ? BookingState.CONFIRMED : BookingState.PENDING,
             TenNguoiDat = contact.HoTen,
             SoDienThoaiSnapshot = contact.SoDienThoai,
             EmailSnapshot = contact.Email,
@@ -526,6 +528,8 @@ public sealed class BookingCreateService(
             MocCuoiCa = BusinessInstant(intake.Ngay, intake.CaLamViec.GioKetThuc),
             TongTamTinh = total,
             TaoBoiId = actorId,
+            DuyetBoiId = confirmed ? actorId : null,
+            DuyetAt = confirmed ? now : null,
             CreatedAt = now,
             UpdatedAt = now
         };

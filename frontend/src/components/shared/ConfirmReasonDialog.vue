@@ -25,6 +25,7 @@
         <textarea
           :id="inputId"
           v-model="reason"
+          autofocus
           rows="3"
           :maxlength="maxLength"
           :placeholder="placeholder"

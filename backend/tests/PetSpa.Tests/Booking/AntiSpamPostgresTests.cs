@@ -254,8 +254,8 @@ public sealed class AntiSpamPostgresTests
         {
             await AwaitArrivalAsync(requestTask, storage.UploadStarted.Task, cts.Token);
 
-            // Create 3rd PENDING via E05 + Admin sets customer BLOCKED via E68
-            using var third = await adminClient.PostAsJsonAsync("/api/internal/bookings", BuildPayload(scenario, phone), WireJson, cts.Token);
+            // Create 3rd PENDING via E04 + Admin sets customer BLOCKED via E68
+            using var third = await publicClient.PostAsJsonAsync("/api/bookings", BuildPayload(scenario, phone), WireJson, cts.Token);
             third.StatusCode.Should().Be(HttpStatusCode.Created);
 
             using var block = await adminClient.PutAsJsonAsync($"/api/admin/customers/{scenario.CustomerId}/risk-flag", new
