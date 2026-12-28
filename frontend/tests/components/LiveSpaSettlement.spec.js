@@ -69,3 +69,19 @@ it("permits replacing a revoked invoice, and restricts E24 to the read grant", a
   useAuthStore().user.quyen = ["INVOICE_COLLECT"]; await flushPromises();
   expect(wrapper.find('[data-testid="reload-invoice"]').exists()).toBe(false);
 });
+it("requires nganHang and thamChieu on BANK_TRANSFER checkout and sends trimmed bank", async () => {
+  const wrapper = await create();
+  await wrapper.get('[data-testid="payment-method"]').setValue("BANK_TRANSFER");
+  await wrapper.get('[data-testid="received"]').setValue("150000");
+  await wrapper.get('[data-testid="change"]').setValue("0");
+  await wrapper.get('[data-testid="payment-form"]').trigger("submit"); await flushPromises();
+  expect(api.checkoutInvoice).not.toHaveBeenCalled();
+  expect(wrapper.get('[role="alert"]').text()).toContain("ngân hàng");
+
+  await wrapper.get('[data-testid="bank"]').setValue(" VCB ");
+  await wrapper.get('[data-testid="reference"]').setValue(" FT-001 ");
+  await wrapper.get('[data-testid="payment-form"]').trigger("submit"); await flushPromises();
+  expect(api.checkoutInvoice).toHaveBeenCalledWith(expect.objectContaining({
+    invoiceId: 902, phuongThuc: "BANK_TRANSFER", nganHang: "VCB", thamChieu: "FT-001",
+  }));
+});

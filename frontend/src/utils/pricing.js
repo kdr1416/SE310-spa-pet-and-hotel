@@ -81,3 +81,28 @@ export function estimateBooking(payload, catalog) {
   const items = payload.pets.map((p) => estimatePet(p, payload.date, catalog));
   return { items, total: items.reduce((sum, item) => sum + item.amount, 0) };
 }
+
+export const PRIVATE_CARE_PER_NIGHT = 50000;
+export const LATE_RETURN_FROM = "12:00";
+
+// Mirrors StayPricing on the server: every part is rounded on its own, half away from zero.
+export function estimateStay(pet, { nights: count, returnFrom = "" }, catalog) {
+  const room = catalog.rooms.find(({ id }) => id === Number(pet.roomId));
+  const rate = room?.giaTheoNgay ?? 0;
+  const parts = {
+    room: Math.round(count > 0 ? rate * count : rate / 2),
+    surcharge: count > 0 && returnFrom >= LATE_RETURN_FROM ? Math.round(rate / 2) : 0,
+    care: room && pet.privateCare ? PRIVATE_CARE_PER_NIGHT * Math.max(1, count) : 0,
+    spa: (pet.sessions ?? []).reduce((sum, { maDichVu, maCombo }) => {
+      const item = maCombo
+        ? catalog.combos.find(({ id }) => id === maCombo)
+        : catalog.services.find(({ id }) => id === maDichVu);
+      return sum + spaPrice(item, Number(pet.weight), catalog.khoangSize);
+    }, 0),
+  };
+  return { ...parts, amount: parts.room + parts.surcharge + parts.care + parts.spa };
+}
+
+export function estimateDeposit(total, rate) {
+  return Math.round((total * Math.round(rate * 100)) / 100); // whole percent keeps halves exact
+}

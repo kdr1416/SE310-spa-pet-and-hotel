@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using PetSpa.Core.Enums;
 
@@ -32,6 +34,14 @@ public sealed class CheckoutRequestDto
     public PaymentMethod PhuongThuc { get; init; }
     public string? ThamChieu { get; init; }
     public string? BangChungTraThua { get; init; }
+
+    [StringLength(100, MinimumLength = 1)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NganHang
+    {
+        get;
+        init => field = value ?? throw new JsonException("NganHang không được null.");
+    }
 }
 
 public sealed class PaymentMethodConverter() : JsonStringEnumConverter<PaymentMethod>(allowIntegerValues: false);

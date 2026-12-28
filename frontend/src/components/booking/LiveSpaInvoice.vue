@@ -9,7 +9,7 @@
     <template v-if="invoice">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <p>
-          Hóa đơn {{ invoice.soHoaDon ?? invoice.maHoaDon }} · {{ invoice.trangThai }}
+          Hóa đơn {{ invoice.soHoaDon ?? invoice.maHoaDon }} · {{ formatEnumLabel("InvoiceState", invoice.trangThai) }}
           <span v-if="invoice.thayTheHoaDon" data-testid="replaces-invoice" class="badge ml-2">Thay thế hóa đơn #{{ invoice.thayTheHoaDon }}</span>
         </p>
         <button v-if="auth.can('INVOICE_CREATE')" type="button" data-testid="reload-invoice" class="btn" :disabled="locked || loading" @click="reload">Tải lại hóa đơn</button>
@@ -30,7 +30,7 @@
           </thead>
           <tbody>
             <tr v-for="line in invoice.dongTien" :key="line.maDongHoaDon">
-              <td><span class="badge">{{ line.loaiKhoan ?? 'SPA' }}</span></td>
+              <td><span class="badge">{{ formatEnumLabel("InvoiceLineType", line.loaiKhoan ?? "SPA") }}</span></td>
               <td>{{ line.tenPet ?? '—' }}</td>
               <td>{{ line.tenKhoan }}<p v-if="line.dienGiai" class="muted text-xs">{{ line.dienGiai }}</p></td>
               <td>{{ line.size ?? '—' }}</td>
@@ -44,7 +44,7 @@
       <p>Tổng: {{ money(invoice.tongTien) }} · Cọc khấu trừ: {{ money(invoice.cocKhauTru) }} · Còn phải trả: {{ money(invoice.conPhaiTra) }}</p>
 
       <p v-if="isZeroDuePaid" data-testid="zero-due-notice" role="status" class="text-sm font-semibold text-emerald-800">
-        Cọc đã khấu trừ đủ — hóa đơn tự động xác nhận PAID, không cần thu thêm.
+        Tiền cọc đã đủ để thanh toán hóa đơn. Không cần thu thêm.
       </p>
 
       <template v-if="invoice.trangThai !== 'REVOKED' && !isZeroDuePaid">
@@ -53,7 +53,7 @@
       </template>
 
       <form v-if="invoice.trangThai === 'UNPAID' && auth.can('INVOICE_REVOKE')" data-testid="revoke-invoice-form" class="space-y-3 rounded-xl border border-amber-200 p-3" @submit.prevent="revokeInvoice">
-        <label class="label">Lý do thu hồi hóa đơn (UNPAID → REVOKED) *
+        <label class="label">Lý do thu hồi hóa đơn chưa thanh toán *
           <input v-model="revokeReason" data-testid="revoke-reason" class="field" maxlength="1000" required :disabled="locked || loading" />
         </label>
         <button type="submit" class="btn-danger" data-testid="revoke-invoice-btn" :disabled="busy || loading || createUncertain || payUncertain || handoverUncertain">
@@ -63,11 +63,12 @@
 
       <form v-if="invoice.trangThai === 'UNPAID' && invoice.conPhaiTra > 0 && auth.can('INVOICE_COLLECT')" data-testid="payment-form" class="space-y-4" @submit.prevent="pay">
         <fieldset :disabled="locked || loading" class="grid gap-4 sm:grid-cols-2"><legend>Ghi nhận số tiền thực tế</legend>
-          <label class="label">Phương thức<select v-model="method" class="field"><option value="CASH">Tiền mặt</option><option value="BANK_TRANSFER">Chuyển khoản</option></select></label>
+          <label class="label">Phương thức<select v-model="method" data-testid="payment-method" class="field"><option value="CASH">Tiền mặt</option><option value="BANK_TRANSFER">Chuyển khoản</option></select></label>
           <label class="label">Thực nhận (đồng) *<input v-model="received" data-testid="received" type="number" class="field" min="1" step="1" required /></label>
           <label class="label">Đã trả lại khách (đồng) *<input v-model="change" data-testid="change" type="number" class="field" min="0" step="1" required /></label>
-          <label class="label">Tham chiếu giao dịch<input v-model="reference" class="field" maxlength="200" /></label>
-          <label class="label">Bằng chứng trả tiền thừa (nếu có)<textarea v-model="evidence" class="field" maxlength="1000" /></label>
+          <label class="label">Ngân hàng<span v-if="method === 'BANK_TRANSFER'"> *</span><input v-model="bank" data-testid="bank" class="field" maxlength="100" :required="method === 'BANK_TRANSFER'" /></label>
+          <label class="label">Tham chiếu giao dịch<span v-if="method === 'BANK_TRANSFER'"> *</span><input v-model="reference" data-testid="reference" class="field" maxlength="150" :required="method === 'BANK_TRANSFER'" /></label>
+          <label class="label sm:col-span-2">Bằng chứng trả tiền thừa (nếu có)<textarea v-model="evidence" class="field" maxlength="1000" /></label>
         </fieldset>
         <p role="status">Thu ròng theo số vừa nhập: {{ net == null ? 'Chưa nhập đủ số tiền' : money(net) }}</p>
         <button class="btn-primary" :disabled="busy || loading || createUncertain || handoverUncertain || revokeUncertain">{{ payUncertain ? 'Thử lại yêu cầu thu tiền' : 'Xác nhận thu tiền thực tế' }}</button>
@@ -87,7 +88,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { bookingService } from "@/services/api/bookingService";
 import { useAuthStore } from "@/stores/auth";
 import { useSpaCommand } from "@/composables/useSpaCommand";
-import { formatCurrency as money } from "@/utils/formatters";
+import { formatCurrency as money, formatEnumLabel } from "@/utils/formatters";
 const props = defineProps({ booking: { type: Object, required: true } }), emit = defineEmits(["changed", "busy"]);
 const auth = useAuthStore(), creation = useSpaCommand(), payment = useSpaCommand(), delivery = useSpaCommand(), revocation = useSpaCommand();
 const { busy: createBusy, uncertain: createUncertain } = creation, { busy: payBusy, uncertain: payUncertain } = payment;
@@ -97,7 +98,7 @@ const uncertain = computed(() => createUncertain.value || payUncertain.value || 
 const locked = computed(() => busy.value || uncertain.value);
 const invoice = ref(props.booking.hoaDon ?? null), pets = ref(props.booking.thuCung.map(pet => ({ ...pet }))), consents = ref({});
 const loading = ref(false), error = ref(""), errors = ref([]), errorSummary = ref(null), message = ref("");
-const method = ref("CASH"), received = ref(""), change = ref(""), reference = ref(""), evidence = ref(""), handoverTarget = ref(null), revokeReason = ref("");
+const method = ref("CASH"), received = ref(""), change = ref(""), bank = ref(""), reference = ref(""), evidence = ref(""), handoverTarget = ref(null), revokeReason = ref("");
 const canCreate = computed(() => (!invoice.value || invoice.value.trangThai === "REVOKED") && props.booking.trangThai === "IN_PROGRESS" && auth.can("INVOICE_CREATE") && pets.value.length > 0 && pets.value.some(pet => ["READY", "DONE"].includes(pet.trangThai)) && pets.value.every(pet => ["READY", "DONE", "CANCELLED"].includes(pet.trangThai)));
 const isZeroDuePaid = computed(() => Boolean(invoice.value && invoice.value.trangThai === "PAID" && invoice.value.conPhaiTra === 0));
 const readyPets = computed(() => pets.value.filter(pet => pet.trangThai === "READY"));
@@ -125,7 +126,7 @@ async function revokeInvoice() {
     invoice.value = response.data;
     revokeReason.value = "";
     error.value = "";
-    message.value = "Đã thu hồi hóa đơn (REVOKED). Bạn có thể chỉnh sửa phụ phí và lập hóa đơn mới.";
+    message.value = "Đã thu hồi hóa đơn. Bạn có thể chỉnh sửa phụ phí và lập hóa đơn mới.";
     emit("changed", { invoice: response.data });
   } catch (e) { await failed(e); }
 }
@@ -134,7 +135,9 @@ async function pay() {
   try {
     const amount = Number(received.value), returned = Number(change.value);
     if (!payUncertain.value && (received.value === "" || change.value === "" || !Number.isSafeInteger(amount) || amount <= 0 || !Number.isSafeInteger(returned) || returned < 0 || returned > amount)) throw new Error("Nhập số tiền thực nhận và đã trả lại bằng đồng nguyên, hợp lệ.");
-    const response = await payment.run({ invoiceId: invoice.value.maHoaDon, phuongThuc: method.value, soTienThucNhan: amount, soTienDaTraLai: returned, thamChieu: reference.value || undefined, bangChungTraThua: evidence.value || undefined }, bookingService.checkoutInvoice);
+    const bankTrim = bank.value.trim(), refTrim = reference.value.trim();
+    if (!payUncertain.value && method.value === "BANK_TRANSFER" && (!bankTrim || !refTrim)) throw new Error("Chuyển khoản bắt buộc nhập ngân hàng và tham chiếu giao dịch.");
+    const response = await payment.run({ invoiceId: invoice.value.maHoaDon, phuongThuc: method.value, soTienThucNhan: amount, soTienDaTraLai: returned, nganHang: bankTrim || undefined, thamChieu: refTrim || undefined, bangChungTraThua: evidence.value || undefined }, bookingService.checkoutInvoice);
     invoice.value = response.data; error.value = ""; message.value = "Đã ghi nhận thanh toán. Bàn giao từng thú cưng là thao tác riêng."; emit("changed", { invoice: response.data });
   } catch (e) { await failed(e); }
 }

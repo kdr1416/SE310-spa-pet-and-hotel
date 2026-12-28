@@ -19,6 +19,133 @@ namespace PetSpa.Tests.Scheduling;
 
 public class WorkScheduleEndpointTests
 {
+    private static string CancelRoute(int id) => $"/api/internal/shift-registrations/{id}/cancel";
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task D02_D03_D08_D14_ReplayNeverRemovesReplacement(bool closed)
+    {
+        await using var f = await SchedulingTestSupport.CreateAsync();
+        var row = await SchedulingTestSupport.RegistrationAsync(f, "staff1", ShiftRegistrationState.PENDING);
+        if (closed) f.Clock.UtcNow = SchedulingTestSupport.Now.AddHours(2);
+        using var client = await SchedulingTestSupport.ClientAsync(f, "staff1");
+        var command = new { requestId = Guid.NewGuid(), lyDo = "  Bận  " };
+        var route = CancelRoute(row.Id);
+        var first = await client.PostAsJsonAsync(route, command);
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        var registration = await client.PostAsJsonAsync("/api/internal/shift-registrations",
+            new { requestId = Guid.NewGuid(), ngay = row.Ngay, maCa = row.CaLamViecId });
+        registration.StatusCode.Should().Be(closed ? HttpStatusCode.Conflict : HttpStatusCode.Created);
+        var replay = await client.PostAsJsonAsync(route, new { command.requestId, lyDo = "Bận" });
+        replay.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SchedulingTestSupport.DataAsync(replay)).GetRawText().Should().Be((await SchedulingTestSupport.DataAsync(first)).GetRawText());
+        foreach (var conflict in new[] {
+            await client.PostAsJsonAsync(route, new { command.requestId, lyDo = "Khác" }),
+            await client.PostAsJsonAsync(CancelRoute(row.Id + 1000), command) })
+        {
+            conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            await SchedulingTestSupport.ErrorAsync(conflict, "IDEMPOTENCY_CONFLICT");
+        }
+        await using var db = f.Database.CreateContext();
+        var audit = await db.AuditLogSet.SingleAsync(x => x.RequestId == command.requestId);
+        audit.ActorId.Should().Be(row.NhanVienId);
+        audit.HanhDong.Should().Be("SHIFT_CANCEL");
+        audit.LoaiDoiTuong.Should().Be("DangKyCa");
+        audit.DoiTuongId.Should().Be(row.Id);
+        audit.LyDo.Should().Be("Bận");
+        audit.Fingerprint.Should().NotBeNullOrWhiteSpace();
+        using var snapshot = JsonDocument.Parse(audit.KetQua!);
+        snapshot.RootElement.GetProperty("maNhanVien").GetInt32().Should().Be(row.NhanVienId);
+        if (!closed)
+        {
+            var newId = (await SchedulingTestSupport.DataAsync(registration)).GetProperty("maDangKy").GetInt32();
+            newId.Should().NotBe(row.Id);
+            (await db.DangKyCaSet.AnyAsync(x => x.Id == newId)).Should().BeTrue();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task D04_D05_D06_D07_D12_D13_EnforcesOwnerAndCurrentGrant(bool admin)
+    {
+        await using var f = await SchedulingTestSupport.CreateAsync();
+        var row = await SchedulingTestSupport.RegistrationAsync(f, "staff1", ShiftRegistrationState.PENDING);
+        var name = admin ? "admin" : "staff1";
+        using var actor = await SchedulingTestSupport.ClientAsync(f, name);
+        using var other = await SchedulingTestSupport.ClientAsync(f, "staff2");
+        var command = new { requestId = Guid.NewGuid() };
+        var route = CancelRoute(row.Id);
+        async Task Denied(HttpClient client)
+        {
+            var response = await client.PostAsJsonAsync(route, command);
+            response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await response.Content.ReadAsStringAsync()).Should().NotContain("maNhanVien");
+        }
+        await Denied(other);
+        (await other.PostAsJsonAsync(CancelRoute(row.Id + 999), command)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await actor.PostAsJsonAsync(route, command)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await Denied(other);
+        await using var db = f.Database.CreateContext();
+        var actorId = await db.NhanVienSet.Where(x => x.TenDangNhap == name).Select(x => x.Id).SingleAsync();
+        var permission = admin ? "SCHEDULE_APPROVE" : "SCHEDULE_REGISTER";
+        (await db.NhanVienQuyenSet.Where(x => x.NhanVienId == actorId && x.MaQuyen == permission).ExecuteDeleteAsync()).Should().Be(1);
+        if (admin) (await db.NhanVienQuyenSet.AnyAsync(x => x.NhanVienId == actorId && x.MaQuyen == "SCHEDULE_REGISTER")).Should().BeTrue();
+        await Denied(actor);
+    }
+
+    [Theory]
+    [InlineData(ShiftRegistrationState.APPROVED)]
+    [InlineData(ShiftRegistrationState.REJECTED)]
+    public async Task D09_D10_PreservesDecidedRegistration(ShiftRegistrationState state)
+    {
+        await using var f = await SchedulingTestSupport.CreateAsync();
+        var row = await SchedulingTestSupport.RegistrationAsync(f, "staff1", state);
+        using var client = await SchedulingTestSupport.ClientAsync(f, "staff1");
+        var response = await client.PostAsJsonAsync(CancelRoute(row.Id), new { requestId = Guid.NewGuid() });
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        await SchedulingTestSupport.ErrorAsync(response, "INVALID_TRANSITION");
+        var retry = await client.PostAsJsonAsync("/api/internal/shift-registrations",
+            new { requestId = Guid.NewGuid(), ngay = row.Ngay, maCa = row.CaLamViecId });
+        retry.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        await using var db = f.Database.CreateContext();
+        (await db.DangKyCaSet.SingleAsync(x => x.Id == row.Id)).TrangThai.Should().Be(state);
+    }
+
+    [Fact]
+    public async Task D11_D15_RejectsAnonymousAndBlankReason()
+    {
+        await using var f = await SchedulingTestSupport.CreateAsync();
+        var row = await SchedulingTestSupport.RegistrationAsync(f, "staff1", ShiftRegistrationState.PENDING);
+        using var client = await SchedulingTestSupport.ClientAsync(f, "staff1");
+        using var anonymous = f.Host.CreateClient();
+        var route = CancelRoute(row.Id);
+        var command = new { requestId = Guid.NewGuid() };
+        (await anonymous.PostAsJsonAsync(route, command)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var invalid = await client.PostAsJsonAsync(route, new { command.requestId, lyDo = "  " });
+        invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await invalid.Content.ReadAsStringAsync()).Should().Contain("lyDo");
+        (await client.PostAsJsonAsync(route, command)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+
+    [Fact]
+    public async Task D01_OwnerWithdrawsPendingAndReceivesOriginalRegistration()
+    {
+        await using var f = await SchedulingTestSupport.CreateAsync();
+        var row = await SchedulingTestSupport.RegistrationAsync(f, "staff1", ShiftRegistrationState.PENDING);
+        using var client = await SchedulingTestSupport.ClientAsync(f, "staff1");
+        var response = await client.PostAsJsonAsync(CancelRoute(row.Id), new { requestId = Guid.NewGuid() });
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var data = await SchedulingTestSupport.DataAsync(response);
+        data.GetProperty("maDangKy").GetInt32().Should().Be(row.Id);
+        data.GetProperty("maNhanVien").GetInt32().Should().Be(row.NhanVienId);
+        data.GetProperty("trangThai").GetString().Should().Be("PENDING");
+        await using var db = f.Database.CreateContext();
+        (await db.DangKyCaSet.AnyAsync(x => x.Id == row.Id)).Should().BeFalse();
+    }
+
     [Fact]
     public async Task E54_RejectsIntervalThatCollapsesAtPostgresPrecision()
     {

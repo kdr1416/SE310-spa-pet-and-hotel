@@ -1,4 +1,6 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using PetSpa.Core.Enums;
 
 namespace PetSpa.Core.DTOs.Care;
@@ -35,4 +37,12 @@ public class Checkin
     public int? MaHoSoTiemChung { get; set; }
 
     public bool? XacNhanGiayHopLe { get; set; }
+
+    [StringLength(1000, MinimumLength = 1)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LyDoXacMinh
+    {
+        get;
+        init => field = value ?? throw new JsonException("LyDoXacMinh không được null.");
+    }
 }

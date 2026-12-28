@@ -26,6 +26,384 @@ namespace PetSpa.Tests.Care;
 
 public class CareActionsEndpointTests
 {
+    [Theory]
+    [InlineData(2, false, HttpStatusCode.Conflict)]
+    [InlineData(0, false, HttpStatusCode.OK)]
+    [InlineData(0, true, HttpStatusCode.Conflict)]
+    public async Task C10_C11_C36_ReadyHonorsHotelDateAndOtherSessions(int days, bool pending, HttpStatusCode expected)
+    {
+        using var host = CareTestSupport.Create(db =>
+        {
+            FinalCarePostgresTests.Hotel(db, days);
+            foreach (var line in db.DichVuTrongDonSet.Where(x => !pending || x.Id != 101))
+                line.TrangThai = OrderServiceState.HOAN_TAT;
+            db.SaveChanges();
+        });
+        using var client = FinalCarePostgresTests.Client(host);
+        using var form = BuildCareActionForm(new CareAction { RequestId = Guid.NewGuid(), HanhDong = CareActionType.READY }, ValidPngBytes);
+        using var response = await client.PostAsync(FinalCarePostgresTests.PetUrl + "care-actions", form);
+        response.StatusCode.Should().Be(expected);
+        var body = await response.Content.ReadFromJsonAsync<ApiResponse<BookingPet>>();
+        if (pending) body!.Message.Should().Contain("Tắm buổi 2");
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        db.ChiTietDonSet.Single().TrangThaiChamSoc.Should().Be(expected == HttpStatusCode.OK ? PetCareState.READY : PetCareState.IN_PROGRESS);
+        if (pending) db.DichVuTrongDonSet.Single(x => x.Id == 101).TrangThai.Should().Be(OrderServiceState.CHO_THUC_HIEN);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    public async Task C12_SingleShiftSpaStillAllowsLateReady(int hours)
+    {
+        using var host = CareTestSupport.Create(db => SeedCareScenario(db, PetCareState.IN_PROGRESS),
+            clock: new CareTestSupport.Clock(CareTestSupport.Now.AddHours(hours)));
+        using var client = FinalCarePostgresTests.Client(host, hours == 0 ? 202 : 200);
+        using var form = BuildCareActionForm(new CareAction { RequestId = Guid.NewGuid(), HanhDong = CareActionType.READY }, ValidPngBytes);
+        (await client.PostAsync(FinalCarePostgresTests.PetUrl + "care-actions", form)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    private static async Task<int> CreateEarlyProofAsync(HttpClient ktvClient, int[] doneIds)
+    {
+        using var form = new MultipartFormDataContent();
+        var raw = $$"""{"requestId":"{{Guid.NewGuid()}}","xacNhanHoanTatSom":true,"maDichVuDaLam":{{JsonSerializer.Serialize(doneIds)}}}""";
+        form.Add(new StringContent(raw, Encoding.UTF8, "application/json"), "payload");
+        var file = new ByteArrayContent(ValidPngBytes);
+        file.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        form.Add(file, "anh", "proof.png");
+        using var res = await ktvClient.PostAsync(FinalCarePostgresTests.PetUrl + "care-logs", form);
+        res.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body = await res.Content.ReadFromJsonAsync<ApiResponse<CareLog>>();
+        return body!.Data!.MaNhatKy;
+    }
+
+    [Fact]
+    public async Task C22_C28_C38_EarlyReadySuccess_CancelsPendingSessionsReturnsCapacityKeepsRoomPriceAndSendsOneEmail()
+    {
+        using var host = CareTestSupport.Create(db => FinalCarePostgresTests.Hotel(db));
+        using var ktv = FinalCarePostgresTests.Client(host, 202);
+        using var desk = FinalCarePostgresTests.Client(host, 200);
+        var logId = await CreateEarlyProofAsync(ktv, [100]);
+
+        using var response = await desk.PostAsJsonAsync(FinalCarePostgresTests.PetUrl + "early-ready",
+            new { requestId = Guid.NewGuid(), lyDo = "Khách đón sớm", maNhatKy = logId, maDichVuBo = new[] { 101, 102 } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<ApiResponse<BookingPet>>();
+        body!.Data!.TrangThai.Should().Be("READY");
+        body.Data.BanGiaoAt.Should().BeNull();
+
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        var pet = db.ChiTietDonSet.Single(x => x.Id == 10);
+        pet.TrangThaiChamSoc.Should().Be(PetCareState.READY);
+        pet.ReadyAt.Should().NotBeNull();
+        pet.BanGiaoAt.Should().BeNull();
+        // Room 600k + session 1 (200k) = 800k (dropped 101 & 102 = 400k)
+        db.DonDatLichSet.Single().TongTamTinh.Should().Be(800000m);
+        foreach (var id in new[] { 101, 102 })
+        {
+            var line = db.DichVuTrongDonSet.Single(x => x.Id == id);
+            line.TrangThai.Should().Be(OrderServiceState.HUY);
+            line.HuyAt.Should().NotBeNull();
+            line.LyDo.Should().Be("Khách đón sớm");
+        }
+        // Slot 2 & 3 had 1 slot / 60 mins -> now 0 / 0; Slot 1 untouched (1 / 60)
+        db.KhungGioDatLichSet.Single(x => x.Id == 1).SlotDaDat.Should().Be(1);
+        db.KhungGioDatLichSet.Single(x => x.Id == 2).SlotDaDat.Should().Be(0);
+        db.KhungGioDatLichSet.Single(x => x.Id == 2).PhutDaGiu.Should().Be(0);
+        db.KhungGioDatLichSet.Single(x => x.Id == 3).SlotDaDat.Should().Be(0);
+        db.KhungGioDatLichSet.Single(x => x.Id == 3).PhutDaGiu.Should().Be(0);
+
+        var audit = db.AuditLogSet.Single(x => x.HanhDong == "CARE_EARLY_READY");
+        audit.ActorId.Should().Be(200);
+        audit.LyDo.Should().Be("Khách đón sớm");
+        audit.Sau.Should().Contain($"\"maNhatKy\":{logId}");
+        audit.Sau.Should().Contain("101");
+        audit.Sau.Should().Contain("102");
+        db.EmailOutboxSet.Count(x => x.Loai == "SERVICES_CHANGED").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task C28_EarlyReadyWithNoDroppedSessions_KeepsBookingTotalUnchanged()
+    {
+        using var host = CareTestSupport.Create(db => FinalCarePostgresTests.Hotel(db, days: 2, multiple: false));
+        using var ktv = FinalCarePostgresTests.Client(host, 202);
+        using var desk = FinalCarePostgresTests.Client(host, 200);
+        var logId = await CreateEarlyProofAsync(ktv, [100]);
+
+        using var response = await desk.PostAsJsonAsync(FinalCarePostgresTests.PetUrl + "early-ready",
+            new { requestId = Guid.NewGuid(), lyDo = "Khách đón sớm", maNhatKy = logId, maDichVuBo = Array.Empty<int>() });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        db.DonDatLichSet.Single().TongTamTinh.Should().Be(800000m);
+    }
+
+    [Theory]
+    [InlineData("CHECKIN_PERFORM")]
+    [InlineData("BOOKING_APPROVE")]
+    public async Task C23_EarlyReadyMissingEitherGrant_EvenForAdmin_Returns403(string missingGrant)
+    {
+        using var host = CareTestSupport.Create(db =>
+        {
+            FinalCarePostgresTests.Hotel(db);
+            db.NhanVienQuyenSet.RemoveRange(db.NhanVienQuyenSet.Where(x => x.NhanVienId == 200 && x.MaQuyen == missingGrant));
+            db.SaveChanges();
+        });
+        using var ktv = FinalCarePostgresTests.Client(host, 202);
+        using var admin = FinalCarePostgresTests.Client(host, 200);
+        var logId = await CreateEarlyProofAsync(ktv, [100]);
+
+        using var response = await admin.PostAsJsonAsync(FinalCarePostgresTests.PetUrl + "early-ready",
+            new { requestId = Guid.NewGuid(), lyDo = "Khách đón sớm", maNhatKy = logId, maDichVuBo = new[] { 101, 102 } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task C24_EarlyReady_401Unauthenticated_400Validation_404NotFound()
+    {
+        using var host = CareTestSupport.Create(db => FinalCarePostgresTests.Hotel(db));
+        using var anon = host.CreateClient();
+        using var desk = FinalCarePostgresTests.Client(host, 200);
+
+        (await anon.PostAsJsonAsync(FinalCarePostgresTests.PetUrl + "early-ready",
+            new { requestId = Guid.NewGuid(), lyDo = "Lý do", maNhatKy = 1, maDichVuBo = Array.Empty<int>() }))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Missing lyDo, maNhatKy, maDichVuBo
+        (await desk.PostAsJsonAsync(FinalCarePostgresTests.PetUrl + "early-ready",
+            new { requestId = Guid.NewGuid(), lyDo = "   ", maNhatKy = 1, maDichVuBo = Array.Empty<int>() }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await desk.PostAsJsonAsync(FinalCarePostgresTests.PetUrl + "early-ready",
+            new { requestId = Guid.NewGuid(), lyDo = "Lý do", maNhatKy = 0, maDichVuBo = Array.Empty<int>() }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using (var missingArr = new StringContent($$"""{"requestId":"{{Guid.NewGuid()}}","lyDo":"Lý do","maNhatKy":1}""", Encoding.UTF8, "application/json"))
+            (await desk.PostAsync(FinalCarePostgresTests.PetUrl + "early-ready", missingArr))
+                .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Unknown pet -> 404
+        (await desk.PostAsJsonAsync("/api/internal/booking-pets/9999/early-ready",
+            new { requestId = Guid.NewGuid(), lyDo = "Lý do", maNhatKy = 1, maDichVuBo = Array.Empty<int>() }))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData("normal_log")]
+    [InlineData("other_pet_log")]
+    [InlineData("stale_proof")]
+    public async Task C25_EarlyReadyInvalidOrStaleLog_Returns409(string scenario)
+    {
+        using var host = CareTestSupport.Create(db => FinalCarePostgresTests.Hotel(db));
+        using var ktv = FinalCarePostgresTests.Client(host, 202);
+        using var desk = FinalCarePostgresTests.Client(host, 200);
+
+        int logId;
+        if (scenario == "normal_log")
+        {
+            using var form = new MultipartFormDataContent();
+            form.Add(new StringContent($$"""{"requestId":"{{Guid.NewGuid()}}","ghiChu":"Log thường"}""", Encoding.UTF8, "application/json"), "payload");
+            using var res = await ktv.PostAsync(FinalCarePostgresTests.PetUrl + "care-logs", form);
+            logId = (await res.Content.ReadFromJsonAsync<ApiResponse<CareLog>>())!.Data!.MaNhatKy;
+        }
+        else if (scenario == "other_pet_log")
+        {
+            logId = 99999;
+        }
+        else
+        {
+            logId = await CreateEarlyProofAsync(ktv, [100]);
+            // Create a newer proof so logId is stale
+            _ = await CreateEarlyProofAsync(ktv, []);
+        }
+
+        using var response = await desk.PostAsJsonAsync(FinalCarePostgresTests.PetUrl + "early-ready",
+            new { requestId = Guid.NewGuid(), lyDo = "Khách đón sớm", maNhatKy = logId, maDichVuBo = new[] { 101, 102 } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Theory]
+    [InlineData("paused")]
+    [InlineData("ready")]
+    [InlineData("cancelled")]
+    [InlineData("has_invoice")]
+    public async Task C26_EarlyReadyBlockedByPetStateOrActiveInvoice_Returns409(string scenario)
+    {
+        using var host = CareTestSupport.Create(db => FinalCarePostgresTests.Hotel(db));
+        using var ktv = FinalCarePostgresTests.Client(host, 202);
+        using var desk = FinalCarePostgresTests.Client(host, 200);
+        var logId = await CreateEarlyProofAsync(ktv, [100]);
+
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            var pet = db.ChiTietDonSet.Single(x => x.Id == 10);
+            if (scenario == "paused") pet.TrangThaiChamSoc = PetCareState.PAUSED;
+            if (scenario == "ready") pet.TrangThaiChamSoc = PetCareState.READY;
+            if (scenario == "cancelled") pet.TrangThaiChamSoc = PetCareState.CANCELLED;
+            if (scenario == "has_invoice")
+            {
+                db.HoaDonSet.Add(new HoaDon
+                {
+                    Id = 1, DonDatLichId = 1, MaHoaDon = "HD-001", TrangThai = InvoiceState.UNPAID,
+                    TongTien = 800000m, CocKhauTru = 0m, ConPhaiTra = 800000m, TaoBoiId = 200,
+                    CreatedAt = CareTestSupport.Now, UpdatedAt = CareTestSupport.Now
+                });
+            }
+            await db.SaveChangesAsync();
+        }
+
+        using var response = await desk.PostAsJsonAsync(FinalCarePostgresTests.PetUrl + "early-ready",
+            new { requestId = Guid.NewGuid(), lyDo = "Khách đón sớm", maNhatKy = logId, maDichVuBo = new[] { 101, 102 } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task C27_EarlyReadyReplay_200NoDoubleRelease_And403AfterGrantRevoked()
+    {
+        using var host = CareTestSupport.Create(db => FinalCarePostgresTests.Hotel(db));
+        using var ktv = FinalCarePostgresTests.Client(host, 202);
+        using var desk = FinalCarePostgresTests.Client(host, 200);
+        var logId = await CreateEarlyProofAsync(ktv, [100]);
+        var requestId = Guid.NewGuid();
+
+        using (var r1 = await desk.PostAsJsonAsync(FinalCarePostgresTests.PetUrl + "early-ready",
+            new { requestId, lyDo = "Khách đón sớm", maNhatKy = logId, maDichVuBo = new[] { 102, 101 } }))
+            r1.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Replay with same set in different order -> 200, no double slot release
+        using (var r2 = await desk.PostAsJsonAsync(FinalCarePostgresTests.PetUrl + "early-ready",
+            new { requestId, lyDo = "Khách đón sớm", maNhatKy = logId, maDichVuBo = new[] { 101, 102 } }))
+            r2.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            db.KhungGioDatLichSet.Single(x => x.Id == 2).SlotDaDat.Should().Be(0);
+            db.AuditLogSet.Count(x => x.HanhDong == "CARE_EARLY_READY").Should().Be(1);
+            db.NhanVienQuyenSet.RemoveRange(db.NhanVienQuyenSet.Where(x => x.NhanVienId == 200 && x.MaQuyen == "BOOKING_APPROVE"));
+            await db.SaveChangesAsync();
+        }
+
+        using var r3 = await desk.PostAsJsonAsync(FinalCarePostgresTests.PetUrl + "early-ready",
+            new { requestId, lyDo = "Khách đón sớm", maNhatKy = logId, maDichVuBo = new[] { 101, 102 } });
+        r3.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Theory]
+    [InlineData("missing_session")]
+    [InlineData("extra_session")]
+    [InlineData("includes_completed")]
+    public async Task C40_EarlyReadyMismatchedMaDichVuBo_Returns409AndNoMutation(string scenario)
+    {
+        using var host = CareTestSupport.Create(db => FinalCarePostgresTests.Hotel(db));
+        using var ktv = FinalCarePostgresTests.Client(host, 202);
+        using var desk = FinalCarePostgresTests.Client(host, 200);
+        var logId = await CreateEarlyProofAsync(ktv, [100]);
+
+        var dropIds = scenario switch
+        {
+            "missing_session" => new[] { 101 },
+            "extra_session" => new[] { 101, 102, 999 },
+            "includes_completed" => new[] { 100, 101, 102 },
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+        };
+
+        using var response = await desk.PostAsJsonAsync(FinalCarePostgresTests.PetUrl + "early-ready",
+            new { requestId = Guid.NewGuid(), lyDo = "Khách đón sớm", maNhatKy = logId, maDichVuBo = dropIds });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        db.ChiTietDonSet.Single(x => x.Id == 10).TrangThaiChamSoc.Should().Be(PetCareState.IN_PROGRESS);
+        db.DichVuTrongDonSet.Single(x => x.Id == 101).TrangThai.Should().Be(OrderServiceState.CHO_THUC_HIEN);
+    }
+
+    [Theory]
+    [InlineData(true, HttpStatusCode.Conflict)]
+    [InlineData(false, HttpStatusCode.OK)]
+    public async Task C44_EarlyReady_PartialCombo409_UnstartedComboCancelsComponents200(bool partialCombo, HttpStatusCode expected)
+    {
+        using var host = CareTestSupport.Create(db =>
+        {
+            FinalCarePostgresTests.Hotel(db, days: 2, multiple: false);
+            db.KhungGioDatLichSet.Add(new KhungGioDatLich
+            {
+                Id = 2, Ngay = new DateOnly(2026, 11, 21), CaLamViecId = 1,
+                MoNhanKhach = true, TongSlot = 10, TranPhut = 240, SlotDaDat = 1, PhutDaGiu = 90
+            });
+            db.ComboSet.Add(new Combo { Id = 1, TenCombo = "Combo Spa", IsActive = true });
+            db.DichVuSet.Add(new DichVu { Id = 2, TenDichVu = "Cắt tỉa", LoaiDichVu = "SPA", ThoiLuongPhut = 45, IsActive = true });
+            db.DichVuTrongDonSet.Add(new DichVuTrongDon
+            {
+                Id = 110, RequestId = Guid.NewGuid(), ChiTietDonId = 10, ComboId = 1, KhungGioId = 2,
+                TenSnapshot = "Combo Spa", ThoiLuongSnapshot = 90, GiaChot = 350000, SizeChot = SizeBand.M,
+                TrangThai = OrderServiceState.CHO_THUC_HIEN
+            });
+            db.ThanhPhanDichVuTrongDonSet.AddRange(
+                new ThanhPhanDichVuTrongDon { Id = 1, DichVuTrongDonId = 110, DichVuId = 1, TrangThai = OrderServiceState.CHO_THUC_HIEN },
+                new ThanhPhanDichVuTrongDon { Id = 2, DichVuTrongDonId = 110, DichVuId = 2, TrangThai = OrderServiceState.CHO_THUC_HIEN });
+            db.DonDatLichSet.Single().TongTamTinh = 1150000m;
+            db.SaveChanges();
+        });
+        using var ktv = FinalCarePostgresTests.Client(host, 202);
+        using var desk = FinalCarePostgresTests.Client(host, 200);
+        var logId = await CreateEarlyProofAsync(ktv, [100]);
+
+        if (partialCombo)
+        {
+            using var scope = host.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            db.ThanhPhanDichVuTrongDonSet.Single(x => x.Id == 1).TrangThai = OrderServiceState.HOAN_TAT;
+            await db.SaveChangesAsync();
+        }
+
+        using var response = await desk.PostAsJsonAsync(FinalCarePostgresTests.PetUrl + "early-ready",
+            new { requestId = Guid.NewGuid(), lyDo = "Khách đón sớm", maNhatKy = logId, maDichVuBo = new[] { 110 } });
+
+        response.StatusCode.Should().Be(expected);
+        if (expected == HttpStatusCode.OK)
+        {
+            using var scope = host.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            db.DichVuTrongDonSet.Single(x => x.Id == 110).TrangThai.Should().Be(OrderServiceState.HUY);
+            db.ThanhPhanDichVuTrongDonSet.Where(x => x.DichVuTrongDonId == 110)
+                .All(x => x.TrangThai == OrderServiceState.HUY).Should().BeTrue();
+            db.DonDatLichSet.Single().TongTamTinh.Should().Be(800000m);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.Conflict)]
+    public async Task C45_CheckoutDay_EarlyReadyAllowedWhenPendingSessionsExist_BlockedWhenNoneRemain(bool hasPending, HttpStatusCode expected)
+    {
+        using var host = CareTestSupport.Create(db => FinalCarePostgresTests.Hotel(db, days: 0, multiple: hasPending));
+        using var ktv = FinalCarePostgresTests.Client(host, 202);
+        using var desk = FinalCarePostgresTests.Client(host, 200);
+
+        if (!hasPending)
+        {
+            // On checkout day with 0 pending sessions after maDichVuDaLam -> E18 itself returns 409 (use normal READY)
+            using var form = new MultipartFormDataContent();
+            form.Add(new StringContent($$"""{"requestId":"{{Guid.NewGuid()}}","xacNhanHoanTatSom":true,"maDichVuDaLam":[100]}""", Encoding.UTF8, "application/json"), "payload");
+            var file = new ByteArrayContent(ValidPngBytes);
+            file.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            form.Add(file, "anh", "proof.png");
+            (await ktv.PostAsync(FinalCarePostgresTests.PetUrl + "care-logs", form)).StatusCode.Should().Be(expected);
+            return;
+        }
+
+        var logId = await CreateEarlyProofAsync(ktv, [100]);
+        using var response = await desk.PostAsJsonAsync(FinalCarePostgresTests.PetUrl + "early-ready",
+            new { requestId = Guid.NewGuid(), lyDo = "Khách bỏ buổi còn lại", maNhatKy = logId, maDichVuBo = new[] { 101, 102 } });
+        response.StatusCode.Should().Be(expected);
+    }
+
     private static readonly byte[] ValidPngBytes =
     [
         0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
@@ -71,7 +449,7 @@ public class CareActionsEndpointTests
         return form;
     }
 
-    private static void SeedCareScenario(
+    internal static void SeedCareScenario(
         PetSpaDbContext db,
         PetCareState petState = PetCareState.WAITING,
         BookingState bookingState = BookingState.IN_PROGRESS,

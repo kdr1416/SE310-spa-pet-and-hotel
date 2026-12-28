@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
+import { IS_MOCK_ENABLED } from "@/services/api/httpClient";
+import { hasExplicitGrant, resolveHomeRoute } from "@/utils/permissions";
 import CustomerLayout from "@/layouts/CustomerLayout.vue";
 import AppLayout from "@/layouts/AppLayout.vue";
 const routes = [
@@ -44,7 +46,7 @@ const routes = [
     component: AppLayout,
     meta: { requiresAuth: true },
     children: [
-      { path: "", redirect: "/staff/overview" },
+      { path: "", redirect: () => resolveHomeRoute(useAuthStore().user) },
       {
         path: "overview",
         component: () => import("@/views/staff/StaffOverviewView.vue"),
@@ -61,9 +63,19 @@ const routes = [
         meta: { capability: "BOOKING_READ", title: "Danh sách lịch hẹn" },
       },
       {
+        path: "room-calendar",
+        component: () => import("@/views/shared/RoomCalendarView.vue"),
+        meta: { grant: "BOOKING_APPROVE", title: "Lịch phòng" },
+      },
+      {
         path: "care-tasks",
         component: () => import("@/views/staff/StaffCareTasksView.vue"),
-        meta: { capability: "CARE_UPDATE", title: "Thực hiện dịch vụ" },
+        meta: { capability: "CARE_UPDATE", title: "Việc spa hôm nay" },
+      },
+      {
+        path: "reports",
+        component: () => import("@/views/admin/AdminReportsView.vue"),
+        meta: { capability: "REPORT_VIEW", title: "Báo cáo" },
       },
       {
         path: "settings",
@@ -89,15 +101,22 @@ const routes = [
         component: () => import("@/views/admin/AdminOverviewView.vue"),
         meta: { capability: "BOOKING_READ", title: "Tổng quan" },
       },
-      {
-        path: "dashboard",
-        component: () => import("@/views/admin/AdminDashboardView.vue"),
-        meta: { capability: "FINANCE_MANAGE", title: "Thống kê" },
-      },
+      IS_MOCK_ENABLED
+        ? {
+            path: "dashboard",
+            component: () => import("@/views/admin/AdminDashboardView.vue"),
+            meta: { capability: "FINANCE_MANAGE", title: "Thống kê" },
+          }
+        : { path: "dashboard", redirect: { path: "/admin/reports", query: { tab: "revenue" } } },
       {
         path: "bookings",
         component: () => import("@/views/admin/AdminBookingsView.vue"),
         meta: { capability: "BOOKING_MANAGE", title: "Lịch booking" },
+      },
+      {
+        path: "room-calendar",
+        component: () => import("@/views/shared/RoomCalendarView.vue"),
+        meta: { grant: "BOOKING_APPROVE", title: "Lịch phòng" },
       },
       {
         path: "staff-schedule",
@@ -112,7 +131,7 @@ const routes = [
       {
         path: "staff",
         component: () => import("@/views/admin/AdminStaffView.vue"),
-        meta: { capability: "STAFF_MANAGE", title: "Quản lý nhân viên" },
+        meta: { capability: "EMPLOYEE_PERMISSIONS_MANAGE", title: "Quản lý nhân viên" },
       },
       {
         path: "settings",
@@ -130,12 +149,31 @@ const routes = [
         meta: { capability: "REPORT_VIEW", title: "KPI nhân viên" },
       },
       {
+        path: "reports",
+        component: () => import("@/views/admin/AdminReportsView.vue"),
+        meta: { capability: "REPORT_VIEW", title: "Báo cáo" },
+      },
+      {
         path: "customer-risk",
         component: () => import("@/views/admin/AdminCustomerRiskView.vue"),
         meta: { capability: "CUSTOMER_RISK_MANAGE", title: "Khách cần lưu ý" },
       },
-      { path: "services", redirect: "/admin/finance" },
-      { path: "shifts-slots", redirect: "/admin/settings" },
+      {
+        path: "services",
+        component: () => import("@/views/admin/AdminServicesView.vue"),
+        meta: { capability: "SYSTEM_MANAGE", title: "Dịch vụ & combo" },
+      },
+      {
+        path: "shifts-slots",
+        component: () => import("@/views/admin/AdminShiftsSlotsView.vue"),
+        meta: { capability: "SYSTEM_MANAGE", title: "Ca & slot" },
+      },
+      {
+        path: "email-outbox",
+        name: "admin-email-outbox",
+        component: () => import("@/views/admin/AdminEmailOutboxView.vue"),
+        meta: { capability: "EMAIL_OUTBOX_MANAGE", title: "Hàng đợi email" },
+      },
     ],
   },
   {
@@ -153,17 +191,17 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore();
   await auth.initAuth();
   document.title = (to.meta.title || "PetSpa") + " · PetSpa & Hotel";
+  if (to.meta.requiresAuth && auth.sessionStatus === "unavailable") return true;
   if (to.meta.requiresAuth && !auth.isAuthenticated)
     return { path: "/login", query: { redirect: to.fullPath } };
-  const home = auth.isAdmin ? "/admin/overview"
-    : auth.can("BOOKING_READ") ? "/staff/overview"
-    : auth.can("CARE_UPDATE") ? "/staff/care-tasks"
-    : "/staff/settings";
+  const home = resolveHomeRoute(auth.user);
   if (to.meta.guestOnly && auth.isAuthenticated) return home;
   if (
     (to.meta.roles && !to.meta.roles.includes(auth.user?.vaiTro)) ||
-    (to.meta.capability && !auth.can(to.meta.capability))
+    (to.meta.capability && !auth.can(to.meta.capability)) ||
+    (to.meta.grant && !hasExplicitGrant(auth.user, to.meta.grant))
   )
-    return home;
+    // denied=1 lets AppLayout explain the redirect; home itself never gets it (no loop).
+    return to.path === home ? home : { path: home, query: { denied: "1" } };
 });
 export default router;

@@ -73,7 +73,7 @@ async function search() {
 }
 
 function selectCustomer(customer) {
-  emit("select", { soDienThoai: customer.soDienThoai ?? "" });
+  emit("select", { soDienThoai: customer.soDienThoai ?? "", maKhachHang: customer.maKhachHang });
 }
 
 function startEdit(pet) {

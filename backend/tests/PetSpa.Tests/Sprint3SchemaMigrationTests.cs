@@ -163,6 +163,75 @@ public class Sprint3SchemaMigrationTests
     }
 
     [Fact]
+    public async Task HotelDayStayMigration_UpDownUp_KeepsExistingBookingAndPrices()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync(PostgresTestDatabase.BeforeHotelDayStay);
+        await using var db = database.CreateContext();
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO khach_hang (id, ho_ten, so_dien_thoai, email) VALUES (1, 'Customer', '0901234567', '');
+            INSERT INTO thu_cung (id, khach_hang_id, ten_thu_cung, loai_pet, can_nang) VALUES (1, 1, 'Pet', 'CHO', 4.5);
+            INSERT INTO loai_phong (id, ten_phong, gia_moi_dem, so_luong_phong, is_active) VALUES (1, 'Room', 250000, 5, true);
+            INSERT INTO ca_lam_viec (id, ten_ca, gio_bat_dau, gio_ket_thuc, suc_chua_pet, tran_phut, is_active)
+            VALUES (1, 'Shift', '08:00', '12:00', 10, 240, true);
+            INSERT INTO khung_gio_dat_lich (id, ca_lam_viec_id, ngay, mo_nhan_khach, tong_slot, slot_da_dat, tran_phut, phut_da_giu)
+            VALUES (1, 1, '2026-12-11', true, 10, 0, 240, 0), (2, 1, '2026-12-13', true, 10, 0, 240, 0);
+            INSERT INTO don_dat_lich (id, request_id, fingerprint, tracking_code, trang_thai, ten_nguoi_dat,
+                so_dien_thoai_snapshot, email_snapshot, bat_dau_du_kien, ket_thuc_du_kien, moc_cuoi_ca,
+                tong_tam_tinh, chinh_sach_snapshot, khach_hang_id, khung_gio_id)
+            VALUES (1, '00000000-0000-0000-0000-000000000001', 'fixture', 'ABCDEFGH', 'CONFIRMED', 'Customer',
+                '0901234567', '', '2026-12-11T08:00:00+07', '2026-12-13T12:00:00+07', '2026-12-11T12:00:00+07',
+                500000, jsonb_build_object('cocHotel', true), 1, 1);
+            INSERT INTO chi_tiet_don (id, don_dat_lich_id, thu_cung_id, ten_pet_snapshot, can_nang_khai_bao, nhan_som,
+                loai_phong_id, gia_phong_cam_ket, so_dem_chot)
+            VALUES (1, 1, 1, 'Pet', 4.5, false, 1, 250000, 2);
+            """);
+        const string newColumns = """
+            SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public'
+              AND (table_name, column_name) IN (('don_dat_lich', 'ca_tra_id'),
+                ('chi_tiet_don', 'phi_cham_soc_moi_dem'), ('chi_tiet_don', 'viec_cham_soc'))
+            """;
+        // Every pre-existing column of the old rows, minus the three new ones.
+        const string oldRows = """
+            SELECT ((to_jsonb(d) - 'ca_tra_id')::text || (to_jsonb(c) - 'phi_cham_soc_moi_dem' - 'viec_cham_soc')::text)
+            FROM don_dat_lich d JOIN chi_tiet_don c ON c.don_dat_lich_id = d.id
+            """;
+        var before = await ScalarTextAsync(db, oldRows);
+        Assert.Equal(0, await ScalarAsync(db, newColumns));
+        var migrator = db.GetService<IMigrator>();
+
+        await migrator.MigrateAsync();
+        Assert.Equal(3, await ScalarAsync(db, newColumns));
+        Assert.Equal(1, await ScalarAsync(db, """
+            SELECT count(*) FROM don_dat_lich d JOIN chi_tiet_don c ON c.don_dat_lich_id = d.id
+            WHERE d.ca_tra_id IS NULL AND c.phi_cham_soc_moi_dem IS NULL AND c.viec_cham_soc IS NULL
+            """));
+        Assert.Equal(before, await ScalarTextAsync(db, oldRows));
+        Assert.False(db.Database.HasPendingModelChanges());
+
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE don_dat_lich SET ca_tra_id = 2;
+            UPDATE chi_tiet_don SET phi_cham_soc_moi_dem = 50000, viec_cham_soc = jsonb_build_object('viec', jsonb_build_array('AN_RIENG'));
+            """);
+        var missingShift = await Assert.ThrowsAsync<PostgresException>(() =>
+            db.Database.ExecuteSqlRawAsync("UPDATE don_dat_lich SET ca_tra_id = 999"));
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, missingShift.SqlState);
+        var usedShift = await Assert.ThrowsAsync<PostgresException>(() =>
+            db.Database.ExecuteSqlRawAsync("DELETE FROM khung_gio_dat_lich WHERE id = 2"));
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, usedShift.SqlState);
+        var negativeFee = await Assert.ThrowsAsync<PostgresException>(() =>
+            db.Database.ExecuteSqlRawAsync("UPDATE chi_tiet_don SET phi_cham_soc_moi_dem = -1"));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, negativeFee.SqlState);
+
+        await migrator.MigrateAsync(PostgresTestDatabase.BeforeHotelDayStay);
+        Assert.Equal(0, await ScalarAsync(db, newColumns));
+        Assert.Equal(before, await ScalarTextAsync(db, oldRows));
+
+        await migrator.MigrateAsync();
+        Assert.Equal(3, await ScalarAsync(db, newColumns));
+        Assert.Equal(before, await ScalarTextAsync(db, oldRows));
+    }
+
+    [Fact]
     public async Task Outbox_EnforcesDedupeAndPendingCoalescing_AndRestrictsDeletes()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();

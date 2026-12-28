@@ -86,7 +86,7 @@ describe("Cụm 2 components — Combo Care & CustomerLookupPanel", () => {
     await flushPromises();
 
     await wrapper.get('[data-testid="open-10"]').trigger("click");
-    expect(wrapper.get('[data-testid="action"] option[value="READY"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.get('[data-testid="act-ready-10"]').attributes("disabled")).toBeDefined();
     expect(wrapper.find('[data-testid="ready-blocked-hint"]').exists()).toBe(true);
 
     await wrapper.get('[data-testid="complete-comp-31"]').trigger("click");
@@ -95,11 +95,14 @@ describe("Cụm 2 components — Combo Care & CustomerLookupPanel", () => {
     expect(api.completeComboComponent).toHaveBeenCalledWith(
       expect.objectContaining({ maDichVuTrongDon: 20, maThanhPhan: 31, requestId: expect.any(String) }),
     );
-    expect(wrapper.get('[data-testid="action"] option[value="READY"]').attributes("disabled")).toBeUndefined();
+    expect(wrapper.get('[data-testid="act-ready-10"]').attributes("disabled")).toBeUndefined();
     wrapper.unmount();
   });
 
-  it("shows complete-extra button only for laPhatSinh services, not regular Spa services", async () => {
+  it("shows ngay/tenCa and allows completing both regular and extra single services via E21", async ({ onTestFinished }) => {
+    vi.useFakeTimers({toFake:["Date"]});
+    vi.setSystemTime(new Date("2026-12-27T00:00:00Z"));
+    onTestFinished(()=>vi.useRealTimers());
     const pet = {
       maChiTietDon: 11,
       tenThuCung: "Mun",
@@ -113,6 +116,8 @@ describe("Cụm 2 components — Combo Care & CustomerLookupPanel", () => {
           tenDichVu: "Tắm cơ bản",
           trangThai: "CHO_THUC_HIEN",
           laPhatSinh: false,
+          ngay: "2026-12-26",
+          tenCa: "Ca sáng",
           thanhPhan: [],
         },
         {
@@ -120,6 +125,8 @@ describe("Cụm 2 components — Combo Care & CustomerLookupPanel", () => {
           tenDichVu: "Gỡ rối phát sinh",
           trangThai: "CHO_THUC_HIEN",
           laPhatSinh: true,
+          ngay: "2026-12-26",
+          tenCa: "Ca chiều",
           thanhPhan: [],
         },
       ],
@@ -134,14 +141,60 @@ describe("Cụm 2 components — Combo Care & CustomerLookupPanel", () => {
     await flushPromises();
     await wrapper.get('[data-testid="open-11"]').trigger("click");
 
-    expect(wrapper.find('[data-testid="complete-extra-201"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain("26/12");
+    expect(wrapper.text()).toContain("Ca sáng");
+    expect(wrapper.text()).toContain("Ca chiều");
+    expect(wrapper.find('[data-testid="complete-extra-201"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="complete-extra-202"]').exists()).toBe(true);
 
-    await wrapper.get('[data-testid="complete-extra-202"]').trigger("click");
+    await wrapper.get('[data-testid="complete-extra-201"]').trigger("click");
     await flushPromises();
     expect(api.actExtraService).toHaveBeenCalledWith(
-      expect.objectContaining({ maDichVuTrongDon: 202, hanhDong: "COMPLETE" }),
+      expect.objectContaining({ maDichVuTrongDon: 201, hanhDong: "COMPLETE" }),
     );
+    wrapper.unmount();
+  });
+
+  it("shows exact server message when READY returns 409 conflict", async () => {
+    const pet = {
+      maChiTietDon: 12,
+      tenThuCung: "Bơ",
+      trangThai: "IN_PROGRESS",
+      canNangChot: 6,
+      tenNhanVienPhuTrach: "Staff1",
+      nhatKy: [],
+      dichVu: [
+        {
+          maDichVuTrongDon: 301,
+          tenDichVu: "Tắm",
+          trangThai: "HOAN_TAT",
+          laPhatSinh: false,
+          ngay: "2026-12-26",
+          tenCa: "Ca sáng",
+          thanhPhan: [],
+        },
+      ],
+    };
+    api.listCareTasks.mockResolvedValue({
+      success: true,
+      data: { items: [pet], trang: 1, kichThuocTrang: 20, tongSo: 1 },
+    });
+    api.performCareAction.mockRejectedValueOnce({
+      errorCode: "INVALID_TRANSITION",
+      message: "Còn buổi ở ca khác chưa hoàn tất: Tắm ca chiều.",
+    });
+
+    const wrapper = mount(LiveSpaCareTasks, { global: { plugins: [pinia] } });
+    await flushPromises();
+    await wrapper.get('[data-testid="open-12"]').trigger("click");
+
+    await wrapper.get('[data-testid="act-ready-12"]').trigger("click");
+    await wrapper.get('[data-testid="photo-exception-toggle"]').trigger("click");
+    await wrapper.get('[data-testid="photo-exception-id"]').setValue("99");
+    await wrapper.get('[data-testid="action-form"]').trigger("submit");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Còn buổi ở ca khác chưa hoàn tất: Tắm ca chiều.");
     wrapper.unmount();
   });
 

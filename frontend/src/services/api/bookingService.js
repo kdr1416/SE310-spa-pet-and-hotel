@@ -2,6 +2,8 @@ import { service, callOperation } from "./operationClient";
 export const bookingService = service(
   [
     "getWorkspace",
+    "getHotelStays",
+    "getRoomCalendar",
     "getAssignmentCandidates",
     "listCareTasks",
     "checkInPet",
@@ -23,8 +25,10 @@ export const bookingService = service(
     "actExtraService",
     "cancelBookingPet",
     "earlyHandoverPet",
+    "earlyReadyPet",
     "returnCancelledPet",
     "lookupBooking",
+    "cancelBooking",
     "reviewBooking",
     "updateBooking",
     "checkIn",

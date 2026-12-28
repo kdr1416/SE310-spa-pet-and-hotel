@@ -34,7 +34,7 @@
       </div>
     </form>
 
-    <form v-if="!lockedByInvoice" data-testid="create-fee-form" class="grid gap-3 sm:grid-cols-2" @submit.prevent="submitCreate">
+    <form v-if="!lockedByInvoice && canCreateFee" data-testid="create-fee-form" class="grid gap-3 sm:grid-cols-2" @submit.prevent="submitCreate">
       <label class="label">Tên phụ phí *<input v-model="createForm.tenPhuPhi" data-testid="fee-name" class="field" maxlength="150" required :disabled="busy" /></label>
       <label class="label">Số tiền (VND) *<input v-model.number="createForm.soTien" data-testid="fee-amount" type="number" min="1" step="1" class="field" required :disabled="busy" /></label>
       <label class="label">Áp dụng cho thú cưng (tùy chọn)
@@ -67,6 +67,8 @@ const { busy: editBusy, uncertain: editUncertain } = editCmd;
 const { busy: cancelBusy, uncertain: cancelUncertain } = cancelCmd;
 const busy = computed(() => createBusy.value || editBusy.value || cancelBusy.value || createUncertain.value || editUncertain.value || cancelUncertain.value);
 const lockedByInvoice = computed(() => Boolean(props.booking.hoaDon && props.booking.hoaDon.trangThai !== "REVOKED"));
+// Mirrors ExtraChargeService.CreateFeeAsync: surcharges are only accepted on CONFIRMED/IN_PROGRESS bookings.
+const canCreateFee = computed(() => ["CONFIRMED", "IN_PROGRESS"].includes(props.booking.trangThai));
 const fees = computed(() => Array.isArray(props.booking.phuPhi) ? props.booking.phuPhi : []);
 
 const error = ref(""), message = ref("");

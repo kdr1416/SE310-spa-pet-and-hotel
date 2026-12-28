@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Api.Data;
 using PetSpa.Core.DTOs.Booking;
@@ -11,7 +10,7 @@ namespace PetSpa.Api.Services.Booking;
 
 public sealed record BookingProofScope(int? CustomerId, Dictionary<int, ThuCung> Pets, int[] ChallengeIds);
 
-public sealed class BookingProofService(PetSpaDbContext db)
+public sealed class BookingProofService(PetSpaDbContext db, TimeProvider? clock = null)
 {
     public async Task<BookingProofScope?> ResolveAsync(
         BookingCreate request, bool lockChallenges, CancellationToken cancellationToken, bool isInternal = false)
@@ -43,21 +42,13 @@ public sealed class BookingProofService(PetSpaDbContext db)
             return new BookingProofScope(null, [], []);
         }
 
-        var settings = await db.CauHinhHeThongSet.Where(setting => setting.Khoa == "EXTENSION_SETTINGS")
-            .Select(setting => setting.GiaTri).SingleOrDefaultAsync(cancellationToken);
-        var otpRequired = false;
-        if (settings is not null)
-        {
-            using var flags = JsonDocument.Parse(settings);
-            if (flags.RootElement.ValueKind != JsonValueKind.Object)
-                return null;
-            if (flags.RootElement.TryGetProperty("otpEmail", out var option))
-            {
-                if (option.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                    return null;
-                otpRequired = option.GetBoolean();
-            }
-        }
+        var otpMode = await OtpEmailSetting.ReadAsync(db, cancellationToken);
+        if (otpMode == OtpEmailMode.Invalid)
+            return null;
+        var otpRequired = otpMode == OtpEmailMode.On;
+        // A pet proof only exists while OTP is on; one issued before it was turned off must not be honoured.
+        if (!otpRequired && request.PetProof is not null)
+            return null;
 
         var existingPetIds = request.ThuCung.Where(pet => pet.MaThuCung.HasValue)
             .Select(pet => pet.MaThuCung!.Value).ToList();
@@ -76,7 +67,7 @@ public sealed class BookingProofService(PetSpaDbContext db)
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"SELECT 1 FROM otp_challenge WHERE proof_digest = ANY({digests.ToArray()}) ORDER BY id FOR UPDATE", cancellationToken);
 
-        var now = DateTimeOffset.UtcNow;
+        var now = (clock ?? TimeProvider.System).GetUtcNow();
         var email = request.LienHe.Email.ToLowerInvariant();
         var challenges = await db.OtpChallengeSet.AsNoTracking()
             .Where(challenge => challenge.ProofDigest != null && digests.Contains(challenge.ProofDigest)

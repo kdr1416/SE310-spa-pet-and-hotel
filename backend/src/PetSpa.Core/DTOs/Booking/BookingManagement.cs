@@ -36,7 +36,7 @@ public sealed record Acknowledged(bool DaTiepNhan = true, string ThongBao = "Th√
 
 public sealed record PageBooking(IReadOnlyList<BookingResponse> Items, int Trang, int KichThuocTrang, int TongSo);
 
-public sealed record InternalPageBooking(IReadOnlyList<InternalBookingResponse> Items, int Trang, int KichThuocTrang, int TongSo);
+public sealed record InternalPageBooking(IReadOnlyList<InternalBookingListItem> Items, int Trang, int KichThuocTrang, int TongSo);
 
 public sealed record TrackingResponse(
     int MaDon,
@@ -48,4 +48,11 @@ public sealed record TrackingResponse(
     IReadOnlyList<BookingPet> ThuCung,
     InvoiceResponseDto? HoaDon,
     DepositDto? TienCoc,
-    IReadOnlyList<string> HanhDongChoPhep);
+    IReadOnlyList<string> HanhDongChoPhep,
+    int? MaKhungGioTra = null,
+    string? TenCaTra = null,
+    string? LyDoKhongTheHuy = null,
+    IReadOnlyList<EstimateLine>? ChiTietTamTinh = null);
+
+public sealed record EstimateLine(
+    int? MaChiTietDon, int? MaDichVuTrongDon, string TenKhoan, int SoLuong, decimal DonGia, decimal ThanhTien);

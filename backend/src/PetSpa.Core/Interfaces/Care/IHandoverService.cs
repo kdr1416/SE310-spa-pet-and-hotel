@@ -31,7 +31,7 @@ public interface IHandoverService
     Task<HandoverResult> ReturnCancelledPetAsync(
         int chiTietDonId,
         int actorId,
-        BookingCommand request,
+        ReturnCancelledRequest request,
         string traceId,
         CancellationToken cancellationToken = default);
 }

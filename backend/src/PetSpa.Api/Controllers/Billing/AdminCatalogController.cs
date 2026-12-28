@@ -11,6 +11,16 @@ namespace PetSpa.Api.Controllers.Billing;
 public sealed class AdminCatalogController(ICatalogService catalogService) : ControllerBase
 {
     /// <summary>
+    /// E30r (S3-C4a): Catalog quản trị, gồm cả mục đã tắt
+    /// </summary>
+    [HttpGet("/api/admin/catalog")]
+    public async Task<IActionResult> GetAdminCatalog(CancellationToken ct)
+    {
+        if (!TryActor(out var actorId)) return Unauthenticated();
+        return Respond(await catalogService.GetAdminCatalogAsync(actorId, ct));
+    }
+
+    /// <summary>
     /// E30a: Tạo dịch vụ mới kèm bảng giá 4 size
     /// </summary>
     [HttpPost("/api/admin/services")]

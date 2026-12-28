@@ -12,6 +12,10 @@ public sealed record EnqueueEmailRequest(string Loai, int? DonDatLichId = null)
     public DateTimeOffset? BatDauMoi { get; init; }
     public DateTimeOffset? KetThucMoi { get; init; }
     public IReadOnlyList<int>? DanhSachMaDon { get; init; }
+    // OTP_CHALLENGE only: the recipient is the OTP address, not a booking snapshot; the code itself is never carried.
+    public Guid? ChallengeId { get; init; }
+    public string? MucDich { get; init; }
+    public string? Recipient { get; init; }
 }
 
 public sealed record EmailOutboxPayload
@@ -22,4 +26,6 @@ public sealed record EmailOutboxPayload
     public DateTimeOffset? BatDauMoi { get; init; }
     public DateTimeOffset? KetThucMoi { get; init; }
     public IReadOnlyList<int>? DanhSachMaDon { get; init; }
+    public Guid? ChallengeId { get; init; }
+    public string? MucDich { get; init; }
 }

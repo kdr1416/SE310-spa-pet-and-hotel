@@ -24,6 +24,222 @@ namespace PetSpa.Tests.Care;
 
 public class HandoverEndpointTests
 {
+    [Fact]
+    public async Task E49_DefaultAndFalseReplayButEarlyReturnCannotReuseSnapshot()
+    {
+        var clock = new CareTestSupport.Clock(CareTestSupport.Now);
+        using var factory = CareTestSupport.Create(db =>
+        {
+            SeedHandoverScenario(db, PetCareState.CANCELLED);
+            var adminNoGrant = new NhanVien
+            {
+                Id = 303, TenDangNhap = "admin_nogrant", TenNhanVien = "Admin Thiếu Quyền",
+                VaiTro = Role.ADMIN, IsActive = true
+            };
+            adminNoGrant.MatKhauHash = new PasswordHasher<NhanVien>().HashPassword(adminNoGrant, "Password123@");
+            var inactiveAdmin = new NhanVien
+            {
+                Id = 304, TenDangNhap = "admin_inactive", TenNhanVien = "Admin Ngưng Hoạt Động",
+                VaiTro = Role.ADMIN, IsActive = false
+            };
+            inactiveAdmin.MatKhauHash = new PasswordHasher<NhanVien>().HashPassword(inactiveAdmin, "Password123@");
+            db.NhanVienSet.AddRange(adminNoGrant, inactiveAdmin);
+            db.NhanVienQuyenSet.Add(new NhanVienQuyen
+            {
+                NhanVienId = inactiveAdmin.Id, MaQuyen = "PET_HANDOVER",
+                CapBoiId = 300, CapAt = CareTestSupport.Now
+            });
+        }, clock: clock);
+        using var client = factory.CreateClient();
+        const string url = "/api/internal/booking-pets/10/return-cancelled";
+        var requestId = Guid.NewGuid();
+        var early = new { requestId, traTruocQuyetToan = true, lyDo = "Khách cần về" };
+
+        static async Task AssertErrorAsync(HttpResponseMessage response, HttpStatusCode expectedStatus, string expectedCode)
+        {
+            response.StatusCode.Should().Be(expectedStatus);
+            var body = await response.Content.ReadFromJsonAsync<ApiResponse<BookingPet>>();
+            body.Should().NotBeNull();
+            body!.Success.Should().BeFalse();
+            body.ErrorCode.Should().Be(expectedCode);
+            body.Data.Should().BeNull();
+        }
+
+        (await client.PostAsJsonAsync(url, early)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        void Login(int id, Role role) => client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", GenerateJwtFor(new NhanVien { Id = id, TenDangNhap = $"user{id}", VaiTro = role }));
+
+        Login(301, Role.STAFF);
+        await AssertErrorAsync(await client.PostAsJsonAsync(url, early), HttpStatusCode.Forbidden, "FORBIDDEN");
+        Login(302, Role.ADMIN); // STAFF in DB with forged ADMIN claim lacks PET_HANDOVER and DB ADMIN role.
+        await AssertErrorAsync(await client.PostAsJsonAsync(url, early), HttpStatusCode.Forbidden, "FORBIDDEN");
+        Login(303, Role.ADMIN); // Active DB ADMIN without PET_HANDOVER grant must still be rejected.
+        await AssertErrorAsync(await client.PostAsJsonAsync(url, early), HttpStatusCode.Forbidden, "FORBIDDEN");
+        Login(304, Role.ADMIN); // Inactive DB ADMIN with PET_HANDOVER grant must be rejected.
+        await AssertErrorAsync(await client.PostAsJsonAsync(url, early), HttpStatusCode.Forbidden, "FORBIDDEN");
+
+        Login(300, Role.ADMIN);
+        await AssertErrorAsync(await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = true, lyDo = "" }), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
+        await AssertErrorAsync(await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = true, lyDo = "  " }), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
+        await AssertErrorAsync(await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = true, lyDo = new string('x', 1001) }), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
+        await AssertErrorAsync(await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = true }), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
+        await AssertErrorAsync(await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = false, lyDo = "   " }), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
+        await AssertErrorAsync(await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = false, lyDo = new string('x', 1001) }), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
+        await AssertErrorAsync(await client.PostAsJsonAsync(url, new { requestId, lyDo = (string?)null }), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
+        await AssertErrorAsync(await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = (bool?)null }), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
+        await AssertErrorAsync(await client.PostAsJsonAsync(url, new { requestId, extra = 1 }), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
+        await AssertErrorAsync(await client.PostAsJsonAsync(url, new { requestId = Guid.Empty }), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
+        await AssertErrorAsync(await client.PostAsJsonAsync("/api/internal/booking-pets/0/return-cancelled", new { requestId }), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        (await db.ChiTietDonSet.AsNoTracking().SingleAsync()).TraLaiAt.Should().BeNull();
+        (await db.AuditLogSet.AsNoTracking().CountAsync()).Should().Be(0);
+
+        var firstResp = await client.PostAsJsonAsync(url, new { requestId });
+        firstResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var firstBody = await firstResp.Content.ReadFromJsonAsync<ApiResponse<BookingPet>>();
+        firstBody!.Data!.TraLaiAt.Should().Be(CareTestSupport.Now);
+
+        clock.UtcNow = clock.UtcNow.AddMinutes(10);
+        var replayResp = await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = false });
+        replayResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var replayBody = await replayResp.Content.ReadFromJsonAsync<ApiResponse<BookingPet>>();
+        replayBody!.Data!.TraLaiAt.Should().Be(CareTestSupport.Now);
+
+        await AssertErrorAsync(
+            await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = false, lyDo = "Đổi lý do" }),
+            HttpStatusCode.Conflict, "IDEMPOTENCY_CONFLICT");
+        await AssertErrorAsync(
+            await client.PostAsJsonAsync(url, early),
+            HttpStatusCode.Conflict, "IDEMPOTENCY_CONFLICT");
+
+        var audits = await db.AuditLogSet.AsNoTracking().Where(a => a.RequestId == requestId).ToListAsync();
+        audits.Should().ContainSingle();
+        audits[0].HanhDong.Should().Be("PET_RETURN_CANCELLED");
+    }
+
+    [Fact]
+    public async Task E49_TraTruocQuyetToanTrue_SucceedsWithAuditDebt_KeepsInProgress_AndChecksRoleOnReplay()
+    {
+        var clock = new CareTestSupport.Clock(CareTestSupport.Now);
+        using var factory = CareTestSupport.Create(db =>
+        {
+            SeedHandoverScenario(db, PetCareState.CANCELLED);
+            var booking = db.DonDatLichSet.Single();
+            booking.TongTamTinh = 500_000m;
+            var deposit = new TienCoc
+            {
+                DonDatLichId = booking.Id,
+                CoSoTinhSnapshot = 500_000m,
+                TyLe = 0.30m,
+                SoTienYeuCau = 150_000m,
+                HetHanAt = CareTestSupport.Now.AddMinutes(30),
+                TrangThaiYeuCau = DepositRequestState.DA_DAP_UNG,
+                CreatedAt = CareTestSupport.Now,
+                UpdatedAt = CareTestSupport.Now
+            };
+            db.TienCocSet.Add(deposit);
+            db.SaveChanges();
+            db.GiaoDichThuSet.Add(new GiaoDichThu
+            {
+                RequestId = Guid.NewGuid(),
+                TienCocId = deposit.Id,
+                SoTien = 150_000m,
+                PhuongThuc = PaymentMethod.CASH,
+                GiaoDichAt = CareTestSupport.Now,
+                XacNhanAt = CareTestSupport.Now,
+                XacNhanBoiId = 300,
+                CreatedAt = CareTestSupport.Now,
+                UpdatedAt = CareTestSupport.Now
+            });
+            var invoice = db.HoaDonSet.Single();
+            invoice.TrangThai = InvoiceState.UNPAID;
+            invoice.TongTien = 500_000m;
+            invoice.CocKhauTru = 150_000m;
+            invoice.ConPhaiTra = 350_000m;
+            invoice.PaidAt = null;
+            db.SaveChanges();
+        }, clock: clock);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            GenerateJwtFor(new NhanVien { Id = 300, TenDangNhap = "user300", VaiTro = Role.ADMIN }));
+
+        const string url = "/api/internal/booking-pets/10/return-cancelled";
+
+        // false when unpaid & TongTamTinh > 0 -> 409
+        var falseResp = await client.PostAsJsonAsync(url, new { requestId = Guid.NewGuid(), traTruocQuyetToan = false });
+        falseResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // true with Admin + PET_HANDOVER + reason -> 200, keeps IN_PROGRESS, audits debt 350000
+        var reqId = Guid.NewGuid();
+        var reason = new string('x', 1000); // longest accepted reason
+        var trueResp = await client.PostAsJsonAsync(url, new { requestId = reqId, traTruocQuyetToan = true, lyDo = reason });
+        trueResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await trueResp.Content.ReadFromJsonAsync<ApiResponse<BookingPet>>();
+        body!.Data!.TrangThai.Should().Be("CANCELLED");
+        body.Data.TraLaiAt.Should().Be(CareTestSupport.Now);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            var booking = await db.DonDatLichSet.SingleAsync();
+            booking.TrangThai.Should().Be(BookingState.IN_PROGRESS);
+            var audit = await db.AuditLogSet.SingleAsync(a => a.RequestId == reqId);
+            audit.LyDo.Should().Be(reason);
+            audit.Sau.Should().Contain("350000");
+        }
+
+        // Second return with new key -> 409 (can only return once)
+        var secondResp = await client.PostAsJsonAsync(url, new { requestId = Guid.NewGuid(), traTruocQuyetToan = true, lyDo = "Trả lại" });
+        secondResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Demote role to STAFF (still has PET_HANDOVER) before replay -> 403
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            var admin = await db.NhanVienSet.SingleAsync(n => n.Id == 300);
+            admin.VaiTro = Role.STAFF;
+            await db.SaveChangesAsync();
+        }
+        var replayAfterDemote = await client.PostAsJsonAsync(url, new { requestId = reqId, traTruocQuyetToan = true, lyDo = reason });
+        replayAfterDemote.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task E49_FalseWithReason_TrimsFingerprintForReplayAndRejectsChangedReason()
+    {
+        var clock = new CareTestSupport.Clock(CareTestSupport.Now);
+        using var factory = CareTestSupport.Create(db => SeedHandoverScenario(db, PetCareState.CANCELLED), clock: clock);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", GenerateJwtFor(new NhanVien { Id = 301, TenDangNhap = "staff1", VaiTro = Role.STAFF }));
+
+        const string url = "/api/internal/booking-pets/10/return-cancelled";
+        var requestId = Guid.NewGuid();
+
+        var first = await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = false, lyDo = "  Khách đến đón  " });
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        clock.UtcNow = clock.UtcNow.AddMinutes(5);
+        var replay = await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = false, lyDo = "Khách đến đón" });
+        replay.StatusCode.Should().Be(HttpStatusCode.OK);
+        var replayBody = await replay.Content.ReadFromJsonAsync<ApiResponse<BookingPet>>();
+        replayBody!.Data!.TraLaiAt.Should().Be(CareTestSupport.Now);
+
+        var conflict = await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = false, lyDo = "Lý do khác" });
+        conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await conflict.Content.ReadFromJsonAsync<ApiResponse<BookingPet>>()!)!.ErrorCode.Should().Be("IDEMPOTENCY_CONFLICT");
+
+        var omitReasonConflict = await client.PostAsJsonAsync(url, new { requestId, traTruocQuyetToan = false });
+        omitReasonConflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await omitReasonConflict.Content.ReadFromJsonAsync<ApiResponse<BookingPet>>()!)!.ErrorCode.Should().Be("IDEMPOTENCY_CONFLICT");
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        (await db.AuditLogSet.CountAsync(a => a.HanhDong == "PET_RETURN_CANCELLED" && a.RequestId == requestId)).Should().Be(1);
+    }
+
     private static string GenerateJwtFor(NhanVien nhanVien)
     {
         var config = new ConfigurationBuilder()

@@ -766,5 +766,209 @@ public sealed class CustomerRiskContractTests
         }
         Visit(json);
     }
+
+    [Fact]
+    public async Task Bug6C01_DuplicatePhonePublicBooking_ResolvesWarningAcrossE05E06E10aE10bE38_AndExposesMocCuoiCa()
+    {
+        await using var fixture = await FoundationTestSupport.CreateAsync(Now);
+        var scenario = await PublicScenario(fixture, CustomerRiskLevel.WARNING);
+        await using var host = GatedHost(fixture, new RiskGate(GateMode.BeforeEarlyBlocked));
+        using var publicClient = host.CreateClient();
+        using var admin = await AdminClient(fixture, host);
+
+        // Public E04 with same phone & different name/email creates a new NONE KhachHang row
+        var publicReq = Payload(scenario) with { LienHe = new Contact("Khách Trùng SĐT", scenario.Phone, "dup-smoke@example.test") };
+        using var publicRes = await SendBooking(publicClient, "/api/bookings", publicReq);
+        var publicJson = await ReadJson(publicRes, HttpStatusCode.Created);
+        AssertPublicPrivacy(publicJson);
+        var bookingId = publicJson.GetProperty("data").GetProperty("maDon").GetInt32();
+
+        int petId;
+        await using (var db = fixture.Database.CreateContext())
+        {
+            var booking = await db.DonDatLichSet.Include(x => x.ChiTietDonDonDatLichItems).SingleAsync(x => x.Id == bookingId);
+            Assert.NotEqual(scenario.CustomerId, booking.KhachHangId);
+            booking.TrangThai = BookingState.IN_PROGRESS;
+            var pet = Assert.Single(booking.ChiTietDonDonDatLichItems);
+            pet.TrangThaiChamSoc = PetCareState.WAITING;
+            pet.NhanVienId = await db.NhanVienSet.Where(x => x.TenDangNhap == "admin").Select(x => x.Id).SingleAsync();
+            petId = pet.Id;
+            await db.SaveChangesAsync();
+        }
+
+        var lookupItems = (await GetJson(admin, "/api/internal/customers/lookup?soDienThoai=" + scenario.Phone))
+            .GetProperty("data").EnumerateArray().ToArray();
+        Assert.Equal(2, lookupItems.Length);
+        foreach (var item in lookupItems) AssertBadge(item, CustomerRiskLevel.WARNING);
+
+        var e10a = (await GetJson(admin, "/api/internal/bookings?trangThai=IN_PROGRESS"))
+            .GetProperty("data").GetProperty("items").EnumerateArray()
+            .Single(x => x.GetProperty("maDon").GetInt32() == bookingId);
+        AssertBadge(e10a, CustomerRiskLevel.WARNING);
+        Assert.True(e10a.TryGetProperty("mocCuoiCa", out var mocA) && mocA.ValueKind == JsonValueKind.String);
+
+        var e10b = (await GetJson(admin, $"/api/internal/bookings/{bookingId}")).GetProperty("data");
+        AssertBadge(e10b, CustomerRiskLevel.WARNING);
+        Assert.True(e10b.TryGetProperty("mocCuoiCa", out var mocB) && mocB.ValueKind == JsonValueKind.String);
+
+        var e38 = (await GetJson(admin, "/api/internal/care-tasks"))
+            .GetProperty("data").GetProperty("items").EnumerateArray()
+            .Single(x => x.GetProperty("maChiTietDon").GetInt32() == petId);
+        AssertBadge(e38, CustomerRiskLevel.WARNING);
+
+        var internalReq = Payload(scenario);
+        using var e05Res = await SendBooking(admin, "/api/internal/bookings", internalReq);
+        var e05Data = (await ReadJson(e05Res, HttpStatusCode.Created)).GetProperty("data");
+        AssertBadge(e05Data, CustomerRiskLevel.WARNING);
+        Assert.True(e05Data.TryGetProperty("mocCuoiCa", out var moc05) && moc05.ValueKind == JsonValueKind.String);
+    }
+
+    [Fact]
+    public async Task E67_E68_PhoneGroupingAndSync_RespectsPrecedence_ExcludesFlaggedFromSuggested_AndReplaysAfterSoftDelete()
+    {
+        await using var fixture = await FoundationTestSupport.CreateAsync(Now);
+        var phoneFlagged = "0903331111";
+        var khWarn = await AddCustomer(fixture, CustomerRiskLevel.WARNING, phoneFlagged);
+        var khBlock = await AddCustomer(fixture, CustomerRiskLevel.BLOCKED, phoneFlagged);
+        var khSiblingNone = await AddCustomer(fixture, CustomerRiskLevel.NONE, phoneFlagged);
+
+        var phoneSuggested = "0903332222";
+        var khSug1 = await AddCustomer(fixture, CustomerRiskLevel.NONE, phoneSuggested);
+        var khSug2 = await AddCustomer(fixture, CustomerRiskLevel.NONE, phoneSuggested);
+        await AddViolation(fixture, khSug1.Id, new DateOnly(2035, 1, 14), CancellationType.NO_SHOW);
+        await AddViolation(fixture, khSug2.Id, new DateOnly(2035, 1, 13), CancellationType.NO_SHOW);
+        await AddViolation(fixture, khSiblingNone.Id, new DateOnly(2035, 1, 12), CancellationType.NO_SHOW);
+        await AddViolation(fixture, khSiblingNone.Id, new DateOnly(2035, 1, 11), CancellationType.NO_SHOW);
+
+        using var client = await fixture.AdminClientAsync();
+        var flaggedData = (await GetJson(client, "/api/admin/customers/risk?loai=FLAGGED")).GetProperty("data");
+        Assert.Equal(1, flaggedData.GetProperty("tongSo").GetInt32());
+        var repFlagged = Assert.Single(flaggedData.GetProperty("items").EnumerateArray());
+        Assert.Equal(khBlock.Id, repFlagged.GetProperty("maKhachHang").GetInt32());
+        Assert.Equal("BLOCKED", repFlagged.GetProperty("muc").GetString());
+        Assert.Equal(2, repFlagged.GetProperty("soNoShow90").GetInt32());
+
+        var suggestedData = (await GetJson(client, "/api/admin/customers/risk?loai=SUGGESTED")).GetProperty("data");
+        Assert.Equal(1, suggestedData.GetProperty("tongSo").GetInt32());
+        var repSug = Assert.Single(suggestedData.GetProperty("items").EnumerateArray());
+        Assert.Equal(khSug1.Id, repSug.GetProperty("maKhachHang").GetInt32());
+        Assert.Equal(2, repSug.GetProperty("soNoShow90").GetInt32());
+
+        // Clear via sibling NONE row khSiblingNone -> syncs all 3 rows, writes 1 AuditLog with Truoc.muc == BLOCKED
+        var clearReq = Flag("NONE");
+        using var clearRes = await client.PutAsJsonAsync($"/api/admin/customers/{khSiblingNone.Id}/risk-flag", clearReq);
+        await ReadJson(clearRes, HttpStatusCode.OK);
+        await using (var db = fixture.Database.CreateContext())
+        {
+            var rows = await db.KhachHangSet.Where(x => x.SoDienThoai == phoneFlagged).ToListAsync();
+            Assert.Equal(3, rows.Count);
+            Assert.All(rows, r => Assert.Equal(CustomerRiskLevel.NONE, r.MucCanhBao));
+            var audit = await db.AuditLogSet.SingleAsync(x => x.HanhDong == "CUSTOMER_RISK_SET" && x.RequestId == clearReq.RequestId);
+            Assert.Equal("BLOCKED", JsonDocument.Parse(audit.Truoc!).RootElement.GetProperty("muc").GetString());
+            Assert.Equal("NONE", JsonDocument.Parse(audit.Sau!).RootElement.GetProperty("muc").GetString());
+            rows.Single(r => r.Id == khSiblingNone.Id).DeletedAt = Now.AddMinutes(5);
+            await db.SaveChangesAsync();
+        }
+
+        // Replay after soft-delete still returns 200 OK without new AuditLog
+        using var replayRes = await client.PutAsJsonAsync($"/api/admin/customers/{khSiblingNone.Id}/risk-flag", clearReq);
+        await ReadJson(replayRes, HttpStatusCode.OK);
+        await AssertAuditCount(fixture, khSiblingNone.Id, 1);
+
+        // Empty RequestId -> 400
+        using var emptyReqRes = await client.PutAsJsonAsync($"/api/admin/customers/{khWarn.Id}/risk-flag",
+            new CustomerRiskFlagUpdateRequest { RequestId = Guid.Empty, Muc = "WARNING", LyDo = Sentinel });
+        Assert.Equal("VALIDATION_FAILED", (await ReadJson(emptyReqRes, HttpStatusCode.BadRequest)).GetProperty("errorCode").GetString());
+    }
+
+    [Fact]
+    public async Task ReadEndpoints_ExecuteConstantSqlQueries_ZeroNPlusOne()
+    {
+        async Task<(int E06, int E10a, int E38, int E67Flagged, int E67Suggested)> MeasureAsync(int distinctPhones)
+        {
+            await using var fixture = await FoundationTestSupport.CreateAsync(Now);
+            var counter = new SqlQueryCounter();
+            await using var host = fixture.Host.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+                s.AddDbContext<PetSpa.Api.Data.PetSpaDbContext>(o => o.AddInterceptors(counter))));
+            using var client = await AdminClient(fixture, host);
+
+            var today = new DateOnly(2035, 1, 15);
+            await using (var db = fixture.Database.CreateContext())
+            {
+                var shift = await db.CaLamViecSet.OrderBy(x => x.Id).FirstAsync();
+                var adminId = await db.NhanVienSet.Where(x => x.TenDangNhap == "admin").Select(x => x.Id).SingleAsync();
+                var slot = new KhungGioDatLich { Ngay = today.AddDays(1), CaLamViecId = shift.Id, MoNhanKhach = true, TongSlot = 20, TranPhut = 1200 };
+                db.KhungGioDatLichSet.Add(slot);
+                await db.SaveChangesAsync();
+
+                for (var i = 0; i < distinctPhones; i++)
+                {
+                    var phone = $"09110000{i:D2}";
+                    var kh = new KhachHang
+                    {
+                        HoTen = $"N1-{i}", SoDienThoai = phone, Email = $"n{i}@example.test",
+                        MucCanhBao = CustomerRiskLevel.WARNING, LyDoCanhBao = Sentinel, CanhBaoAt = Now, CanhBaoBoiId = adminId
+                    };
+                    var pet = new ThuCung { KhachHang = kh, TenThuCung = $"Pet-{i}", LoaiPet = PetType.CHO, CanNang = 4m };
+                    var booking = new DonDatLich
+                    {
+                        KhachHang = kh, KhungGioId = slot.Id, RequestId = Guid.NewGuid(), Fingerprint = $"n1-{i}",
+                        TrackingCode = $"N1{i:D6}", TenNguoiDat = kh.HoTen, SoDienThoaiSnapshot = phone, EmailSnapshot = kh.Email,
+                        TrangThai = BookingState.IN_PROGRESS, BatDauDuKien = Now.AddDays(1), KetThucDuKien = Now.AddDays(1).AddHours(2),
+                        MocCuoiCa = Now.AddDays(1).AddHours(4), ChinhSachSnapshot = "{}"
+                    };
+                    booking.ChiTietDonDonDatLichItems.Add(new ChiTietDon
+                    {
+                        ThuCung = pet, TenPetSnapshot = pet.TenThuCung, CanNangKhaiBao = 4m,
+                        TrangThaiChamSoc = PetCareState.WAITING, NhanVienId = adminId
+                    });
+                    db.DonDatLichSet.Add(booking);
+
+                    var sug = new KhachHang { HoTen = $"Sug-{i}", SoDienThoai = $"09220000{i:D2}", Email = $"s{i}@example.test" };
+                    db.KhachHangSet.Add(sug);
+                    await db.SaveChangesAsync();
+                    await AddViolation(fixture, sug.Id, today.AddDays(-1), CancellationType.NO_SHOW);
+                    await AddViolation(fixture, sug.Id, today.AddDays(-2), CancellationType.NO_SHOW);
+                }
+            }
+
+            async Task<int> CountGet(string url)
+            {
+                counter.Reset();
+                await GetJson(client, url);
+                return counter.Count;
+            }
+
+            return (
+                await CountGet("/api/internal/customers/lookup?soDienThoai=0911000000"),
+                await CountGet("/api/internal/bookings?trangThai=IN_PROGRESS&kichThuocTrang=20"),
+                await CountGet("/api/internal/care-tasks?kichThuocTrang=20"),
+                await CountGet("/api/admin/customers/risk?loai=FLAGGED&page=1&size=20"),
+                await CountGet("/api/admin/customers/risk?loai=SUGGESTED&page=1&size=20")
+            );
+        }
+
+        var one = await MeasureAsync(1);
+        var five = await MeasureAsync(5);
+        Assert.Equal(one.E06, five.E06);
+        Assert.Equal(one.E10a, five.E10a);
+        Assert.Equal(one.E38, five.E38);
+        Assert.Equal(one.E67Flagged, five.E67Flagged);
+        Assert.Equal(one.E67Suggested, five.E67Suggested);
+    }
+
+    private sealed class SqlQueryCounter : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        private int count;
+        public int Count => Volatile.Read(ref count);
+        public void Reset() => Interlocked.Exchange(ref count, 0);
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref count);
+            return ValueTask.FromResult(result);
+        }
+    }
 }
 

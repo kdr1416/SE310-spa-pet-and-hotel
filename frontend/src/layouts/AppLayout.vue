@@ -17,7 +17,7 @@
                 PetSpa <span class="text-primary-500">&</span> Hotel
               </span>
               <span class="block text-[9.5px] font-extrabold uppercase tracking-widest text-stone-400">
-                Workspace Hub
+                Không gian làm việc
               </span>
             </div>
           </RouterLink>
@@ -39,11 +39,11 @@
             <span>Trang khách</span>
           </RouterLink>
 
-          <BookingNotifications />
+          <BookingNotifications v-if="showBookingNotifications" />
           <!-- User profile pill -->
           <div class="inline-flex items-center gap-2.5 rounded-2xl border border-primary-200 bg-gradient-to-r from-pastel-orange to-white px-3.5 py-1.5 shadow-2xs">
             <span class="relative flex h-2 w-2">
-              <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
+              <span class="absolute inline-flex h-full w-full animate-ping rounded-full motion-reduce:animate-none bg-emerald-400 opacity-75"></span>
               <span class="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
             </span>
             <span class="font-heading text-xs font-black text-slate-800">{{ auth.userName }}</span>
@@ -88,7 +88,7 @@
                 class="group flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm transition-all duration-150"
                 :class="
                   isRouteActive(item.to)
-                    ? 'bg-sunset text-white font-black shadow-warm-md'
+                    ? 'bg-primary-500 text-white hover:bg-primary-600 font-black shadow-warm-md'
                     : 'text-stone-600 hover:bg-primary-50/70 hover:text-primary-700 hover:translate-x-1 font-semibold'
                 "
               >
@@ -111,7 +111,7 @@
               <span class="brand-squircle h-6 w-6">
                 <PawPrint :size="13" />
               </span>
-              <span>PetSpa Hub</span>
+              <span>Không gian làm việc</span>
             </div>
             <span class="flex h-2 w-2 rounded-full bg-emerald-500" title="Hệ thống sẵn sàng"></span>
           </div>
@@ -132,6 +132,9 @@
           </span>
           <h1 class="mt-2.5 font-heading text-2xl font-black text-slate-900 md:text-3xl">{{ route.meta.title }}</h1>
         </div>
+        <p v-if="deniedNotice" data-testid="access-denied" role="alert" class="panel mb-4 border-amber-200 bg-amber-50 text-sm font-semibold text-amber-900">
+          Bạn không có quyền truy cập trang này. Hệ thống đã chuyển bạn về trang làm việc chính.
+        </p>
         <RouterView />
       </main>
     </div>
@@ -139,7 +142,7 @@
 </template>
 
 <script setup>
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   PawPrint,
@@ -152,15 +155,28 @@ import {
   LayoutDashboard,
   ExternalLink,
   LogOut,
+  Mail,
   User,
 } from "lucide-vue-next";
 import { useAuthStore } from "@/stores/auth";
 import { IS_MOCK_ENABLED } from "@/services/api/httpClient";
+import { hasExplicitGrant } from "@/utils/permissions";
 import BookingNotifications from '@/components/shared/BookingNotifications.vue';
 
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
+const showBookingNotifications = computed(() => !route.path.startsWith("/staff/care-tasks"));
+const deniedNotice = ref(false);
+// One watcher: a denied redirect changes path and query in the same tick, so two watchers raced (W2-R03).
+watch(() => [route.path, route.query.denied], ([path, denied], old) => {
+  if (denied === "1") {
+    deniedNotice.value = true;
+    const query = { ...route.query };
+    delete query.denied;
+    router.replace({ query });
+  } else if (old && path !== old[0]) deniedNotice.value = false;
+}, { immediate: true });
 
 const menuGroups = computed(() => {
   if (auth.isAdmin) {
@@ -169,8 +185,14 @@ const menuGroups = computed(() => {
         title: "Vận hành & Lịch",
         items: [
           { to: "/admin/overview", label: "Tổng quan", icon: LayoutDashboard },
-          { to: "/admin/dashboard", label: "Thống kê", icon: BarChart3 },
+          ...(IS_MOCK_ENABLED ? [{ to: "/admin/dashboard", label: "Thống kê", icon: BarChart3 }] : []),
+          ...(auth.can("REPORT_VIEW")
+            ? [{ to: "/admin/reports", label: "Báo cáo", icon: BarChart3 }]
+            : []),
           { to: "/admin/bookings", label: "Lịch booking", icon: CalendarDays },
+          ...(hasExplicitGrant(auth.user, "BOOKING_APPROVE")
+            ? [{ to: "/admin/room-calendar", label: "Lịch phòng", icon: CalendarDays }]
+            : []),
           { to: "/admin/staff-schedule", label: "Lịch nhân viên", icon: CalendarDays },
           ...(auth.can("REPORT_VIEW")
             ? [{ to: "/admin/staff-kpi", label: "KPI nhân viên", icon: BarChart3 }]
@@ -184,9 +206,16 @@ const menuGroups = computed(() => {
         title: "Quản trị & Hệ thống",
         items: [
           { to: "/admin/finance", label: "Tài chính & khiếu nại", icon: Receipt },
-          { to: "/admin/staff", label: "Quản lý nhân viên", icon: Users },
+          ...(auth.can("EMPLOYEE_PERMISSIONS_MANAGE")
+            ? [{ to: "/admin/staff", label: "Quản lý nhân viên", icon: Users }]
+            : []),
           { to: "/admin/settings", label: "Cài đặt hệ thống", icon: Settings },
+          ...(auth.can("EMAIL_OUTBOX_MANAGE")
+            ? [{ to: "/admin/email-outbox", label: "Hàng đợi email", icon: Mail }]
+            : []),
           { to: "/admin/account", label: "Tài khoản", icon: User },
+          { to: "/admin/services", label: "Dịch vụ & combo", icon: HeartHandshake },
+          { to: "/admin/shifts-slots", label: "Ca & slot", icon: CalendarDays },
         ],
       },
     ];
@@ -198,11 +227,18 @@ const menuGroups = computed(() => {
         ...(auth.can("BOOKING_READ") ? [
           { to: "/staff/overview", label: "Tổng quan", icon: LayoutDashboard },
           { to: "/staff/bookings", label: "Danh sách lịch hẹn", icon: CalendarDays },
+          ...(hasExplicitGrant(auth.user, "BOOKING_APPROVE")
+            ? [{ to: "/staff/bookings?tab=stays", label: "Lưu trú", icon: CalendarDays }]
+            : []),
         ] : []),
+        ...(hasExplicitGrant(auth.user, "BOOKING_APPROVE")
+          ? [{ to: "/staff/room-calendar", label: "Lịch phòng", icon: CalendarDays }]
+          : []),
         ...(auth.can("CARE_UPDATE")
           ? [{ to: "/staff/care-tasks", label: "Thực hiện dịch vụ", icon: HeartHandshake }]
           : []),
         ...(auth.can("SCHEDULE_SELF") ? [{ to: "/staff/dashboard", label: "Lịch làm việc", icon: CalendarDays }] : []),
+        ...(auth.can("REPORT_VIEW") ? [{ to: "/staff/reports", label: "Báo cáo", icon: BarChart3 }] : []),
       ],
     },
     {
@@ -215,6 +251,12 @@ const menuGroups = computed(() => {
 });
 
 function isRouteActive(targetPath) {
+  if (targetPath === "/staff/bookings?tab=stays") {
+    return route.path === "/staff/bookings" && route.query.tab === "stays";
+  }
+  if (targetPath === "/staff/bookings") {
+    return route.path === "/staff/bookings" && route.query.tab !== "stays";
+  }
   if (route.path === targetPath) return true;
   if (targetPath !== "/" && route.path.startsWith(targetPath + "/")) return true;
   return false;

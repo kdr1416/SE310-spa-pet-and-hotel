@@ -94,6 +94,7 @@ Nguyên tắc: thêm service trong `PetSpa.Api/Services/<Module>`, DTO trong `Pe
 | `REMINDER_24H` | ReminderScheduler | Nhắc giờ hẹn, giấy tiêm nếu chính sách yêu cầu | `REMINDER_24H:{bookingId}:{ngay}:{caId}` |
 | `REFUND_CONFIRMED` | E45 | Giữ nội dung hiện có | `REFUND_CONFIRMED:{refundId}` |
 | `TRACKING_RESEND` | E50 | Giữ nội dung hiện có (có thể nhiều booking cùng SĐT) | `null`; `don_dat_lich_id = null`, **không** đổi `emailDelivery`; chống lạm dụng bằng rate limit R2.5 |
+| `OTP_CHALLENGE` | E39 | Mã OTP 6 số, hạn 5 phút (S3-O2). Người nhận = email người dùng nhập (BOOKING) hoặc email master (EXISTING_PETS khớp hồ sơ); challenge giả và replay không tạo hàng. Mã được suy từ `challengeId` + secret khi render, **không** lưu plaintext | `OTP_CHALLENGE:{challengeId:N}`; `don_dat_lich_id = null`, payload chỉ `challengeId`+`mucDich`; worker bỏ qua (DEAD, `loi_cuoi` = `OTP_EXPIRED`/`OTP_ALREADY_USED`/`OTP_CHALLENGE_MISSING`) khi challenge hết hạn/đã verify/mất; **không** đổi `emailDelivery` |
 
 `dedupe_key` có unique ⇒ API retry cùng `requestId` hoặc job chạy lặp không tạo email trùng.
 
@@ -135,6 +136,7 @@ Index: `(trang_thai, gui_luc_som_nhat)`; index thường `ix_email_outbox_bookin
 - AC1.8 Thêm 3 dòng dịch vụ trong 1 phút ⇒ 1 bản `SERVICES_CHANGED`, `gui_luc_som_nhat ≈ lần thêm đầu + 10 phút`, email liệt kê đủ 3 dòng. Thêm dòng thứ 4 khi bản đó đang `SENDING` ⇒ có bản PENDING thứ hai.
 - AC1.9 Hai worker chạy song song trên 20 bản ⇒ mỗi bản được gửi đúng 1 lần (Fake SMTP đếm).
 - AC1.10 E04 khi SMTP chết ⇒ 201, `emailDelivery = QUEUED`; request không gọi SMTP (Fake SMTP đếm 0 lần trong request).
+- AC1.11 E39 trả 202 độc lập SMTP: challenge thật ghi đúng 1 hàng `OTP_CHALLENGE` cùng transaction; challenge giả, replay cùng `requestId` và `otpEmail` không bật không tạo hàng; rollback không để hàng mồ côi; mail OTP hết hạn/đã verify không được gửi.
 
 ### M2 — Customer risk / blacklist (G2, D22)
 
@@ -356,7 +358,7 @@ E71 trả `{ tongQuan, chuoi[], heatmap }`.
 #### Wave 3 — KPI nhân viên nâng cao (R7.3)
 - E69 nhận thêm `nhom`. Khi đó mỗi nhân viên có thêm `chuoi[]`, mỗi phần tử gồm `{ kyTuNgay, kyDenNgay, soCaApproved, soPetHoanTat, phutDichVu, petTrenCa }`, gom theo quy tắc ở R7.0.
 - Không truyền `nhom` ⇒ response giữ nguyên như Wave 1 (additive).
-- `diemDanhGiaTb` chỉ có giá trị khi E35/E36 (review) đã được làm ở Wave 3. Nếu chưa, field là `null`, không ước lượng.
+- `diemDanhGiaTb` chỉ xuất hiện khi có `nhom`; `null` khi nhân viên không có đánh giá nào trong kỳ, không ước lượng. Quy tắc (làm rõ theo quyết định TV1, chờ gán số D): mỗi đánh giá tính một lần cho mỗi nhân viên đang hoạt động là người phụ trách hiện tại (`chi_tiet_don.nhan_vien_id`) của ≥ 1 pet khác `CANCELLED` trong booking (đánh giá gắn pet/dịch vụ chỉ tính cho người phụ trách pet đó); ngày tính = ngày Việt Nam của `danh_gia.created_at` trong khoảng; trung bình đơn giản `so_sao`, làm tròn 2 chữ số half away from zero; tính mọi đánh giá, kể cả không hiển thị công khai.
 - Không có `soLanChuyenNguoi` (lý do ở R3.6).
 
 #### Wave 3 — Khách hàng & dịch vụ (R7.4)

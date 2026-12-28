@@ -9,6 +9,7 @@ beforeEach(async () => {
   client = (await import("../../src/services/api/httpClient")).default;
   ({ useAuthStore } = await import("../../src/stores/auth"));
   pinia = createPinia(); setActivePinia(pinia);
+  useAuthStore().sessionStatus = "ready";
   useAuthStore().user = { maNhanVien: 72, vaiTro: "STAFF", isActive: true, quyen: ["CARE_UPDATE", "INVOICE_CREATE", "INVOICE_COLLECT", "PET_HANDOVER"] };
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
@@ -28,9 +29,8 @@ it("connects care-only UI through E38 and the real multipart E17 adapter", async
   client.defaults.adapter = transport;
   const View = (await import("../../src/components/care/LiveSpaCareTasks.vue")).default;
   const wrapper = mount(View, { global: { plugins: [pinia] } }); await flushPromises();
-  await wrapper.get('[data-testid="open-301"]').trigger("click");
-  await wrapper.get('[data-testid="action-form"]').trigger("submit"); await flushPromises();
-  expect(wrapper.text()).toContain("IN_PROGRESS");
+  await wrapper.get('[data-testid="act-start-301"]').trigger("click"); await flushPromises();
+  expect(wrapper.text()).toContain("Đang làm");
   expect(transport.mock.calls.some(([config]) => config.url === "/internal/bookings")).toBe(false);
   expect(wrapper.find('[data-testid="log-form"]').exists()).toBe(false);
   wrapper.unmount();

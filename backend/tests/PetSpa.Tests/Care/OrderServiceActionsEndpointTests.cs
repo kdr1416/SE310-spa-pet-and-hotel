@@ -28,6 +28,39 @@ namespace PetSpa.Tests.Care;
 
 public class OrderServiceActionsEndpointTests
 {
+    [Theory]
+    [InlineData(100, "COMPLETE", "original", HttpStatusCode.OK)]
+    [InlineData(101, "COMPLETE", "future", HttpStatusCode.Conflict)]
+    [InlineData(100, "COMPLETE", "combo", HttpStatusCode.Conflict)]
+    [InlineData(100, "COMPLETE", "waiting", HttpStatusCode.Conflict)]
+    [InlineData(100, "CANCEL", "original", HttpStatusCode.Conflict)]
+    public async Task C33_C34_C35_OriginalSessionGuard(int id, string action, string scenario, HttpStatusCode status)
+    {
+        using var host = CareTestSupport.Create(db =>
+        {
+            FinalCarePostgresTests.Hotel(db);
+            if (scenario == "waiting") db.ChiTietDonSet.Single().TrangThaiChamSoc = PetCareState.WAITING;
+            if (scenario == "combo")
+            {
+                var line = db.DichVuTrongDonSet.Single(x => x.Id == id);
+                line.DichVuId = null;
+                line.ComboId = 1;
+                db.ComboSet.Add(new Combo { Id = 1, TenCombo = "Combo", IsActive = true });
+            }
+            db.SaveChanges();
+        });
+        using var client = FinalCarePostgresTests.Client(host, action == "CANCEL" ? 200 : 202);
+        using var response = await client.PostAsJsonAsync($"/api/internal/extra-services/{id}/actions",
+            new { requestId = Guid.NewGuid(), hanhDong = action, lyDo = "Đổi lịch" });
+        response.StatusCode.Should().Be(status);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        db.DichVuTrongDonSet.Count(x => x.TrangThai == OrderServiceState.CHO_THUC_HIEN)
+            .Should().Be(status == HttpStatusCode.OK ? 2 : 3);
+        if (status == HttpStatusCode.OK)
+            db.DichVuTrongDonSet.Single(x => x.Id == 100).TrangThai.Should().Be(OrderServiceState.HOAN_TAT);
+    }
+
     private static readonly byte[] ValidPngBytes =
     [
         0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
@@ -408,6 +441,27 @@ public class OrderServiceActionsEndpointTests
             "/api/internal/booking-pets/10/care-actions",
             BuildCareActionForm(new CareAction { RequestId = Guid.NewGuid(), HanhDong = CareActionType.READY }, ValidPngBytes));
         readyOk.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task E61_ReplayAfterReassign_IsForbiddenForFormerKtv()
+    {
+        await using var factory = CareTestSupport.Create(db => SeedScenario(db));
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        var pet = await db.ChiTietDonSet.SingleAsync(x => x.Id == 10);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            GenerateJwtFor(await db.NhanVienSet.SingleAsync(x => x.Id == pet.NhanVienId)));
+        var request = new { requestId = Guid.NewGuid() };
+        (await client.PostAsJsonAsync("/api/internal/order-services/100/components/1001/complete", request))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        pet.NhanVienId = 203;
+        await db.SaveChangesAsync();
+
+        (await client.PostAsJsonAsync("/api/internal/order-services/100/components/1001/complete", request))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]

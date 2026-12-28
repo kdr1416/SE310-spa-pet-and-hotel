@@ -61,6 +61,22 @@ public sealed class ReportPeriod
         }
     }
 
+    public (DateOnly TuNgay, DateOnly DenNgay) PreviousPeriod()
+    {
+        var isFullCalendarMonths = TuNgay.Day == 1
+            && DenNgay.Day == DateTime.DaysInMonth(DenNgay.Year, DenNgay.Month);
+        if (Nhom == "thang" && isFullCalendarMonths)
+        {
+            var months = (DenNgay.Year - TuNgay.Year) * 12 + (DenNgay.Month - TuNgay.Month) + 1;
+            return (TuNgay.AddMonths(-months), TuNgay.AddDays(-1));
+        }
+
+        var days = DenNgay.DayNumber - TuNgay.DayNumber + 1;
+        return (TuNgay.AddDays(-days), TuNgay.AddDays(-1));
+    }
+
+    public bool IsUnfinished(DateOnly today) => DenNgay >= today;
+
     private static (ReportPeriod?, string, ApiErrorItem) Invalid(string code, string field, string message) =>
         (null, code, new ApiErrorItem { Field = field, Message = message });
 }

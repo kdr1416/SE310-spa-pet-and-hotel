@@ -141,6 +141,37 @@ public class CatalogEndpointTests
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
+    [Theory]
+    [InlineData("{\"cocHotel\":true,\"giuCho\":true}", true)]
+    [InlineData("{\"cocHotel\":false,\"giuCho\":true}", false)]
+    [InlineData("{\"cocHotel\":true,\"giuCho\":false}", false)]
+    [InlineData("{\"cocHotel\":false,\"giuCho\":false}", false)]
+    [InlineData("{\"otpEmail\":false}", false)]
+    [InlineData(null, false)]
+    [InlineData("{not json", null)]
+    [InlineData("[true]", null)]
+    [InlineData("{\"cocHotel\":\"true\",\"giuCho\":true}", null)]
+    [InlineData("{\"cocHotel\":true,\"giuCho\":1}", null)]
+    [InlineData("{\"cocHotel\":false,\"giuCho\":null}", null)]
+    public async Task GetCatalog_DepositPolicy_ReflectsExtensionSettings(string? settingJson, bool? expectedRequires)
+    {
+        using var factory = AuthApplicationFactory.Create(db =>
+        {
+            SeedSizesAndServices(db, includeActiveServices: false);
+            if (settingJson is not null)
+                db.CauHinhHeThongSet.Add(new PetSpa.Core.Entities.Scheduling.CauHinhHeThong
+                {
+                    Khoa = "EXTENSION_SETTINGS", GiaTri = settingJson, PhienBan = 1,
+                    SuaBoiId = 1, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow
+                });
+            db.SaveChanges();
+        });
+        using var client = factory.CreateClient();
+        var body = (await client.GetFromJsonAsync<ApiResponse<CatalogDto>>("/api/catalog"))!;
+        body.Data!.ChinhSachCoc.YeuCauCocHotel.Should().Be(expectedRequires);
+        body.Data.ChinhSachCoc.TyLe.Should().Be(0.30m);
+    }
+
     private static void SeedSizesAndServices(PetSpaDbContext db, bool includeActiveServices)
     {
         var now = DateTimeOffset.UtcNow;

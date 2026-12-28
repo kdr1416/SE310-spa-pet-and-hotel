@@ -136,7 +136,7 @@
         <form class="mt-5 space-y-4" @submit.prevent="login">
           <div>
             <label class="block text-xs font-bold uppercase tracking-wider text-stone-600 mb-1.5" for="login-username">
-              Username
+              Tên đăng nhập
             </label>
             <div class="relative">
               <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-stone-400">
@@ -147,7 +147,7 @@
                 v-model="username"
                 class="field pl-10"
                 autocomplete="username"
-                placeholder="Username (vd: admin, receptionist, spa)"
+                placeholder="Nhập tên đăng nhập"
                 required
               />
             </div>
@@ -220,6 +220,7 @@ import {
   ArrowRight,
 } from "lucide-vue-next";
 import { useAuthStore } from "@/stores/auth";
+import { resolveHomeRoute } from "@/utils/permissions";
 import { IS_MOCK_ENABLED } from "@/services/api/httpClient";
 import ActionFeedback from "@/components/shared/ActionFeedback.vue";
 
@@ -242,9 +243,7 @@ function redirect() {
   router.push(
     typeof next === "string" && next.startsWith("/") && !next.startsWith("//")
       ? next
-      : auth.isAdmin
-        ? "/admin/overview"
-        : "/staff/overview",
+      : resolveHomeRoute(auth.user),
   );
 }
 

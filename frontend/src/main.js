@@ -36,10 +36,10 @@ app.use(PrimeVue, {
         colorScheme: {
           light: {
             primary: {
-              color: "{primary.600}",
+              color: "{primary.500}",
               inverseColor: "#ffffff",
-              hoverColor: "{primary.700}",
-              activeColor: "{primary.800}",
+              hoverColor: "{primary.600}",
+              activeColor: "{primary.700}",
             },
           },
         },
@@ -50,6 +50,8 @@ app.use(PrimeVue, {
       cssLayer: false,
     },
   },
+  // Only the aria labels screen readers announce; other locale keys keep PrimeVue defaults (deep-merged).
+  locale: { aria: { close: "Đóng" } },
 });
 app.use(ToastService);
 app.use(ConfirmationService);

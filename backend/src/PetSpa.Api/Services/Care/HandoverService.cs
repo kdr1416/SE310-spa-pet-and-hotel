@@ -1,9 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Api.Data;
+using PetSpa.Api.Services.Billing;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Billing;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Care;
+using PetSpa.Core.DTOs.Notification;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Enums;
@@ -126,11 +128,22 @@ public class HandoverService(
     public async Task<HandoverResult> ReturnCancelledPetAsync(
         int chiTietDonId,
         int actorId,
-        BookingCommand request,
+        ReturnCancelledRequest request,
         string traceId,
         CancellationToken cancellationToken = default)
     {
+        if (request.TraTruocQuyetToan)
+        {
+            var actor = await operation.FindEmployeeWithGrantAsync(actorId, HandoverPermission, cancellationToken);
+            if (actor?.VaiTro != Role.ADMIN)
+                return new HandoverResult(403, Message: "Không có quyền trả trước quyết toán.", ErrorCode: "FORBIDDEN");
+        }
+
         var errors = new List<ApiErrorItem>();
+        if (request.LyDo is not null && (string.IsNullOrWhiteSpace(request.LyDo) || request.LyDo.Trim().Length > 1000))
+            errors.Add(new ApiErrorItem { Field = "lyDo", Message = "Lý do phải có từ 1 đến 1000 ký tự." });
+        else if (request.TraTruocQuyetToan && string.IsNullOrWhiteSpace(request.LyDo))
+            errors.Add(new ApiErrorItem { Field = "lyDo", Message = "Trả trước quyết toán bắt buộc nhập lý do." });
         if (chiTietDonId <= 0)
             errors.Add(new ApiErrorItem { Field = "id", Message = "ID chi tiết đơn phải lớn hơn 0." });
         if (request.RequestId == Guid.Empty)
@@ -139,10 +152,22 @@ public class HandoverService(
             return new HandoverResult(400, Message: "Dữ liệu trả thú cưng đã hủy không hợp lệ.",
                 ErrorCode: "VALIDATION_FAILED", Errors: errors);
 
-        var fingerprint = CareOperation.Fingerprint(new { id = chiTietDonId, request.RequestId });
-        var command = new CareCommand(chiTietDonId, actorId, request.RequestId, HandoverPermission, "PET_RETURN_CANCELLED", traceId, fingerprint);
+        var trimmedReason = request.LyDo?.Trim();
+        var fingerprint = CareOperation.Fingerprint(new
+        {
+            id = chiTietDonId,
+            request.RequestId,
+            request.TraTruocQuyetToan,
+            lyDo = trimmedReason
+        });
+        var legacyFingerprint = !request.TraTruocQuyetToan && trimmedReason is null
+            ? CareOperation.Fingerprint(new { id = chiTietDonId, request.RequestId })
+            : null;
+        var command = new CareCommand(
+            chiTietDonId, actorId, request.RequestId, HandoverPermission, "PET_RETURN_CANCELLED",
+            traceId, fingerprint, legacyFingerprint, RequireAdmin: request.TraTruocQuyetToan);
         var result = await operation.ExecuteAsync<BookingPet>(command, "Trả thú cưng đã hủy thành công.", null,
-            (actor, now, _, _, ct) => ApplyReturnCancelledPetAsync(chiTietDonId, actor, now, ct), cancellationToken);
+            (actor, now, _, _, ct) => ApplyReturnCancelledPetAsync(chiTietDonId, actor, request, now, ct), cancellationToken);
         return new HandoverResult(result.StatusCode, result.Data, result.Message, result.ErrorCode, result.Errors);
     }
 
@@ -264,9 +289,22 @@ public class HandoverService(
             if (request.SoDemDaO != 0)
                 return CareResult<BookingPet>.InvalidTransition("Thú cưng chưa check-in hoặc không đặt phòng chỉ được ghi nhận 0 đêm đã ở.");
         }
-        else if (request.SoDemDaO < 0 || request.SoDemDaO > (pet.SoDemChot ?? 0))
+        else
         {
-            return CareResult<BookingPet>.InvalidTransition("Số đêm đã ở không hợp lệ so với số đêm đã chốt.");
+            var checkInDate = CareOperation.HcmDate(pet.CheckInAt.Value);
+            var currentDate = CareOperation.HcmDate(now);
+            var expectedNights = Math.Min(pet.SoDemChot ?? 0, Math.Max(0, currentDate.DayNumber - checkInDate.DayNumber));
+            if (request.SoDemDaO != expectedNights)
+                return CareResult<BookingPet>.InvalidTransition("Số đêm đã ở không khớp số đêm thực tế theo giờ Việt Nam.");
+        }
+
+        var isLastNotArrivedPet = pet.CheckInAt is null &&
+            !booking.ChiTietDonDonDatLichItems.Any(other => other.Id != pet.Id &&
+                (other.TrangThaiChamSoc != PetCareState.CANCELLED || other.CheckInAt is not null));
+        if (isLastNotArrivedPet && booking.PhuPhiDonDatLichItems.Any(fee => fee.HuyAt is null))
+        {
+            return CareResult<BookingPet>.InvalidTransition(
+                "Không thể hủy thú cưng cuối cùng khi chưa hủy các phụ phí đang hiệu lực.");
         }
 
         if (slotIds.Length > 0)
@@ -280,6 +318,9 @@ public class HandoverService(
             {
                 if (!slots.TryGetValue(group.Key, out var slot))
                     continue;
+                // The slot was tracked before the lock was acquired; EF keeps those stale counters otherwise.
+                if (dbContext.Database.IsRelational())
+                    await dbContext.Entry(slot).ReloadAsync(cancellationToken);
 
                 var unperformedMinutes = 0;
                 var hasCompletedInSlot = false;
@@ -330,7 +371,14 @@ public class HandoverService(
             }
         }
 
-        billingSettlement.SettleCancelledPetInMemory(booking, pet, serverCompletedIds, request.SoDemDaO, now);
+        try
+        {
+            billingSettlement.SettleCancelledPetInMemory(booking, pet, serverCompletedIds, request.SoDemDaO, now);
+        }
+        catch (InvalidOperationException)
+        {
+            return CareResult<BookingPet>.InvalidTransition("Đơn thiếu dữ liệu giá đã chốt nên chưa thể tính lại tiền.");
+        }
 
         pet.TrangThaiChamSoc = PetCareState.CANCELLED;
         pet.HuyBoiId = actor.Id;
@@ -341,13 +389,16 @@ public class HandoverService(
             pet.TraLaiAt = now;
 
         billingSettlement.TryTransitionBookingTerminalState(booking, now);
+        if (!string.IsNullOrWhiteSpace(booking.EmailSnapshot))
+            booking.EmailDelivery = "QUEUED";
 
         return new CareResult<BookingPet>(
             200,
             CareProjection.Pet(pet, actor),
             AssigneeId: pet.NhanVienId,
             OverrideReason: request.LyDo.Trim(),
-            Action: CancelPermission);
+            Action: CancelPermission,
+            EmailEvent: new EnqueueEmailRequest("SERVICES_CHANGED", booking.Id));
     }
 
     private async Task<CareResult<BookingPet>> ApplyEarlyHandoverAsync(
@@ -395,7 +446,7 @@ public class HandoverService(
     }
 
     private async Task<CareResult<BookingPet>> ApplyReturnCancelledPetAsync(
-        int petId, NhanVien actor, DateTimeOffset now, CancellationToken cancellationToken)
+        int petId, NhanVien actor, ReturnCancelledRequest request, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var pet = await IncludeBookingSettlementGraph(CareProjection.IncludeDetails(dbContext.ChiTietDonSet))
             .AsSplitQuery()
@@ -423,15 +474,38 @@ public class HandoverService(
         if (pet.TrangThaiChamSoc != PetCareState.CANCELLED || pet.TraLaiAt is not null)
             return CareResult<BookingPet>.InvalidTransition("Thú cưng không ở trạng thái CANCELLED hoặc đã được trả lại trước đó.");
 
-        if (booking.TongTamTinh > 0m)
+        if (!request.TraTruocQuyetToan)
         {
-            if (!booking.HoaDonDonDatLichItems.Any(i => i.TrangThai == InvoiceState.PAID))
-                return CareResult<BookingPet>.InvalidTransition("Đơn đặt lịch có phát sinh chi phí nhưng chưa có hóa đơn đã thanh toán (PAID).");
+            if (booking.TongTamTinh > 0m)
+            {
+                if (!booking.HoaDonDonDatLichItems.Any(i => i.TrangThai == InvoiceState.PAID))
+                    return CareResult<BookingPet>.InvalidTransition("Đơn đặt lịch có phát sinh chi phí nhưng chưa có hóa đơn đã thanh toán (PAID).");
+            }
+            else
+            {
+                if (booking.HoaDonDonDatLichItems.Any(i => i.TrangThai == InvoiceState.UNPAID))
+                    return CareResult<BookingPet>.InvalidTransition("Đơn đặt lịch vẫn còn hóa đơn chưa thanh toán (UNPAID).");
+            }
         }
-        else
+
+        decimal debt = 0m;
+        if (request.TraTruocQuyetToan)
         {
-            if (booking.HoaDonDonDatLichItems.Any(i => i.TrangThai == InvoiceState.UNPAID))
-                return CareResult<BookingPet>.InvalidTransition("Đơn đặt lịch vẫn còn hóa đơn chưa thanh toán (UNPAID).");
+            var activeInvoice = booking.HoaDonDonDatLichItems.FirstOrDefault(i => i.TrangThai != InvoiceState.REVOKED);
+            if (activeInvoice?.TrangThai == InvoiceState.PAID)
+            {
+                debt = 0m;
+            }
+            else if (activeInvoice?.TrangThai == InvoiceState.UNPAID)
+            {
+                debt = activeInvoice.ConPhaiTra;
+            }
+            else
+            {
+                var amounts = DepositAccounting.Calculate(booking);
+                var availableDeposit = Math.Max(0m, amounts.ThucNhan - amounts.DanhHoan);
+                debt = Math.Max(0m, booking.TongTamTinh - availableDeposit);
+            }
         }
 
         pet.TraLaiAt = now;
@@ -444,7 +518,18 @@ public class HandoverService(
             200,
             CareProjection.Pet(pet, actor),
             AssigneeId: pet.NhanVienId,
-            Action: "PET_RETURN_CANCELLED");
+            OverrideReason: request.TraTruocQuyetToan ? request.LyDo!.Trim() : null,
+            Action: "PET_RETURN_CANCELLED",
+            AuditAfter: request.TraTruocQuyetToan
+                ? new
+                {
+                    MaDon = booking.Id,
+                    MaChiTietDon = pet.Id,
+                    TraTruocQuyetToan = true,
+                    DuNo = debt,
+                    TraLaiAt = now
+                }
+                : null);
     }
 
     private static IQueryable<ChiTietDon> IncludeBookingSettlementGraph(IQueryable<ChiTietDon> query) =>

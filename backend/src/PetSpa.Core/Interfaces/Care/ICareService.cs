@@ -15,6 +15,13 @@ public interface ICareService
         string traceId,
         CancellationToken cancellationToken = default);
 
+    Task<CareActionResult> ConfirmEarlyReadyAsync(
+        int chiTietDonId,
+        int actorId,
+        EarlyReadyRequest request,
+        string traceId,
+        CancellationToken cancellationToken = default);
+
     Task<CareLogCreateResult> CreateCareLogAsync(
         int chiTietDonId,
         int actorId,

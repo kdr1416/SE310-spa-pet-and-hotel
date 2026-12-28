@@ -6,11 +6,13 @@ using PetSpa.Api.Data;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Billing;
 using PetSpa.Core.DTOs.Care;
+using PetSpa.Core.DTOs.Notification;
 using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Enums;
 using PetSpa.Core.Interfaces.Billing;
+using PetSpa.Core.Interfaces.Notification;
 
 namespace PetSpa.Api.Services.Billing;
 
@@ -32,6 +34,7 @@ public sealed class ExtraChargeService(
     PetSpaDbContext context,
     SpaCapacityCalculator spaCapacity,
     IDepositExpiryService depositExpiry,
+    IEmailOutbox emailOutbox,
     TimeProvider clock) : IExtraChargeService
 {
     private const string InvoiceCreatePermission = "INVOICE_CREATE";
@@ -232,6 +235,7 @@ public sealed class ExtraChargeService(
 
         booking.TongTamTinh += unitPrice;
         booking.UpdatedAt = now;
+        MarkEmailQueued(booking);
 
         try
         {
@@ -239,6 +243,7 @@ public sealed class ExtraChargeService(
             var dto = MapOrderService(newOrderService);
             RecordAudit(actorId, role.Value, "EXTRA_SERVICE_CREATE", "DichVuTrongDon", newOrderService.Id, request.RequestId, fingerprint, traceId, now, dto);
             await context.SaveChangesAsync(ct);
+            await emailOutbox.EnqueueAsync(new EnqueueEmailRequest("SERVICES_CHANGED", booking.Id), ct);
             if (tx is not null) await tx.CommitAsync(ct);
 
             return new ExtraChargeResult<OrderService>(ApiResponse<OrderService>.Ok(dto, "Thêm dịch vụ phát sinh thành công."), IsReplay: false);
@@ -350,6 +355,7 @@ public sealed class ExtraChargeService(
 
         booking.TongTamTinh += fee.SoTien;
         booking.UpdatedAt = now;
+        MarkEmailQueued(booking);
 
         try
         {
@@ -357,6 +363,7 @@ public sealed class ExtraChargeService(
             var dto = MapFeeDto(fee);
             RecordAudit(actorId, role.Value, "FEE_CREATE", "PhuPhi", fee.Id, request.RequestId, fingerprint, traceId, now, dto);
             await context.SaveChangesAsync(ct);
+            await emailOutbox.EnqueueAsync(new EnqueueEmailRequest("SERVICES_CHANGED", booking.Id), ct);
             if (tx is not null) await tx.CommitAsync(ct);
 
             return new ExtraChargeResult<FeeDto>(ApiResponse<FeeDto>.Ok(dto, "Thêm phụ phí thành công."), IsReplay: false);
@@ -467,6 +474,7 @@ public sealed class ExtraChargeService(
         fee.LyDo = request.LyDo.Trim();
         fee.UpdatedAt = now;
         booking.UpdatedAt = now;
+        MarkEmailQueued(booking);
 
         try
         {
@@ -474,6 +482,7 @@ public sealed class ExtraChargeService(
             var dto = MapFeeDto(fee);
             RecordAudit(actorId, role.Value, "FEE_EDIT", "PhuPhi", fee.Id, request.RequestId, fingerprint, traceId, now, dto);
             await context.SaveChangesAsync(ct);
+            await emailOutbox.EnqueueAsync(new EnqueueEmailRequest("SERVICES_CHANGED", booking.Id), ct);
             if (tx is not null) await tx.CommitAsync(ct);
 
             return new ExtraChargeResult<FeeDto>(ApiResponse<FeeDto>.Ok(dto, "Cập nhật phụ phí thành công."), IsReplay: false);
@@ -553,6 +562,7 @@ public sealed class ExtraChargeService(
 
         booking.TongTamTinh = Math.Max(0m, booking.TongTamTinh - fee.SoTien);
         booking.UpdatedAt = now;
+        MarkEmailQueued(booking);
 
         try
         {
@@ -560,6 +570,7 @@ public sealed class ExtraChargeService(
             var dto = MapFeeDto(fee);
             RecordAudit(actorId, role.Value, "FEE_CANCEL", "PhuPhi", fee.Id, request.RequestId, fingerprint, traceId, now, dto);
             await context.SaveChangesAsync(ct);
+            await emailOutbox.EnqueueAsync(new EnqueueEmailRequest("SERVICES_CHANGED", booking.Id), ct);
             if (tx is not null) await tx.CommitAsync(ct);
 
             return new ExtraChargeResult<FeeDto>(ApiResponse<FeeDto>.Ok(dto, "Hủy phụ phí thành công."), IsReplay: false);
@@ -576,6 +587,12 @@ public sealed class ExtraChargeService(
     // =========================================================================
     // Helpers nội bộ
     // =========================================================================
+    private static void MarkEmailQueued(DonDatLich booking)
+    {
+        if (!string.IsNullOrWhiteSpace(booking.EmailSnapshot))
+            booking.EmailDelivery = "QUEUED";
+    }
+
     private async Task LockBookingOnlyAsync(int bookingId, CancellationToken ct)
     {
         if (!context.Database.IsRelational()) return;

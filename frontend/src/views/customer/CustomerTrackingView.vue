@@ -27,7 +27,7 @@
             class="field"
             required
             type="tel" /></label
-        ><button class="btn-accent" :disabled="store.loading">Tra cứu</button>
+        ><button class="btn-accent" :disabled="store.loading || busy || cancelBusy">Tra cứu</button>
       </form>
       <ActionFeedback
         class="mt-4"
@@ -79,23 +79,20 @@
               <div class="flex items-center gap-3">
                 <span
                   class="grid h-10 w-10 place-items-center rounded-xl bg-primary-50"
-                  ><Dog
-                    v-if="d.thuCung.loaiPet === 'CHO'"
-                    aria-hidden="true" /><Cat v-else aria-hidden="true"
-                /></span>
+                  ><PawPrint aria-hidden="true" /></span>
                 <div>
                   <h3>{{ d.thuCung.tenThuCung }}</h3>
-                  <p class="muted">
-                    {{ d.thuCung.giongLoai }} ·
-                    {{ d.canNangThucTe || d.thuCung.canNangDangKy }}kg
-                  </p>
+                  <p v-if="d.canNangThucTe != null" class="muted">{{ d.canNangThucTe }}kg</p>
                 </div>
               </div>
               <span class="badge">{{
                 getCareStatusBadge(d.trangThaiChamSoc).label
               }}</span>
             </div>
-            <p class="muted mt-4">{{ d.label }}</p>
+            <ul v-if="petLines(d).length" class="muted mt-4 space-y-1">
+              <li v-for="(line, i) in petLines(d)" :key="i" data-testid="tracking-pet-line">{{ line }}</li>
+            </ul>
+            <p v-else class="muted mt-4">{{ d.label }}</p>
             <details class="mt-4">
               <summary class="font-bold text-primary-700">
                 Nhật ký & lịch sử chăm sóc ({{ d.nhatKyChamSoc.length }})
@@ -121,9 +118,9 @@
             class="flex flex-wrap items-center justify-between gap-3 border-t border-primary-100 pt-4"
           >
             <p class="muted">
-              Cập nhật: {{ formatDateTime(booking.updatedAt) }}
+              Dữ liệu tải lúc {{ loadedAt ? formatDateTime(loadedAt) : "—" }}
             </p>
-            <button class="btn" :disabled="store.loading" @click="refresh">
+            <button class="btn" :disabled="store.loading || cancelBusy || busy" @click="refresh">
               Tải cập nhật
             </button>
           </div>
@@ -133,19 +130,34 @@
           data-testid="tracking-cancel-section"
           class="panel space-y-4"
         >
-          <h2>Hủy lịch hẹn</h2>
-          <form class="space-y-3" @submit.prevent="cancelOrder">
+          <button type="button" class="btn" data-testid="tracking-cancel-toggle"
+            :aria-expanded="cancelOpen" aria-controls="cancel-form"
+            :disabled="cancelBusy" @click="cancelOpen = !cancelOpen">
+            Hủy lịch hẹn
+          </button>
+          <form v-if="cancelOpen" id="cancel-form" class="space-y-3" @submit.prevent="cancelOrder">
             <label class="label">Lý do hủy *
-              <textarea v-model="cancelReason" data-testid="tracking-cancel-reason" class="field" rows="2" maxlength="1000" required :disabled="cancelBusy" />
+              <textarea v-model="cancelReason" data-testid="tracking-cancel-reason" class="field" rows="2" maxlength="1000" required
+                :readonly="cancelUncertain" :disabled="cancelBusy" :aria-invalid="!!reasonError"
+                :aria-describedby="reasonError ? 'cancel-error' : undefined" @input="reasonError = ''" />
             </label>
+            <p v-if="reasonError" id="cancel-error" role="alert" class="error">{{ reasonError }}</p>
             <p v-if="cancelUncertain" role="status" class="text-sm">Chưa rõ kết quả hủy. Thử lại đúng yêu cầu.</p>
-            <button class="btn-danger" data-testid="tracking-cancel-submit" :disabled="cancelBusy">
+            <button class="btn-danger" data-testid="tracking-cancel-submit" :disabled="cancelBusy || store.loading">
               {{ cancelUncertain ? 'Thử lại hủy lịch' : 'Xác nhận hủy lịch hẹn' }}
             </button>
           </form>
         </section>
+        <section v-else-if="['PENDING', 'CONFIRMED'].includes(booking.trangThai) && booking.lyDoKhongTheHuy" class="panel space-y-3">
+          <h2>Chưa thể tự hủy lịch hẹn</h2>
+          <p>{{ booking.lyDoKhongTheHuy }}</p>
+          <p v-if="!booking.lyDoKhongTheHuy.includes('liên hệ PetSpa')" class="muted">Cần hỗ trợ, hãy liên hệ PetSpa.</p>
+        </section>
+        <p v-if="!IS_MOCK_ENABLED && canAddon" class="panel">
+          Muốn thêm dịch vụ? Liên hệ PetSpa, nhân viên sẽ báo giá và ghi vào đơn.
+        </p>
         <section
-          v-if="canAddon || booking.trangThai === 'COMPLETED'"
+          v-else-if="canAddon || booking.trangThai === 'COMPLETED'"
           data-testid="tracking-feedback-section"
           class="panel space-y-4"
         >
@@ -156,8 +168,9 @@
                 : "Yêu cầu dịch vụ thêm"
             }}
           </h2>
+          <p v-if="!IS_MOCK_ENABLED" class="muted">Nếu cần khiếu nại hoặc hoàn tiền, hãy liên hệ PetSpa.</p>
           <form class="grid gap-4" @submit.prevent="sendRequest">
-            <label class="label"
+            <label v-if="IS_MOCK_ENABLED" class="label"
               >Loại yêu cầu<select v-model="request.type" data-testid="request-type" class="field">
                 <option v-if="canAddon" value="ADDON">Thêm dịch vụ</option>
                 <template v-if="booking.trangThai === 'COMPLETED'"
@@ -173,7 +186,7 @@
                   <option value="REFUND">Yêu cầu hoàn tiền</option></template
                 >
               </select></label
-            ><template v-if="request.type === 'ADDON'"
+            ><template v-if="IS_MOCK_ENABLED && request.type === 'ADDON'"
               ><label class="label"
                 >Thú cưng<select v-model="request.detailId" class="field">
                   <option
@@ -200,7 +213,7 @@
                   </option>
                 </select></label
               ></template
-            ><label v-if="request.type === 'REVIEW'" class="label"
+            ><label v-if="isReview" class="label"
               >Số sao<select v-model.number="request.rating" data-testid="review-rating" class="field">
                 <option v-for="n in 5" :key="n" :value="n">{{ n }} sao</option>
               </select></label
@@ -210,11 +223,11 @@
                 data-testid="request-note"
                 class="field"
                 rows="3"
-                :required="request.type !== 'REVIEW'"
+                :required="!isReview"
                 maxlength="2000"
               /></label
-            ><button class="btn-primary justify-self-start" data-testid="submit-request-btn" :disabled="busy || (request.type === 'REVIEW' && submittedReview)">
-              {{ request.type === 'REVIEW' ? 'Gửi đánh giá' : 'Gửi yêu cầu' }}
+            ><button class="btn-primary justify-self-start" data-testid="submit-request-btn" :disabled="busy || (isReview && submittedReview)">
+              {{ isReview ? 'Gửi đánh giá' : 'Gửi yêu cầu' }}
             </button>
           </form>
         </section>
@@ -256,6 +269,10 @@
             <dt class="muted">Ngày tiếp nhận</dt>
             <dd>{{ dateLabel(booking.date) }}</dd>
           </div>
+          <div v-if="booking.endDate && booking.chiTietDonList.some((d) => d.maLoaiPhong != null)" data-testid="tracking-return">
+            <dt class="muted">Ngày trả</dt>
+            <dd>{{ [dateLabel(booking.endDate), booking.tenCaTra].filter(Boolean).join(" · ") }}</dd>
+          </div>
         </dl>
         <p class="font-bold">
           {{ booking.hoaDon ? "Hóa đơn" : "Phí tạm tính" }}:
@@ -265,14 +282,26 @@
             )
           }}
         </p>
+        <ul v-if="!booking.hoaDon && sharedLines.length" class="muted space-y-1">
+          <li v-for="(line, i) in sharedLines" :key="i" data-testid="tracking-shared-line">{{ line }}</li>
+        </ul>
         <template v-if="booking.hoaDon"
-          ><p class="badge">{{ booking.hoaDon.trangThaiThanhToan }}</p>
+          ><p class="badge">{{ formatEnumLabel("InvoiceState", booking.hoaDon.trangThaiThanhToan) }}</p>
           <ul class="space-y-3 text-sm">
             <li v-for="line in booking.hoaDon.ctHoaDonList" :key="line.id">
               {{ line.tenKhoanMuc }} · {{ formatCurrency(line.thanhTien) }}
             </li>
           </ul></template
         >
+        <div v-if="booking.tienCoc" data-testid="tracking-tien-coc" class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          <p class="font-semibold">Thông tin đặt cọc</p>
+          <p class="mt-1">{{ formatCurrency(booking.tienCoc.soTienYeuCau) }}</p>
+          <p class="muted mt-1">{{ formatEnumLabel("DepositRequestState", booking.tienCoc.trangThaiYeuCau) }}</p>
+          <p v-if="booking.tienCoc.trangThaiYeuCau === 'CHO_THU' && booking.tienCoc.hetHanAt" class="muted mt-1">Hạn thanh toán: {{ formatDateTime(booking.tienCoc.hetHanAt) }}</p>
+          <!-- W2-R05: amounts only; lyDo/thamChieu stay internal -->
+          <p v-if="booking.tienCoc.danhHoan > booking.tienCoc.daHoan" class="mt-1">Đang xử lý hoàn cọc: {{ formatCurrency(booking.tienCoc.danhHoan - booking.tienCoc.daHoan) }}</p>
+          <p v-if="booking.tienCoc.daHoan > 0" class="mt-1">{{ booking.tienCoc.daHoan >= booking.tienCoc.thucNhan ? "Đã hoàn toàn bộ cọc" : "Đã hoàn một phần cọc" }}: {{ formatCurrency(booking.tienCoc.daHoan) }}</p>
+        </div>
         <p class="muted">
           Lịch sử hiển thị cho mã đã xác minh; đánh giá chỉ được Admin xem.
         </p>
@@ -283,16 +312,18 @@
 <script setup>
 import { ref, computed, reactive, onBeforeUnmount } from "vue";
 import { useRoute } from "vue-router";
-import { Dog, Cat } from "lucide-vue-next";
+import { PawPrint } from "lucide-vue-next";
 import { useBookingStore } from "@/stores/booking";
 import { bookingService } from "@/services/api/bookingService";
 import { catalogService } from "@/services/api/catalogService";
+import { IS_MOCK_ENABLED } from "@/services/api/httpClient";
 import { useAction } from "@/composables/useAction";
 import { useSpaCommand } from "@/composables/useSpaCommand";
-import { dateLabel } from "@/utils/dates";
+import { dateLabel, shortDate } from "@/utils/dates";
 import {
   formatCurrency,
   formatDateTime,
+  formatEnumLabel,
   getBookingStatusBadge,
   getCareStatusBadge,
 } from "@/utils/formatters";
@@ -305,10 +336,12 @@ const route = useRoute(),
   phone = ref(""),
   verified = ref(null),
   submittedReview = ref(false),
+  loadedAt = ref(null),
   catalog = ref({ services: [] }),
   { busy, error, message, perform } = useAction();
 const resendPhone = ref(''), resendEmail = ref(''), resendDate = ref(''), resendMessage = ref(''), resending = ref(false), cooldown = ref(0);
 const cancelReason = ref(''), cancelCmd = useSpaCommand();
+const cancelOpen = ref(false), reasonError = ref("");
 const { busy: cancelBusy, uncertain: cancelUncertain } = cancelCmd;
 let cooldownTimer;
 async function resend() {
@@ -327,7 +360,7 @@ async function resend() {
     resendMessage.value = e?.message || 'Không thể xử lý lúc này. Vui lòng thử lại sau.';
   } finally { resending.value = false; }
 }
-const booking = computed(() => store.currentBooking),
+const booking = computed(() => verified.value ? store.currentBooking : null),
   displayBookingStatus = computed(() => {
     const b = booking.value;
     if (!b) return "";
@@ -354,12 +387,41 @@ const booking = computed(() => store.currentBooking),
       ["CONFIRMED", "IN_PROGRESS"].includes(booking.value.trangThai) &&
       !booking.value.hoaDon,
   );
+// Only nightly amounts have a quantity above one.
+const estimateLine = (line) => [
+  line.tenKhoan,
+  line.soLuong > 1 && `${line.soLuong} đêm × ${formatCurrency(line.donGia)}`,
+  formatCurrency(line.thanhTien),
+].filter(Boolean).join(" · ");
+const sharedLines = computed(() =>
+  (booking.value?.chiTietTamTinh ?? []).filter((line) => line.maChiTietDon == null).map(estimateLine));
+// Without a breakdown (it could not match the total) list only the amounts we have; never derive the missing one.
+function petLines(d) {
+  const estimate = booking.value.chiTietTamTinh?.filter((line) => line.maChiTietDon === d.id);
+  const lines = (d.dichVu ?? []).map((s) => {
+    const price = estimate?.find((line) => line.maDichVuTrongDon === s.maDichVuTrongDon)?.thanhTien ?? s.giaChot;
+    return [
+      s.tenDichVu, shortDate(s.ngay), s.tenCa,
+      s.trangThai === "HUY" ? "Đã hủy" : price != null && formatCurrency(price),
+    ].filter(Boolean).join(" · ");
+  });
+  if (estimate) return [...lines, ...estimate.filter((line) => line.maDichVuTrongDon == null).map(estimateLine)];
+  if (d.chamSocRieng?.phiMoiDem != null) {
+    const unit = booking.value.date === booking.value.endDate ? "" : "/đêm";
+    lines.push(`Chăm sóc riêng · ${formatCurrency(d.chamSocRieng.phiMoiDem)}${unit}`);
+  }
+  return lines;
+}
 async function cancelOrder() {
-  if (!verified.value || cancelBusy.value) return;
+  if (!verified.value || !canCancelTracking.value || cancelBusy.value || store.loading) return;
+  if (!cancelReason.value.trim()) {
+    reasonError.value = "Nhập lý do hủy lịch hẹn.";
+    return;
+  }
+  pollVersion++;
   error.value = "";
   message.value = "";
   try {
-    if (!cancelUncertain.value && !cancelReason.value.trim()) throw new Error("Nhập lý do hủy lịch hẹn.");
     await cancelCmd.run(
       {
         soDienThoai: verified.value.phone,
@@ -369,6 +431,7 @@ async function cancelOrder() {
       bookingService.cancelTrackingBooking,
     );
     cancelReason.value = "";
+    cancelOpen.value = false;
     message.value = "Đã hủy lịch hẹn.";
     await refresh();
   } catch (e) {
@@ -388,12 +451,30 @@ const request = reactive({
     COMPLAINT: "Khiếu nại",
     REFUND: "Hoàn tiền",
   };
+const isReview = computed(() => IS_MOCK_ENABLED
+  ? request.type === "REVIEW"
+  : booking.value?.trangThai === "COMPLETED");
+let pollVersion = 0;
+let activePoll = null;
 async function search() {
+  if (store.loading || busy.value || cancelBusy.value) return;
+  const pair = { trackingCode: code.value, phone: phone.value };
+  pollVersion++;
+  if (pair.trackingCode !== verified.value?.trackingCode || pair.phone !== verified.value?.phone) {
+    cancelCmd.reset();
+    cancelOpen.value = false;
+    cancelReason.value = reasonError.value = "";
+    submittedReview.value = false;
+    request.note = "";
+    request.rating = 5;
+  }
+  error.value = message.value = "";
   verified.value = null;
-  submittedReview.value = false;
-  const result = await store.fetchByTracking(code.value, phone.value);
+  const result = await store.fetchByTracking(pair.trackingCode, pair.phone);
   if (result.success) {
-    verified.value = { trackingCode: code.value, phone: phone.value };
+    verified.value = pair;
+    loadedAt.value = new Date().toISOString();
+    if (!IS_MOCK_ENABLED) return;
     request.type =
       result.data.trangThai === "COMPLETED" ? "REVIEW" : "ADDON";
     request.detailId = result.data.chiTietDonList[0]?.id || "";
@@ -403,16 +484,37 @@ async function search() {
   }
 }
 async function refresh({ silent = false } = {}) {
-  if (verified.value && !store.loading)
-    await store.fetchByTracking(
+  if (verified.value && !store.loading) {
+    if (silent && activePoll === pollVersion) return;
+    const version = ++pollVersion;
+    if (silent) {
+      activePoll = version;
+      // A background response must not replace a newer lookup or cancellation.
+      try {
+        const { data } = await bookingService.lookupBooking({ ...verified.value });
+        if (version !== pollVersion) return;
+        store.currentBooking = data;
+        loadedAt.value = new Date().toISOString();
+      } catch {
+        // Keep the last successful result and its timestamp.
+      } finally {
+        if (activePoll === version) activePoll = null;
+      }
+      return;
+    }
+    const result = await store.fetchByTracking(
       verified.value.trackingCode,
       verified.value.phone,
       { preserveCurrent: true, silent },
     );
+    if (result.success) loadedAt.value = new Date().toISOString();
+  }
 }
 async function sendRequest() {
+  if (!verified.value || (!IS_MOCK_ENABLED && !isReview.value)) return;
+  pollVersion++;
   await perform(async () => {
-    if (request.type === "REVIEW") {
+    if (isReview.value) {
       await bookingService.createTrackingReview({
         soDienThoai: verified.value.phone,
         trackingCode: verified.value.trackingCode,
@@ -426,12 +528,13 @@ async function sendRequest() {
     await bookingService.customerRequest({ ...verified.value, ...request });
     request.note = "";
     await refresh();
-  }, request.type === "REVIEW" ? "Cảm ơn bạn đã gửi đánh giá!" : "Đã gửi yêu cầu.");
+  }, isReview.value ? "Cảm ơn bạn đã gửi đánh giá!" : "Đã gửi yêu cầu.");
 }
 const timer = setInterval(() => {
-  if (!document.hidden && verified.value && !busy.value) refresh({ silent: true });
+  if (!document.hidden && verified.value && !busy.value && !cancelBusy.value) refresh({ silent: true });
 }, 10000);
 onBeforeUnmount(() => {
+  pollVersion++;
   clearInterval(cooldownTimer);
   clearInterval(timer);
   store.currentBooking = null;

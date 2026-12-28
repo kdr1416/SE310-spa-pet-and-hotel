@@ -94,7 +94,7 @@ public class SpaFlowTests
 
         var booking = await CreateBookingAsync(customer, Customer, morning, pets); // E04
         Assert.Equal("PENDING", booking.TrangThai);
-        Assert.Equal("SENT", booking.EmailDelivery);
+        Assert.Equal("QUEUED", booking.EmailDelivery);
         Assert.Equal(350_000m, booking.TongTamTinh);
         Assert.Equal(2, booking.ThuCung.Count);
         Assert.All(booking.ThuCung, pet => Assert.Equal("NOT_ARRIVED", pet.TrangThai));
@@ -111,9 +111,17 @@ public class SpaFlowTests
             await reception.PostAsJsonAsync($"{bookingPath}/confirm", Command())); // E11
         Assert.Equal("CONFIRMED", confirmed.TrangThai);
         Assert.Equal("CONFIRMED", (await TrackAsync(customer, pair)).TrangThai);
-        Assert.Collection(email.Deliveries,
-            sent => Assert.True(sent == ("tracking", Customer.Email, booking.TrackingCode)),
-            sent => Assert.True(sent == ("confirmed", Customer.Email, booking.TrackingCode)));
+        Assert.Empty(email.Deliveries);
+        await using (var outboxDb = database.CreateContext())
+        {
+            var queued = await outboxDb.EmailOutboxSet
+                .Where(x => x.DonDatLichId == booking.MaDon)
+                .OrderBy(x => x.Id)
+                .ToListAsync();
+            Assert.Collection(queued,
+                row => Assert.Equal("BOOKING_CREATED", row.Loai),
+                row => Assert.Equal("BOOKING_CONFIRMED", row.Loai));
+        }
 
         // A price and name change must not reprice or rename the already reserved work.
         await using (var catalogDb = database.CreateContext())

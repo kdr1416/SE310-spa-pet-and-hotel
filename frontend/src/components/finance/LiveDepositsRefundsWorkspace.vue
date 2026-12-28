@@ -2,7 +2,7 @@
   <div class="space-y-6">
     <div class="flex flex-wrap gap-2">
       <button v-if="auth.can('DEPOSIT_CONFIRM')" type="button" class="btn" :aria-pressed="subTab === 'deposits'" @click="subTab = 'deposits'; loadDeposits()">
-        Danh sách Cọc 30%
+        Danh sách tiền cọc
       </button>
       <button v-if="auth.can('DEPOSIT_REFUND')" type="button" class="btn" :aria-pressed="subTab === 'refunds'" @click="subTab = 'refunds'; loadRefunds()">
         Lệnh hoàn cọc
@@ -14,37 +14,44 @@
 
     <section v-if="subTab === 'deposits' && auth.can('DEPOSIT_CONFIRM')" class="panel space-y-4">
       <div class="flex flex-wrap items-end justify-between gap-3">
-        <h2>Đối soát Cọc 30%</h2>
+        <h2>Đối soát tiền cọc</h2>
         <label class="label">Trạng thái
           <select v-model="depositStatus" class="field" @change="loadDeposits">
             <option value="">Tất cả</option>
-            <option v-for="s in ['CHO_THU','DA_DAP_UNG','HET_HAN','HUY']" :key="s" :value="s">{{ s }}</option>
+            <option v-for="s in ['CHO_THU','DA_DAP_UNG','HET_HAN','HUY']" :key="s" :value="s">{{ formatEnumLabel("DepositRequestState", s) }}</option>
           </select>
         </label>
       </div>
       <p v-if="loading" role="status">Đang tải danh sách cọc…</p>
       <article v-for="dep in deposits" :key="dep.maTienCoc" class="rounded-xl border border-primary-100 p-4 space-y-2 text-sm">
-        <p class="font-bold">Cọc #{{ dep.maTienCoc }} · Đơn #{{ dep.maDon }} · {{ dep.trangThaiYeuCau }}</p>
+        <p class="font-bold">Cọc #{{ dep.maTienCoc }} · Đơn #{{ dep.maDon }} · {{ formatEnumLabel("DepositRequestState", dep.trangThaiYeuCau) }}</p>
         <p>Yêu cầu: {{ money(dep.soTienYeuCau) }} · Thực nhận: {{ money(dep.thucNhan) }} · Khấu trừ: {{ money(dep.khauTru) }} · Dành hoàn: {{ money(dep.danhHoan) }} · Đã hoàn: {{ money(dep.daHoan) }}</p>
-        <p class="muted">Hạn cọc: {{ dep.hetHanAt }}</p>
+        <p class="muted">Hạn cọc: {{ formatDateTime(dep.hetHanAt) }}</p>
+        <ul v-if="dep.hoanCoc?.length" class="space-y-1 text-xs muted" data-testid="deposit-refund-orders">
+          <li v-for="r in dep.hoanCoc" :key="r.maHoanCoc">
+            Lệnh hoàn #{{ r.maHoanCoc }} · {{ money(r.soTien) }} · {{ formatEnumLabel("RefundState", r.trangThai) }}<span v-if="r.thamChieu"> · {{ r.thamChieu }}</span>
+          </li>
+        </ul>
         <div class="flex flex-wrap gap-2">
           <button v-if="dep.trangThaiYeuCau === 'CHO_THU'" type="button" class="btn" :data-testid="`open-receipt-${dep.maTienCoc}`" @click="openReceipt(dep)">Ghi nhận thu cọc</button>
-          <button v-if="auth.can('DEPOSIT_REFUND') && dep.thucNhan > dep.khauTru + dep.daHoan" type="button" class="btn" :data-testid="`open-create-refund-${dep.maTienCoc}`" @click="openCreateRefund(dep)">Tạo lệnh hoàn cọc</button>
+          <button v-else-if="dep.choPhepGhiNhanTienMuon && auth.can('DEPOSIT_CONFIRM')" type="button" class="btn" :data-testid="`open-receipt-${dep.maTienCoc}`" @click="openReceipt(dep)">Ghi nhận tiền muộn</button>
+          <button v-if="auth.can('DEPOSIT_REFUND') && refundable(dep) > 0" type="button" class="btn" :data-testid="`open-create-refund-${dep.maTienCoc}`" @click="openCreateRefund(dep)">Tạo lệnh hoàn cọc</button>
         </div>
       </article>
       <p v-if="!loading && !deposits.length" class="muted">Không có yêu cầu cọc trong bộ lọc.</p>
 
       <form v-if="receiptTarget" data-testid="deposit-receipt-form" class="rounded-xl border border-primary-200 p-4 space-y-3" @submit.prevent="submitReceipt">
-        <h3>Ghi nhận thu cọc #{{ receiptTarget.maTienCoc }}</h3>
+        <h3>{{ receiptLate ? "Ghi nhận tiền muộn" : "Ghi nhận thu cọc" }} #{{ receiptTarget.maTienCoc }}</h3>
+        <p v-if="receiptLate" class="text-sm font-semibold text-amber-800">Tiền đến muộn, không khôi phục giữ chỗ, tạo lệnh chờ hoàn</p>
         <fieldset :disabled="receiptBusy" class="grid gap-3 sm:grid-cols-2">
           <label class="label">Số tiền thực nhận (VND) *<input v-model.number="receiptForm.soTien" type="number" min="1" step="1" class="field" required /></label>
           <label class="label">Phương thức *<select v-model="receiptForm.phuongThuc" class="field"><option value="BANK_TRANSFER">Chuyển khoản</option><option value="CASH">Tiền mặt</option></select></label>
-          <label class="label">Mã giao dịch<input v-model="receiptForm.maGiaoDich" class="field" maxlength="150" /></label>
-          <label class="label">Ngân hàng<input v-model="receiptForm.nganHang" class="field" maxlength="100" /></label>
+          <label class="label">Mã giao dịch<span v-if="receiptForm.phuongThuc === 'BANK_TRANSFER'"> *</span><input v-model="receiptForm.maGiaoDich" data-testid="receipt-tx-code" class="field" maxlength="150" :required="receiptForm.phuongThuc === 'BANK_TRANSFER'" /></label>
+          <label class="label">Ngân hàng<span v-if="receiptForm.phuongThuc === 'BANK_TRANSFER'"> *</span><input v-model="receiptForm.nganHang" data-testid="receipt-bank" class="field" maxlength="100" :required="receiptForm.phuongThuc === 'BANK_TRANSFER'" /></label>
           <label class="label sm:col-span-2">Ghi chú<input v-model="receiptForm.ghiChu" class="field" /></label>
         </fieldset>
         <div class="flex gap-2">
-          <button type="submit" class="btn-primary" :disabled="receiptBusy">{{ receiptUncertain ? "Thử lại ghi nhận" : "Xác nhận thu cọc" }}</button>
+          <button type="submit" class="btn-primary" :disabled="receiptBusy">{{ receiptUncertain ? "Thử lại ghi nhận" : receiptLate ? "Xác nhận tiền muộn" : "Xác nhận thu cọc" }}</button>
           <button type="button" class="btn" :disabled="receiptBusy" @click="receiptTarget = null">Đóng</button>
         </div>
       </form>
@@ -52,7 +59,7 @@
       <form v-if="refundCreateTarget" data-testid="create-refund-form" class="rounded-xl border border-primary-200 p-4 space-y-3" @submit.prevent="submitCreateRefund">
         <h3>Tạo lệnh hoàn cọc #{{ refundCreateTarget.maTienCoc }}</h3>
         <fieldset :disabled="createRefundBusy" class="grid gap-3 sm:grid-cols-2">
-          <label class="label">Số tiền hoàn (VND) *<input v-model.number="refundCreateForm.soTien" type="number" min="1" step="1" class="field" required /></label>
+          <label class="label">Số tiền hoàn (VND) *<input v-model.number="refundCreateForm.soTien" type="number" min="1" :max="refundable(refundCreateTarget)" step="1" class="field" required /></label>
           <label class="label">Lý do hoàn *<input v-model="refundCreateForm.lyDo" class="field" maxlength="1000" required /></label>
         </fieldset>
         <div class="flex gap-2">
@@ -68,16 +75,16 @@
         <label class="label">Trạng thái
           <select v-model="refundStatus" class="field" @change="loadRefunds">
             <option value="">Tất cả</option>
-            <option value="CHO_HOAN">CHO_HOAN</option>
-            <option value="DA_HOAN">DA_HOAN</option>
+            <option value="CHO_HOAN">{{ formatEnumLabel("RefundState", "CHO_HOAN") }}</option>
+            <option value="DA_HOAN">{{ formatEnumLabel("RefundState", "DA_HOAN") }}</option>
           </select>
         </label>
       </div>
       <p v-if="loading" role="status">Đang tải danh sách hoàn cọc…</p>
       <article v-for="refItem in refunds" :key="refItem.maHoanCoc" class="rounded-xl border border-primary-100 p-4 space-y-2 text-sm">
-        <p class="font-bold">Hoàn #{{ refItem.maHoanCoc }} · Cọc #{{ refItem.maTienCoc }} · {{ refItem.trangThai }}</p>
+        <p class="font-bold">Hoàn #{{ refItem.maHoanCoc }} · Cọc #{{ refItem.maTienCoc }} · {{ formatEnumLabel("RefundState", refItem.trangThai) }}</p>
         <p>Số tiền: {{ money(refItem.soTien) }} · Lý do: {{ refItem.lyDo }}</p>
-        <p v-if="refItem.thamChieu" class="muted">Tham chiếu: {{ refItem.thamChieu }} · Thời điểm: {{ refItem.hoanAt }}</p>
+        <p v-if="refItem.thamChieu" class="muted">Tham chiếu: {{ refItem.thamChieu }} · Thời điểm: {{ formatDateTime(refItem.hoanAt) }}</p>
         <button v-if="refItem.trangThai === 'CHO_HOAN'" type="button" class="btn-primary" :data-testid="`open-confirm-refund-${refItem.maHoanCoc}`" @click="openConfirmRefund(refItem)">
           Xác nhận đã hoàn tiền
         </button>
@@ -100,12 +107,12 @@
   </div>
 </template>
 <script setup>
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useAuthStore } from "@/stores/auth";
 import { financeService } from "@/services/api/financeService";
 import { useSpaCommand } from "@/composables/useSpaCommand";
 import { validateImage } from "@/utils/bookingRules";
-import { formatCurrency as money } from "@/utils/formatters";
+import { formatCurrency as money, formatDateTime, formatEnumLabel } from "@/utils/formatters";
 
 const auth = useAuthStore();
 const subTab = ref(auth.can("DEPOSIT_CONFIRM") ? "deposits" : "refunds");
@@ -119,6 +126,7 @@ const { busy: createRefundBusy, uncertain: createRefundUncertain } = createRefun
 const { busy: confirmRefundBusy, uncertain: confirmRefundUncertain } = confirmRefundCmd;
 
 const receiptTarget = ref(null), receiptForm = ref({ soTien: null, phuongThuc: "BANK_TRANSFER", maGiaoDich: "", nganHang: "", ghiChu: "" });
+const receiptLate = computed(() => !!receiptTarget.value && receiptTarget.value.trangThaiYeuCau !== "CHO_THU");
 const refundCreateTarget = ref(null), refundCreateForm = ref({ soTien: null, lyDo: "" });
 const confirmRefundTarget = ref(null), confirmRefundForm = ref({ phuongThuc: "BANK_TRANSFER", thamChieu: "", bangChung: null });
 
@@ -146,29 +154,53 @@ async function loadRefunds() {
 
 function openReceipt(dep) {
   receiptTarget.value = dep;
-  receiptForm.value = { soTien: dep.soTienYeuCau, phuongThuc: "BANK_TRANSFER", maGiaoDich: "", nganHang: "", ghiChu: "" };
+  // A late transfer rarely equals the original request, so staff must type what actually arrived.
+  receiptForm.value = { soTien: receiptLate.value ? null : dep.soTienYeuCau, phuongThuc: "BANK_TRANSFER", maGiaoDich: "", nganHang: "", ghiChu: "" };
 }
 async function submitReceipt() {
   if (!receiptTarget.value || receiptBusy.value) return;
   error.value = ""; message.value = "";
+  const bank = receiptForm.value.nganHang?.trim() ?? "";
+  const txCode = receiptForm.value.maGiaoDich?.trim() ?? "";
+  const note = receiptForm.value.ghiChu?.trim() ?? "";
+  if (receiptForm.value.phuongThuc === "BANK_TRANSFER" && (!bank || !txCode)) {
+    error.value = "Chuyển khoản bắt buộc nhập ngân hàng và mã giao dịch.";
+    return;
+  }
+  const payload = {
+    depositId: receiptTarget.value.maTienCoc,
+    soTien: receiptForm.value.soTien,
+    phuongThuc: receiptForm.value.phuongThuc,
+    giaoDichAt: new Date().toISOString(),
+    ...(receiptForm.value.phuongThuc === "BANK_TRANSFER" ? { nganHang: bank, maGiaoDich: txCode } : {}),
+    ...(note ? { ghiChu: note } : {}),
+  };
   try {
-    await receiptCmd.run(
-      { depositId: receiptTarget.value.maTienCoc, giaoDichAt: new Date().toISOString(), ...receiptForm.value },
-      financeService.confirmDepositReceipt,
-    );
+    await receiptCmd.run(payload, financeService.confirmDepositReceipt);
+    message.value = receiptLate.value ? "Đã ghi nhận tiền muộn và tạo lệnh chờ hoàn." : "Đã ghi nhận thu cọc.";
     receiptTarget.value = null;
-    message.value = "Đã ghi nhận thu cọc.";
     await loadDeposits();
   } catch (e) { error.value = e.message || "Không thể ghi nhận thu cọc."; }
 }
 
+// Mirrors DepositService.CreateRefundAsync: obligated + danhHoan + soTien ≤ thucNhan, where danhHoan already includes daHoan
+// and obligated is giuLai (cancelled before check-in) or khauTru (active invoice).
+// shortcut: an open booking without invoice is also obligated up to TongTamTinh, which the deposit DTO lacks, so this is an
+// upper bound there; the server's AMOUNT_MISMATCH stays final. Upgrade if E44 ever returns the refundable amount.
+const refundable = (dep) => Math.max(0, dep.thucNhan - Math.max(dep.khauTru ?? 0, dep.giuLai ?? 0) - dep.danhHoan);
+
 function openCreateRefund(dep) {
   refundCreateTarget.value = dep;
-  refundCreateForm.value = { soTien: Math.max(0, dep.thucNhan - dep.khauTru - dep.daHoan), lyDo: "" };
+  refundCreateForm.value = { soTien: refundable(dep), lyDo: "" };
 }
 async function submitCreateRefund() {
   if (!refundCreateTarget.value || createRefundBusy.value) return;
   error.value = ""; message.value = "";
+  const max = refundable(refundCreateTarget.value);
+  if (!(refundCreateForm.value.soTien > 0) || refundCreateForm.value.soTien > max) {
+    error.value = `Số tiền hoàn phải từ 1 đến ${money(max)}.`;
+    return;
+  }
   try {
     await createRefundCmd.run(
       { depositId: refundCreateTarget.value.maTienCoc, ...refundCreateForm.value },
@@ -177,7 +209,16 @@ async function submitCreateRefund() {
     refundCreateTarget.value = null;
     message.value = "Đã tạo lệnh hoàn cọc.";
     await loadDeposits();
-  } catch (e) { error.value = e.message || "Không thể tạo lệnh hoàn cọc."; }
+  } catch (e) {
+    error.value = e.message || "Không thể tạo lệnh hoàn cọc.";
+    // Another refund or invoice changed the deposit since the list was loaded: show fresh numbers.
+    if (e.errorCode === "AMOUNT_MISMATCH") {
+      refundCreateTarget.value = null;
+      const shown = error.value;
+      await loadDeposits();
+      error.value ||= shown;
+    }
+  }
 }
 
 function openConfirmRefund(item) {

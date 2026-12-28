@@ -43,4 +43,29 @@ public class ReportPeriodTests
         parsed.ErrorCode.Should().Be("VALIDATION_FAILED");
         parsed.Error!.Field.Should().Be("nhom");
     }
+
+    [Fact]
+    public void PreviousPeriod_UsesCalendarMonthsOnlyForFullMonthsGroupedByMonth()
+    {
+        var marchMonth = ReportPeriod.Parse("2026-03-01", "2026-03-31", "thang").Period!;
+        marchMonth.PreviousPeriod().Should().Be((new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 28)));
+
+        var q1Month = ReportPeriod.Parse("2026-01-01", "2026-03-31", "thang").Period!;
+        q1Month.PreviousPeriod().Should().Be((new DateOnly(2025, 10, 1), new DateOnly(2025, 12, 31)));
+
+        var leapMarch = ReportPeriod.Parse("2024-03-01", "2024-03-31", "thang").Period!;
+        leapMarch.PreviousPeriod().Should().Be((new DateOnly(2024, 2, 1), new DateOnly(2024, 2, 29)));
+    }
+
+    [Theory]
+    [InlineData("2026-03-01", "2026-03-31", "ngay", "2026-01-29", "2026-02-28")]
+    [InlineData("2026-03-01", "2026-03-31", "tuan", "2026-01-29", "2026-02-28")]
+    [InlineData("2026-03-05", "2026-03-31", "thang", "2026-02-06", "2026-03-04")]
+    [InlineData("2000-01-01", "2000-01-07", "ngay", "1999-12-25", "1999-12-31")]
+    public void PreviousPeriod_UsesSameDayCountInAllOtherCases(
+        string from, string to, string grouping, string expectedFrom, string expectedTo)
+    {
+        var period = ReportPeriod.Parse(from, to, grouping).Period!;
+        period.PreviousPeriod().Should().Be((DateOnly.Parse(expectedFrom), DateOnly.Parse(expectedTo)));
+    }
 }

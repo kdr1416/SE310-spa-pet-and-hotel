@@ -1,6 +1,8 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using PetSpa.Api.Extensions;
 using PetSpa.Api.Services.Booking;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
@@ -58,6 +60,7 @@ public sealed class TrackingController(TrackingService tracking) : ControllerBas
     }
 
     [HttpPost("resend")]
+    [EnableRateLimiting(RateLimitingExtensions.TrackingResendPolicy)]
     [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
     public async Task<ActionResult<ApiResponse<Acknowledged>>> Resend(
         TrackingResend request, CancellationToken cancellationToken)

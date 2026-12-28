@@ -2,6 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using PetSpa.Api.Extensions;
 using Microsoft.Net.Http.Headers;
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Api.Data;
@@ -26,6 +28,7 @@ public sealed class BookingCreateController(BookingCreateService bookings, PetSp
 
     [HttpPost("api/bookings")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitingExtensions.PublicBookingPolicy)]
     [RequestSizeLimit(MaximumRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaximumRequestBytes, ValueCountLimit = 32)]
     public async Task<ActionResult<ApiResponse<BookingResponse>>> Create(CancellationToken cancellationToken)
@@ -36,7 +39,7 @@ public sealed class BookingCreateController(BookingCreateService bookings, PetSp
 
         var result = await bookings.CreateAsync(request!, files, actorId: null, cancellationToken);
         if (result.ErrorCode is not null)
-            return Failure(result.ErrorCode, result.Message!);
+            return Failure(result.ErrorCode, result.Message!, result.Errors);
 
         var response = ApiResponse<BookingResponse>.Ok(result.Data!, "Đã tiếp nhận đơn đặt lịch.");
         return result.Replayed ? Ok(response) : StatusCode(StatusCodes.Status201Created, response);
@@ -63,10 +66,10 @@ public sealed class BookingCreateController(BookingCreateService bookings, PetSp
 
         var result = await bookings.CreateAsync(request!, files, actorId: actorId, cancellationToken);
         if (result.ErrorCode is not null)
-            return Failure(result.ErrorCode, result.Message!);
+            return Failure(result.ErrorCode, result.Message!, result.Errors);
 
         var response = ApiResponse<InternalBookingResponse>.Ok(
-            InternalBookingResponse.FromBooking(result.Data!, result.RiskBadge), "Đã tiếp nhận đơn đặt lịch.");
+            InternalBookingResponse.FromBooking(result.Data!, result.RiskBadge, result.MocCuoiCa), "Đã tiếp nhận đơn đặt lịch.");
         return result.Replayed ? Ok(response) : StatusCode(StatusCodes.Status201Created, response);
     }
 
@@ -130,17 +133,18 @@ public sealed class BookingCreateController(BookingCreateService bookings, PetSp
 
     private ObjectResult InvalidPayload() => Failure("VALIDATION_FAILED", "Nội dung đặt lịch không hợp lệ.");
 
-    private ObjectResult Failure(string code, string message) => StatusCode(code switch
+    private ObjectResult Failure(string code, string message, List<ApiErrorItem>? errors = null) => StatusCode(code switch
     {
         "UNAUTHENTICATED" => StatusCodes.Status401Unauthorized,
         "FORBIDDEN" or "PROOF_SCOPE_INVALID" or "BOOKING_NOT_ALLOWED" => StatusCodes.Status403Forbidden,
         "NOT_FOUND" => StatusCodes.Status404NotFound,
         "CAPACITY_EXCEEDED" or "IDEMPOTENCY_CONFLICT" => StatusCodes.Status409Conflict,
+        "TOO_MANY_PENDING" => StatusCodes.Status429TooManyRequests,
         "FILE_TOO_LARGE" => StatusCodes.Status413PayloadTooLarge,
         "UNSUPPORTED_FILE" => StatusCodes.Status415UnsupportedMediaType,
         "TEMPORARY_FAILURE" or "STORAGE_UNAVAILABLE" => StatusCodes.Status503ServiceUnavailable,
         _ => StatusCodes.Status400BadRequest
-    }, ApiResponse<BookingResponse>.Fail(message, code, traceId: HttpContext.TraceIdentifier));
+    }, ApiResponse<BookingResponse>.Fail(message, code, errors, traceId: HttpContext.TraceIdentifier));
 
     private static bool HasUniqueNonNullFields(JsonElement element)
     {

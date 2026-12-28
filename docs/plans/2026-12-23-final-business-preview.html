@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PetSpa & Hotel · Bản xem trước luồng nghiệp vụ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--p:#ea580c;--p50:#fff7ed;--p100:#ffedd5;--p200:#fed7aa;--p700:#9a3412;--bg:#faf8f5;--line:#f0e9df;--tx:#334155;--hd:#0f172a;--mut:#57534e;--teal:#0f766e;--sunset:linear-gradient(135deg,#ea580c 0%,#f97316 45%,#f59e0b 100%)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.55 "Plus Jakarta Sans","Segoe UI",system-ui,sans-serif}
+h1,h2,h3{font-family:Nunito,"Plus Jakarta Sans","Segoe UI",sans-serif;font-weight:800;color:var(--hd);margin:0;line-height:1.25;text-wrap:balance}
+h1{font-size:27px}h2{font-size:18px}h3{font-size:16px}p{margin:0}ul{margin:0;padding-left:20px}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}h1:focus{outline:none}
+.demo{background:#1e293b;color:#e2e8f0;padding:10px 24px;font-size:13.5px}
+.demo .row{gap:10px 14px}.demo b{color:#fff}
+.roles{display:flex;gap:4px;overflow-x:auto;padding:3px}
+.roles button,.dbtn{min-height:40px;border:1px solid #475569;background:transparent;color:#e2e8f0;border-radius:10px;padding:6px 13px;font-weight:700;cursor:pointer;white-space:nowrap}
+.roles button:hover,.dbtn:hover{background:#334155}.roles [aria-current]{background:#fff;color:#0f172a;border-color:#fff}
+.guide{margin-top:8px;padding-top:8px;border-top:1px solid #334155}
+.demo details{margin-top:6px}.demo summary{cursor:pointer;padding:6px 0;font-weight:700}
+.demo li{margin:3px 0}.demo li button{background:none;border:0;color:#fdba74;text-decoration:underline;cursor:pointer;padding:4px;text-align:left}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.sp{justify-content:space-between}.grow{flex:1;min-width:0}
+header.app{background:#fff;border-bottom:1px solid var(--line);padding:11px 32px}
+.logo{display:grid;place-items:center;width:40px;height:40px;border-radius:14px;background:var(--sunset);color:#fff;flex:none}
+.brand{font:900 18px Nunito,"Segoe UI",sans-serif;color:var(--hd)}.brand i{color:var(--p);font-style:normal}
+.who{border:1px solid var(--p200);background:var(--p50);border-radius:16px;padding:6px 12px;font-weight:700;font-size:13px}
+.shell{display:grid;grid-template-columns:240px minmax(0,1fr);max-width:1600px;margin:auto}
+.shell.pub{grid-template-columns:minmax(0,1fr);max-width:1180px}
+nav.side{background:#fff;border-right:1px solid var(--line);padding:16px;min-height:75vh;display:flex;flex-direction:column;gap:5px}
+.pub nav.side{flex-direction:row;min-height:0;background:none;border:0;padding:20px 32px 0}
+nav.side button{border:0;background:none;text-align:left;border-radius:12px;padding:10px 14px;min-height:44px;font-weight:600;cursor:pointer;color:var(--mut)}
+nav.side button:hover{background:var(--p50);color:var(--p700)}nav.side [aria-current]{background:#c2410c;color:#fff;font-weight:800}nav.side [aria-current]:hover{background:#9a3412;color:#fff}
+.cnt{float:right;background:var(--p100);color:var(--p700);border-radius:99px;padding:0 8px;font-size:12px;font-weight:800}
+main{padding:28px 32px 70px;min-width:0}.stack{display:grid;gap:16px;min-width:0}.stack>*{min-width:0}main>h1{margin-bottom:18px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 4px 16px -2px rgba(120,53,15,.04)}
+fieldset.panel{margin:0;min-width:0}legend{font-weight:800;color:var(--hd);float:left;width:100%;margin-bottom:12px}legend+*{clear:both}
+.hot{border-color:var(--p);box-shadow:0 0 0 2px var(--p200)}
+.btn{min-height:44px;border:1px solid #d6cfc4;background:#fff;border-radius:12px;padding:8px 16px;font-weight:700;cursor:pointer}.btn:hover{background:var(--p50);border-color:var(--p200)}
+.pri{background:#c2410c;border-color:#c2410c;color:#fff}.pri:hover{background:#9a3412;border-color:#9a3412}.dan{color:#b91c1c;border-color:#fecaca}.dan:hover{background:#fef2f2}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.g2,.g3{display:grid;gap:12px 14px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+label.f{display:grid;gap:5px;font-weight:700;font-size:13.5px;align-content:start}
+.field{width:100%;min-height:44px;border:1px solid #cfc6b8;border-radius:12px;background:#fff;padding:9px 12px;font-weight:400;font-size:15px}
+.ck{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer}.ck input{width:18px;height:18px;margin:3px 0 0;accent-color:#c2410c;flex:none}.ck:has(:checked){border-color:var(--p);background:var(--p50)}
+.badge{display:inline-flex;align-items:center;border:1px solid;border-radius:99px;padding:1px 10px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.am{background:#fffbeb;color:#92400e;border-color:#fde68a}.sk{background:#f0f9ff;color:#075985;border-color:#bae6fd}.bl{background:#eff6ff;color:#1e40af;border-color:#bfdbfe}.em{background:#ecfdf5;color:#065f46;border-color:#a7f3d0}.te{background:#f0fdfa;color:#115e59;border-color:#99f6e4}.ro{background:#fff1f2;color:#9f1239;border-color:#fecdd3}.sl{background:#f1f5f9;color:#334155;border-color:#e2e8f0}.or{background:#fff7ed;color:#9a3412;border-color:#fed7aa}
+.note{border:1px solid;border-radius:12px;padding:10px 14px;font-size:14px}
+.err{color:#991b1b;background:#fef2f2;border:1px solid #fecaca;border-radius:12px;padding:10px 14px;font-weight:600;white-space:pre-line}.err:empty{display:none}
+.mut{color:var(--mut);font-size:13.5px}.num{font-variant-numeric:tabular-nums}.b{font-weight:800;color:var(--hd)}
+.inline{margin-top:14px;border-top:1px dashed #d6cfc4;padding-top:14px;display:grid;gap:12px}
+.list{display:grid;gap:10px}.item{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:14px;padding:13px 16px}button.item{cursor:pointer}button.item:hover,.item[aria-pressed=true]{border-color:var(--p);background:var(--p50)}
+.tabs{display:flex;flex-wrap:wrap;gap:6px}.tabs button{min-height:44px;border:1px solid var(--line);background:#fff;border-radius:12px;padding:7px 14px;font-weight:700;cursor:pointer}.tabs [aria-pressed=true]{background:var(--p100);border-color:var(--p);color:var(--p700)}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{font-size:13px;color:var(--mut)}td.r,th.r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.met{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}.met .panel{padding:16px}.met strong{display:block;font:800 26px Nunito,"Segoe UI",sans-serif;color:var(--hd);font-variant-numeric:tabular-nums}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;align-items:start}.two .stick{position:sticky;top:16px}
+.care{display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px;align-items:start}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0}dt{color:var(--mut)}dd{margin:0;font-weight:600;color:var(--hd);overflow-wrap:anywhere}
+.sum{grid-template-columns:minmax(0,1fr) auto}.sum dd{white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.ph{display:inline-grid;place-items:center;width:60px;height:48px;border-radius:10px;background:var(--p100);color:var(--p700);border:1px solid var(--p200);flex:none}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:12px 18px;border-radius:14px;font-weight:600;max-width:min(560px,calc(100vw - 32px));z-index:9;width:max-content}.toast:empty{display:none}
+.flow{background:#fff;border:1px solid var(--line);border-radius:16px;min-width:0;container-type:inline-size}.step{padding:20px 24px}.step h2{display:flex;align-items:center;gap:12px;font-size:20px;scroll-margin-top:16px}.step h2:focus{outline:none}
+.no{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#f1ece4;color:var(--mut);font-weight:800;flex:none}
+.steps{list-style:none;padding:0;margin:0 0 18px;display:grid;grid-template-columns:1fr 1fr auto;gap:12px}.steps li{display:flex;align-items:center;gap:10px;font-weight:700;color:var(--mut)}.steps li:not(:last-child):after{content:"";flex:1;height:2px;background:#ddd5c9}.steps .ok:after{background:#c2410c!important}.steps .on{color:var(--hd)}.steps .on .no{background:#c2410c;color:#fff}.steps .ok .no{background:var(--p100);color:var(--p700)}
+.rt{padding:14px 16px;display:grid;gap:10px}.rt+.rt{border-top:1px solid var(--line)}.rt.has{background:var(--p50)}.rt b{color:var(--hd)}.rt .few,.rt .full,.rt .okc{font-size:13.5px}.qty{display:flex;align-items:center;gap:4px}.qty .btn{width:44px;padding:0;font-size:20px;line-height:1}.qty output{min-width:34px;text-align:center;font-weight:800;font-size:17px;color:var(--hd);font-variant-numeric:tabular-nums}
+.nt{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:6px;font-size:12.5px}.nt li{border:1px solid #a7f3d0;background:#ecfdf5;color:#065f46;border-radius:8px;padding:3px 9px;font-variant-numeric:tabular-nums}.nt .few{background:#fffbeb;border-color:#fde68a;color:#92400e;font-size:12.5px}.nt .full{background:#fff1f2;border-color:#fecdd3;color:#9f1239;font-size:12.5px}.nt .more{background:none;border-color:transparent;color:var(--mut)}
+.body{display:grid;gap:26px;margin-top:20px}.body>*{min-width:0}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.mode{min-height:72px;text-align:left;border:1px solid #cfc6b8;background:#fff;border-radius:14px;padding:12px 16px;cursor:pointer;display:grid;align-content:center;transition:background .18s,border-color .18s}.mode b{font:800 18px Nunito,"Segoe UI",sans-serif;color:var(--hd)}.mode span{font-size:13.5px;color:var(--mut)}.mode:hover{border-color:var(--p)}.mode[aria-pressed=true]{border-color:#c2410c;background:var(--p50);box-shadow:inset 0 0 0 1px #c2410c}
+.mons{display:grid;gap:28px;margin:14px 0 10px}.mon+.mon{display:none}.mon h3{text-align:center;margin-bottom:8px}.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));row-gap:4px}.dow{text-align:center;font-size:12.5px;font-weight:700;color:var(--mut);padding:4px 0}
+.day{min-height:50px;border:0;border-radius:12px;background:none;padding:5px 0 3px;cursor:pointer;display:grid;justify-items:center;align-content:center;font-size:11.5px;line-height:1.3;transition:background .15s}.day span:empty{display:none}.day b{font-size:16px;font-weight:700;color:var(--hd);font-variant-numeric:tabular-nums}.day:hover:enabled{background:var(--p100)}.day.rng{background:var(--p100);border-radius:0}.day.st{border-radius:12px 0 0 12px}.day.en{border-radius:0 12px 12px 0}.day[aria-pressed=true],.day[aria-pressed=true]:hover{background:#c2410c}.day[aria-pressed=true] *{color:#fff}.day:disabled{cursor:not-allowed}.day:disabled b{color:#78716c;font-weight:400}
+@container (min-width:600px){.mons{grid-template-columns:1fr 1fr}.mon+.mon{display:block}}
+.seg,.grp{border:0;margin:0;padding:0;min-width:0}.seg legend{float:none;width:auto;font-size:13.5px;font-weight:700;color:var(--tx);margin-bottom:5px;padding:0}.seg>div{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:#f1ece4;border-radius:12px;padding:3px}.seg label{position:relative;cursor:pointer}.seg input,.chips input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}.seg label>span{display:grid;place-content:center;text-align:center;min-height:44px;border-radius:9px;padding:3px 8px;transition:background .18s}.seg b{color:var(--hd)}.seg small{font-size:12.5px;color:var(--mut)}.seg :checked+span{background:#fff;box-shadow:0 1px 3px rgba(68,42,20,.2)}.seg :checked+span b{color:var(--p700)}.seg :disabled+span{opacity:.55}.seg :focus-visible+span,.chips :focus-visible+span{outline:3px solid var(--teal);outline-offset:2px}
+.pet{display:grid;gap:22px}.pet>*{min-width:0}.pet+.pet{border-top:1px solid var(--line);padding-top:24px}.grp legend,.grp summary{float:none;font:800 16px Nunito,"Segoe UI",sans-serif;color:var(--hd);margin-bottom:4px;padding:0}.grp summary{cursor:pointer;min-height:44px;display:list-item;align-content:center;list-style-position:inside}.grp summary span{font:400 13.5px "Plus Jakarta Sans","Segoe UI",sans-serif;color:var(--mut);margin-left:6px}
+.opts{border:1px solid #cfc6b8;border-radius:14px;overflow:hidden;margin-top:8px}.opt{display:flex;align-items:center;gap:12px;padding:12px 14px;min-height:60px;cursor:pointer;transition:background .15s}.opt+.opt{border-top:1px solid var(--line)}.opt input{width:20px;height:20px;margin:0;accent-color:#c2410c;flex:none}.opt b{color:var(--hd);font-weight:700}.opt small{display:block;font-size:13px;color:var(--mut)}.opt small.few{color:#92400e}.opt small.full{color:#9f1239}.opt:hover{background:#fdfbf8}.opt:has(:checked){background:var(--p50)}.opt:has(:focus-visible){outline:3px solid var(--teal);outline-offset:-3px;border-radius:14px}.opt.off{cursor:not-allowed;background:#f8f6f3}.pr{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 14px}.chips label{position:relative}.chips label>span{display:flex;align-items:center;min-height:44px;padding:6px 16px;border:1px solid #cfc6b8;border-radius:12px;font-weight:600;transition:background .18s}.chips label:hover>span{border-color:var(--p)}.chips :checked+span{background:#c2410c;border-color:#c2410c;color:#fff}.grp .f+.row{margin-top:12px}
+.fe{color:#b91c1c;font-size:13.5px;font-weight:600}.fe:empty{display:none}[aria-invalid=true]{border-color:#b91c1c}.go{display:flex;align-items:center;gap:14px}.go .btn{min-height:48px}.go .pri{min-width:170px;margin-left:auto}.gt{display:none;font-size:13px;color:var(--mut)}.gt b{display:block;font-size:18px;color:var(--hd);font-variant-numeric:tabular-nums}
+.pass{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0}.tear{position:relative;border-top:2px dashed #d6cfc4;margin:16px 0}.tear:before,.tear:after{content:"";position:absolute;top:-11px;width:20px;height:20px;border-radius:50%;background:var(--bg);border:1px solid var(--line);clip-path:inset(0 0 0 50%)}.tear:before{left:-31px}.tear:after{right:-31px;clip-path:inset(0 50% 0 0)}.tot{font-size:20px}#cap{margin-top:12px}
+::selection{background:var(--p200);color:var(--hd)}input{caret-color:#c2410c}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:560px){.rt .row{flex-wrap:wrap}.rt .grow{flex:1 0 100%}.rt .pr{text-align:left}}
+.few{color:#92400e;font-weight:700}.full{color:#9f1239;font-weight:700}.okc{color:#065f46}
+.ck.off{background:#f8fafc;cursor:not-allowed}
+.tk{display:flex;justify-content:space-between;align-items:center;gap:10px}.tk b{display:block;font-size:17px;color:var(--hd)}.tk span{font-size:13px;color:var(--mut)}.tk .mid{flex:1;text-align:center;border-top:2px dashed var(--p);padding-top:4px;font-weight:700}.tk>:last-child:not(:first-child){text-align:right}
+.rg th,.rg td{text-align:center;padding:6px 4px}.rg th:first-child{position:sticky;left:0;background:#fff;text-align:left;min-width:120px;color:var(--hd)}.rc{min-height:50px;min-width:62px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font-size:12px;line-height:1.35}.rc b{font-size:15px;color:var(--hd)}.rc:hover,.rc[aria-pressed=true]{border-color:var(--p);box-shadow:0 0 0 2px var(--p200)}.rc.low{background:#fffbeb}.rc.max{background:#fff1f2}
+.ses{padding:4px 14px 16px 46px;background:var(--p50);display:grid;gap:12px}.ses+.opt{border-top:1px solid var(--line)}.ses ol{list-style:none;margin:0;padding:0;display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}.ses li{display:flex;align-items:center;gap:10px}.ses li label{white-space:nowrap;font-weight:700;font-size:13.5px}
+@media(max-width:560px){.ses{padding-left:14px}}
+[hidden]{display:none!important}
+@media(max-width:900px){.shell{grid-template-columns:minmax(0,1fr)}nav.side,.pub nav.side{flex-direction:row;flex-wrap:wrap;min-height:0;border-right:0;border-bottom:1px solid var(--line);padding:10px 16px}main{padding:20px 16px 70px}header.app{padding:10px 16px}.demo{padding:10px 16px}.two,.care{grid-template-columns:minmax(0,1fr)}.two .stick{position:static}.panel{padding:16px}h1{font-size:23px}.step{padding:16px}.steps{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.steps li{flex-direction:column;align-items:flex-start;gap:6px;border-top:3px solid #ddd5c9;padding-top:8px;font-size:13px}.steps li:after{display:none}.steps .on,.steps .ok{border-color:#c2410c}.steps .no{width:26px;height:26px;font-size:13px}.go .pri{min-width:0}.go{position:sticky;bottom:0;background:#fff;border-top:1px solid var(--line);margin:0 -16px -16px;padding:10px 16px;justify-content:space-between;border-radius:0 0 16px 16px;z-index:2}.gt{display:block}.toast{bottom:88px}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+"use strict";
+// Bản minh họa: dữ liệu giả, chỉ nằm trong bộ nhớ trang, không gọi API. Giá lấy từ DbInitializer.cs.
+const PAW='<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="11" r="2.3"/><circle cx="9.3" cy="6" r="2.4"/><circle cx="14.7" cy="6" r="2.4"/><circle cx="19" cy="11" r="2.3"/><path d="M12 11c-3.200-0-6 3.200-6 6 0 2 1.500 3 3 3 1.200 0 2-.6 3-.6s1.800.6 3 .6c1.500 0 3-1 3-3 0-2.800-2.800-6-6-6z"/></svg>';
+const SVC={tam:{n:'Tắm sấy vệ sinh',m:60,p:[150000,200000,250000,300000]},tai:{n:'Vệ sinh tai',m:30,p:[50000,70000,90000,110000]},combo:{n:'Combo Tắm Cắt Toàn Diện',m:150,p:[350000,480000,620000,800000],c:['Tắm sấy vệ sinh','Cắt tỉa tạo kiểu']}};
+const ROOM={TC:{n:'Phòng Tiêu Chuẩn',p:250000,q:5},VIP:{n:'Phòng VIP',p:450000,q:3}};
+const CARE=['Uống thuốc','Ăn theo chế độ riêng','Đi dạo hoặc chơi thêm','Theo dõi sát'],CAREP=50000; // tiệm đã chốt 23/12/2026; khoản khác thu bằng phụ phí
+const SH={S:{n:'Ca Sáng',t:'08:00–12:00',h:8,now:8.5,clock:'08:30'},C:{n:'Ca Chiều',t:'13:30–17:30',h:13.5,now:14,clock:'14:00'}};
+const KTV=['Lan','Minh','Vy'],COAT=['Bình thường','Rối nhẹ','Rối nặng','Ve rận','Lông ngắn','Lông dài'];
+const T0='2026-12-23';
+const BST={PENDING:['Chờ duyệt','am'],CONFIRMED:['Đã xác nhận','sk'],IN_PROGRESS:['Đang thực hiện','bl'],READY:['Chờ nhận pet','em'],COMPLETED:['Hoàn thành','te'],CANCELLED:['Đã hủy','ro']};
+const PST={NOT_ARRIVED:['Chưa tiếp nhận','sl'],WAITING:['Chờ chăm sóc','am'],IN_PROGRESS:['Đang chăm sóc','bl'],PAUSED:['Tạm dừng','or'],READY:['Sẵn sàng đón bé','em'],DONE:['Hoàn tất dịch vụ','te'],CANCELLED:['Đã hủy bé','ro']};
+const DST={CHO_THU:['Chờ thu cọc','am'],DA_DAP_UNG:['Đã đủ cọc','em'],HET_HAN:['Hết hạn cọc','ro'],HUY:['Đã hủy','ro']};
+const RST={PENDING:['Chờ duyệt ca','am'],APPROVED:['Đã duyệt ca','em'],REJECTED:['Từ chối ca','ro']};
+const MENU={kh:[['dat','Đặt lịch'],['tracuu','Tra cứu']],ql:[['tongquan','Tổng quan'],['phong','Lịch phòng'],['lich','Lịch booking'],['ca','Lịch làm việc nhân viên'],['hoan','Lệnh hoàn cọc']],lt:[['lich','Danh sách lịch hẹn'],['luutru','Hotel đang lưu trú'],['dat','Tạo đơn tại quầy']],ktv:[['viec','Việc của tôi'],['ca','Lịch làm việc của bạn']],tt:[['hoadon','Hóa đơn và bàn giao']]};
+const ROLE={kh:'Khách đặt lịch',ql:'Quản lý',lt:'Lễ tân',ktv:'KTV Spa',tt:'Thanh toán'};
+
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const vnd=n=>Number(n).toLocaleString('vi-VN')+' đ';
+const addD=(d,n)=>new Date(Date.parse(d+'T00:00Z')+n*864e5).toISOString().slice(0,10);
+const diff=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/864e5);
+const wd=d=>['CN','T2','T3','T4','T5','T6','T7'][new Date(d).getUTCDay()];
+const HOL={'2027-01-01':'Tết Dương lịch'}; // ngày nghỉ chỉ chặn nhận và trả, không chặn đêm lưu trú ở giữa
+const openDay=d=>{while(HOL[d])d=addD(d,1);return d};
+const fd=d=>d.slice(8)+'/'+d.slice(5,7);
+const bad=(m,v)=>`<span class="badge ${m[v][1]}">${m[v][0]}</span>`;
+const size=k=>k<5?0:k<15?1:k<25?2:3, SZ=['S','M','L','XL'];
+const amt=s=>/^\s*\d[\d.,\s]*$/.test(s||'')?Number(s.replace(/\D/g,'')):NaN;
+
+let S,D;
+function item(k,kg,extra,x){const s=SVC[k];return{k,x:x||'',n:s.n,m:s.m,p:s.p[size(kg)],extra:!!extra,c:(s.c||[s.n]).map(n=>({n,done:false}))}}
+function pet(id,ten,loai,kg,ks,room,o={}){return{id,ten,loai,kg,items:ks.map(k=>item(k,kg)),room,st:'NOT_ARRIVED',diung:'',log:[],fees:[],care:[],careNote:'',cd:{},vac:{ngay:'',han:''},...o}}
+function roomFee(b,p){if(!p.room)return[];const r=ROOM[p.room],n=diff(b.from,b.to);if(!n)return[{n:r.n+' · gửi trong ngày',q:1,p:r.p/2}];const a=[{n:r.n,q:n,u:'đêm',p:r.p}];if(b.toShift==='C')a.push({n:'Phụ thu trả ca chiều (50% giá đêm)',q:1,p:r.p/2});return a}
+// Một mức mỗi đêm dù chọn mấy việc; bật giữa kỳ thì tính từ ngày bật, tối thiểu một lần.
+function careFee(b,p){if(!p.room||!p.care.length)return[];const n=diff(p.careFrom||b.from,b.to);return[{n:'Chăm sóc riêng',q:Math.max(1,n),u:n>0?'đêm':'lần',p:CAREP}]}
+// Mỗi buổi Spa là một item; x là ngày + ca riêng ('2026-12-24S'), để trống nghĩa là làm ở ca nhận bé.
+const tm=x=>x.slice(0,10)+(x[10]==='C'?1:0),byTm=(a,b)=>tm(a)<tm(b)?-1:1,sl=x=>`${wd(x.slice(0,10))} ${fd(x.slice(0,10))}, ${SH[x[10]].n}`,slotOf=(b,i)=>i.x||b.from+b.shift,due=(b,i)=>tm(slotOf(b,i))<=tm(S.day+S.shift),itemDone=i=>i.c.every(c=>c.done);
+const grp=p=>{const g=[];for(const i of p.items){const n=i.n+(i.extra?' (phát sinh)':''),o=g.find(o=>o.n===n&&o.p===i.p);o?o.xs.push(i.x):g.push({n,p:i.p,xs:[i.x]})}return g};
+const spaTxt=p=>grp(p).map(g=>{const w=g.xs.filter(Boolean).sort(byTm).map(sl).join('; ');return g.n+(w?` (${w})`:'')});
+const lines=b=>b.pets.flatMap(p=>[...grp(p).map(g=>({pet:p.ten,n:g.n,q:g.xs.length,u:g.xs.length>1?'buổi':'',p:g.p})),...[...roomFee(b,p),...careFee(b,p),...p.fees.map(f=>({n:'Phụ phí: '+esc(f.n),q:1,p:f.p}))].map(x=>({pet:p.ten,...x}))]);
+const total=b=>lines(b).reduce((s,l)=>s+l.q*l.p,0);
+const hotel=b=>b.pets.some(p=>p.room), spa=b=>b.pets.some(p=>p.items.length),spaIn=b=>b.pets.some(p=>p.items.some(i=>slotOf(b,i)===b.from+b.shift));
+function settle(t,avail){const k=Math.min(t,avail);return{k,due:t-k,back:avail-k}}
+const inHouse=p=>['WAITING','IN_PROGRESS','PAUSED','READY'].includes(p.st);
+const today=()=>S.day, nowS=()=>fd(S.day)+' '+SH[S.shift].clock;
+const on=(d,s,k)=>S.roster[d+s+k]==='APPROVED';
+const allDone=p=>p.items.every(itemDone);
+// Đón sớm: buổi chưa đụng tới thì bỏ và không tính tiền; buổi đang làm dở phải làm xong.
+const notDone=p=>p.items.filter(i=>!i.c.some(c=>c.done)),half=p=>p.items.some(i=>!itemDone(i)&&i.c.some(c=>c.done)),sumP=a=>a.reduce((s,i)=>s+i.p,0),dropTxt=(b,p)=>notDone(p).map(i=>`${i.n} (${sl(slotOf(b,i))})`).join(', ');
+const B=id=>S.bk.find(b=>b.id==id), P=id=>{for(const b of S.bk){const p=b.pets.find(p=>p.id==id);if(p)return[b,p]}};
+const actor=()=>S.role==='ql'?'Quản lý Hà':S.role==='ktv'?'KTV '+S.ktv:S.role==='kh'?'Khách':'Lễ tân Thảo';
+const hist=(b,t,pub)=>b.hist.unshift({t,at:nowS(),by:actor(),pub:!!pub});
+const refund=(b,a,why)=>{if(a>0)S.rf.unshift({id:S.nrf++,bid:b.id,a,why,st:'CHO'})};
+
+function reset(){
+ const Y=addD(T0,-1);
+ S={day:T0,shift:'S',role:'kh',page:'dat',ktv:'Lan',focus:null,bid:null,pid:null,open:null,filter:'ALL',stay:'in',rf:[],nrf:12,nb:1047,np:100,refs:new Set(['VCB|FT881']),roster:{},bk:[],fillRoom:{VIP:{[addD(T0,1)]:2}},fillMin:{[addD(T0,1)+'C']:200}};
+ const R=(n,s,k,v='APPROVED')=>S.roster[addD(T0,n)+s+k]=v;
+ R(-1,'S','Lan');R(-1,'C','Minh');R(0,'S','Lan');R(0,'S','Minh');R(0,'C','Lan');R(0,'C','Vy','PENDING');R(1,'S','Minh');R(1,'S','Vy','PENDING');R(2,'S','Lan');R(2,'C','Minh');R(3,'S','Minh');R(3,'C','Lan');R(4,'S','Vy');
+ const mk=(id,code,name,phone,st,from,shift,to,toShift,pets,o={})=>S.bk.push({id,code,name,phone,email:'khach'+id+'@example.com',st,from,shift,to,toShift,pets,hist:[],src:'Website',...o});
+ const got=(p,k,at)=>({st:'IN_PROGRESS',ktv:k,kg:p,coat:'Bình thường',health:'Khỏe, ăn uống tốt',log:[{t:'Ảnh tiếp nhận',ph:1,at,by:'Lễ tân Thảo'}]});
+ const dep=(need,gotA)=>({need,got:gotA,st:gotA>=need?'DA_DAP_UNG':'CHO_THU',due:'09:00 '+fd(T0),rc:gotA?[{a:gotA,m:'Chuyển khoản',ref:'VCB · FT'+need}]:[]});
+ const lu=pet(1,'Lu','Chó',4.2,['tam'],'TC',got(4.2,'Lan',fd(addD(T0,-3))+' 08:40'));lu.items[0].c[0].done=true;lu.st='READY';lu.log.unshift({t:'Ảnh thành phẩm',ph:1,at:fd(Y)+' 11:10',by:'KTV Lan'});
+ mk(1040,'PS-4QLU','Đức Huy','0903115208','READY',addD(T0,-3),'S',Y,'S',[lu],{dep:dep(195000,195000)});
+ mk(1041,'PS-7MOC','Ngọc Anh','0912344821','IN_PROGRESS',Y,'S',T0,'C',[pet(2,'Mochi','Mèo',3.8,['tam','tai'],'TC',{...got(3.8,'Lan',fd(Y)+' 08:35'),coat:'Lông dài',diung:'Dị ứng sữa tắm yến mạch',health:'Hơi nhát, mắt có ghèn nhẹ'})],{dep:dep(172500,172500)});
+ mk(1042,'PS-2KEN','Hoàng Nam','0987220419','PENDING',T0,'C',null,null,[pet(3,'Ken','Chó',12,['tam'],null)],{warn:'2 lần không đến trong 90 ngày'});
+ mk(1043,'PS-9BON','Thu Trang','0938667102','CONFIRMED',T0,'S',null,null,[pet(4,'Bông','Chó',4.6,['combo'],null,{diung:'Dị ứng thịt gà'}),pet(5,'Kem','Mèo',3.1,['tam'],null)]);
+ mk(1044,'PS-5DAU','Quốc Bảo','0976501333','CONFIRMED',T0,'S',addD(T0,2),'S',[pet(6,'Đậu','Chó',8.5,[],'TC',{vac:{ngay:'2025-11-30',han:'2026-11-30'}})],{dep:dep(150000,150000)});
+ mk(1045,'PS-8GAO','Mai Chi','0909774650','CANCELLED',addD(T0,1),'S',addD(T0,2),'S',[pet(7,'Gạo','Mèo',4,[],'TC',{st:'CANCELLED'})],{dep:{...dep(75000,0),st:'HET_HAN'},why:'Quá 30 phút chưa đủ cọc, hệ thống đã nhả chỗ'});
+ mk(1046,'PS-3NAM','Gia Hân','0921430976','IN_PROGRESS',Y,'S',addD(T0,2),'S',[pet(8,'Nấm','Chó',6,['tam'],'VIP',{...got(6,'Minh',fd(Y)+' 09:05'),care:[CARE[0]],careNote:'Nửa viên trợ tiêu hóa sau bữa tối'})],{dep:dep(510000,510000)});
+ B(1046).pets[0].items[0].c[0].done=true;
+ S.rf.push({id:11,bid:1038,who:'Bảo Ngọc',a:150000,why:'Tiệm từ chối đơn, hoàn 100% đã nhận',st:'CHO'});
+ newDraft();
+}
+const dPet=()=>({ten:'',loai:'Chó',kg:'',tam:false,tai:false,combo:false,room:'',diung:'',care:{},careNote:'',so:false,ses:{},gap:{}});
+function newDraft(){const f=openDay(S.day);D={hotel:true,at:1,e:{},step:'from',mon:(+f.slice(0,4)-+S.day.slice(0,4))*12+ +f.slice(5,7)-+S.day.slice(5,7),pets:[dPet()],from:f,shift:'C',to:openDay(addD(f,1)),toShift:'S',name:'',phone:'',email:''}}
+
+/* ---------- Sức chứa ---------- */
+// Phút và số bé đã giữ ở một ca Spa. Đếm bé, không đếm dịch vụ.
+function slotUse(x,bs){let n=0,m=S.fillMin[x]||0;for(const b of bs)for(const p of b.pets){const a=p.items.filter(i=>slotOf(b,i)===x&&(!i.extra||i.x));if(a.length)n++;m+=a.reduce((s,i)=>s+i.m,0)}return{n,m}}
+const staySlots=(a,z)=>Array.from({length:diff(a.slice(0,10),z.slice(0,10))+1},(_,i)=>addD(a.slice(0,10),i)).flatMap(d=>[d+'S',d+'C']).filter(x=>tm(x)>=tm(a)&&tm(x)<=tm(z));
+const mySlots=()=>staySlots(D.from+D.shift,D.to+D.toShift),SOLO={combo:'tam',tam:'combo'}; // combo đã gồm tắm nên không xếp cùng ngày
+function slotFree(x,p,k){
+ const d=x.slice(0,10),o=SOLO[k];if(HOL[d]||(p[o]&&(p.ses[o]||[]).some(y=>y.startsWith(d))))return false;
+ const u=slotUse(x,S.bk.filter(live)),ps=new Set([p]);let m=u.m+SVC[k].m;
+ for(const q of D.pets)for(const j in SVC)if(q[j]&&!(q===p&&j===k)&&(q.room?(q.ses[j]||[]).includes(x):D.from+D.shift===x)){m+=SVC[j].m;ps.add(q)}
+ return m<=240&&u.n+ps.size<=10}
+// Nối thêm buổi cho đủ n: đúng khoảng cách, ưu tiên cùng ca; ca đó hết chỗ thì lấy ca trống gần nhất sau đó.
+function ext(p,k,a,n){
+ a=[...a].sort(byTm);const fs=mySlots().filter(x=>slotFree(x,p,k));
+ while(a.length<n){const l=a.at(-1),c=l?fs.filter(x=>x.slice(0,10)>=addD(l.slice(0,10),+(p.gap[k]||1))):fs,d=c[0]?.slice(0,10),x=l&&c.find(x=>x===d+l[10])||c[0];if(!x)break;a.push(x)}
+ return a}
+function replan(p,k,keep){const n=p.ses[k].length;p.ses[k]=ext(p,k,keep,n);if(p.ses[k].length<n)toast(`Kỳ ở này chỉ xếp được ${p.ses[k].length} buổi ${SVC[k].n} với khoảng cách đã chọn.`)}
+// Đổi ngày, đổi ca hoặc ca vừa hết chỗ thì tự xếp lại; không còn ca nào thì bỏ dịch vụ và báo.
+function fit(){if(D.hotel&&okTo())for(const p of D.pets)if(p.room)for(const k in SVC)if(p[k]){
+ const a=p.ses[k]||[],all=mySlots();if(a.length&&a.every(x=>all.includes(x)&&slotFree(x,p,k)))continue;
+ const n=a.length||1,ok=a[0]&&all.includes(a[0])&&slotFree(a[0],p,k);p.ses[k]=ext(p,k,ok?[a[0]]:[],n);const m=p.ses[k].length;
+ if(!m){p[k]=false;toast(`Kỳ ở này không còn ca trống cho ${SVC[k].n}.`)}else if(a.length)toast(m<n?`Kỳ ở mới chỉ xếp được ${m} buổi ${SVC[k].n}.`:`Đã xếp lại buổi ${SVC[k].n} cho khớp lịch.`)}}
+function draftBk(){fit();const ps=D.pets.map((q,i)=>pet('d'+i,q.ten||'Bé '+(i+1),q.loai,+q.kg||0,['combo','tam','tai'].filter(k=>q[k]),D.hotel&&q.room||null,D.hotel&&q.room?{care:CARE.filter((_,j)=>q.care[j]),careNote:q.careNote.trim(),items:Object.keys(SVC).filter(k=>q[k]).flatMap(k=>(q.ses[k]||[]).map(x=>item(k,+q.kg||0,0,x)))}:{}));const h=ps.some(p=>p.room);return{from:D.from,shift:D.shift,to:h?D.to:null,toShift:h?D.toShift:null,pets:ps}}
+const live=b=>!['CANCELLED','COMPLETED'].includes(b.st);
+const holders=(r,d,skip)=>S.bk.filter(x=>live(x)&&x.id!==skip&&x.to&&x.from<=d&&(d<x.to||(x.from===x.to&&d===x.from))).flatMap(b=>b.pets.filter(p=>p.room===r&&p.st!=='DONE').map(p=>({b,p})));
+const used=(r,d,skip)=>(S.fillRoom[r]?.[d]||0)+holders(r,d,skip).length;
+const left=(r,d)=>Math.max(0,ROOM[r].q-used(r,d));
+const nights=(a,z)=>Array.from({length:Math.max(1,diff(a,z))},(_,i)=>addD(a,i));
+const okTo=()=>D.to>D.from||(D.to===D.from&&!(D.shift==='C'&&D.toShift==='S'));
+function cap(b,skip){
+ const e=[],o=S.bk.filter(x=>live(x)&&x.id!==skip);
+ if(HOL[b.from])e.push(`Ngày nhận ${fd(b.from)} tiệm nghỉ (${HOL[b.from]}). Hãy chọn ngày khác.`);
+ if(b.to&&HOL[b.to])e.push(`Ngày trả ${fd(b.to)} tiệm nghỉ (${HOL[b.to]}). Hãy chọn ngày khác.`);
+ for(const x of new Set(b.pets.flatMap(p=>p.items.map(i=>slotOf(b,i))))){const u=slotUse(x,o),t=slotUse(x,[...o,b]);
+  if(t.n>10)e.push(sl(x)+' đã hết suất Spa.');if(t.m>240)e.push(`${sl(x)} chỉ còn ${Math.max(0,240-u.m)} phút Spa, đơn cần ${t.m-u.m} phút.`)}
+ if(hotel(b))for(const r in ROOM){const want=b.pets.filter(p=>p.room===r).length;if(want)for(const d of nights(b.from,b.to))if(used(r,d,skip)+want>ROOM[r].q)e.push(`${ROOM[r].n} đêm ${fd(d)} không đủ chỗ. Kỳ lưu trú cần đủ phòng mọi đêm.`)}
+ return{e}}
+const past=(d,s)=>d<S.day||(d===S.day&&s==='S'&&S.shift==='C');
+
+/* ---------- Bước tiếp theo ---------- */
+function next(b){
+ if(!b)return null;const g=(role,page,t,x={})=>({role,page,t,bid:b.id,...x});
+ if(b.st==='PENDING')return b.dep&&b.dep.st==='CHO_THU'?g('lt','lich','Lễ tân ghi nhận tiền cọc '+vnd(b.dep.need-b.dep.got)):g('lt','lich','Lễ tân xác nhận đơn');
+ if(b.st==='CANCELLED'||b.st==='COMPLETED')return S.rf.some(r=>r.bid===b.id&&r.st==='CHO')?g('ql','hoan','Quản lý xác nhận đã hoàn cọc'):null;
+ const wait=b.pets.find(p=>p.st==='NOT_ARRIVED');
+ if(wait){if(b.from>S.day||(b.from===S.day&&b.shift==='C'&&S.shift==='S'&&spaIn(b)))return{adv:[b.from,b.shift],t:`Chờ tới lịch nhận ${fd(b.from)}, ${SH[b.shift].n}`};return g('lt','lich','Lễ tân tiếp nhận '+wait.ten,{pid:wait.id})}
+ const work=b.pets.filter(p=>p.st!=='READY'&&p.st!=='DONE'),wake=p=>{if(p.st!=='IN_PROGRESS'||!p.room)return'';const x=p.items.filter(i=>!itemDone(i)).map(i=>slotOf(b,i)).sort(byTm)[0]||(b.to>S.day?b.to+b.toShift:'');return x&&tm(x)>tm(S.day+S.shift)?x:''};
+ if(work.length){const p=work.find(p=>!wake(p));if(p)return g('ktv','viec',`KTV ${p.ktv} chăm sóc ${p.ten}`,{pid:p.id,ktv:p.ktv});
+  const q=work.sort((a,c)=>byTm(wake(a),wake(c)))[0],x=wake(q);return{adv:[x.slice(0,10),x[10]],t:allDone(q)?`${q.ten} đang lưu trú, chờ tới ngày trả ${fd(b.to)}`:`Chờ tới buổi Spa của ${q.ten}, ${sl(x)}`}}
+ if(!b.inv)return g('tt','hoadon','Lập hóa đơn');if(b.inv.st==='UNPAID')return g('tt','hoadon','Thu '+vnd(b.inv.due));
+ return g('tt','hoadon','Bàn giao bé cho khách')}
+
+/* ---------- Khung trang ---------- */
+const F=(l,h)=>`<label class="f">${l}${h}</label>`;
+const inp=(n,o='')=>`<input class="field" name="${n}" ${o}>`;
+const sel=(n,a,o='')=>`<select class="field" name="${n}" ${o}>${a.map(x=>Array.isArray(x)?`<option value="${esc(x[0])}">${esc(x[1])}</option>`:`<option>${esc(x)}</option>`).join('')}</select>`;
+const form=(f,body,btn,o={})=>`<form class="inline" data-f="${f}" ${Object.entries(o.d||{}).map(([k,v])=>`data-${k}="${v}"`).join(' ')} novalidate>${body}<div class="err" role="alert" tabindex="-1"></div><div class="row"><button class="btn ${o.dan?'dan':'pri'}">${btn}</button>${o.noclose?'':'<button type="button" class="btn" data-a="open" data-k="">Đóng</button>'}</div></form>`;
+const act=(a,t,d={},c='')=>`<button type="button" class="btn ${c}" data-a="${a}" ${Object.entries(d).map(([k,v])=>`data-${k}="${esc(v)}"`).join(' ')}>${t}</button>`;
+const photo=(l='Gắn ảnh mẫu')=>`<div class="row"><input type="hidden" name="photo"><button type="button" class="btn" data-a="photo">${l}</button><span class="ph" hidden>${PAW}</span></div>`;
+const payF=`<div class="g3">${F('Phương thức *',sel('m',[['CASH','Tiền mặt'],['BANK','Chuyển khoản']],'data-toggle'))}`;
+const bankF=`<div class="g3" data-when="BANK" hidden>${F('Ngân hàng *',sel('bank',[['','Chọn ngân hàng'],'VCB','ACB','MB','Techcombank']))}${F('Mã giao dịch *',inp('ref','maxlength="60"'))}</div>`;
+const cntPay=()=>S.bk.filter(b=>b.st==='READY').length;
+function shell(c,title){
+ const r=S.role,n=next(B(S.focus)),fb=B(S.focus),cn={lich:S.bk.filter(b=>b.st==='PENDING').length,hoan:S.rf.filter(x=>x.st==='CHO').length,hoadon:cntPay(),viec:mine().length};
+ return `<section class="demo" aria-label="Điều khiển bản xem trước"><div class="row sp"><div class="roles">${Object.entries(ROLE).map(([k,v],i)=>`<button data-a="role" data-r="${k}" ${r===k?'aria-current="true"':''}>${i+1}. ${v}</button>`).join('')}</div>
+ <div class="row"><span>Giờ giả lập: <b>${nowS()}, ${SH[S.shift].n}</b></span><button class="dbtn" data-a="adv">Sang ca sau</button><button class="dbtn" data-a="reset">Làm lại từ đầu</button></div></div>
+ <div class="row guide"><span>${fb?`Đơn <b>#${fb.id}</b>: ${n?'bước tiếp theo là <b>'+esc(n.t)+'</b>':'<b>đã đi hết luồng</b>'}`:'Bản xem trước, dữ liệu giả. Hãy đặt một lịch, thanh này sẽ dẫn bạn qua từng vai.'}</span>${n?`<button class="dbtn" data-a="next">${n.adv?'Tua tới '+fd(n.adv[0])+', '+SH[n.adv[1]].n:'Mở màn '+ROLE[n.role]}</button>`:fb?'':'<button class="dbtn" data-a="sample">Điền đơn mẫu</button>'}</div>
+ <details ${S.tips?'open':''}><summary data-a="tips">Thử các trường hợp đặc biệt</summary><ul>${TIPS.map((t,i)=>`<li><button data-a="tip" data-i="${i}">${t[0]}</button></li>`).join('')}</ul></details></section>
+ <header class="app"><div class="row sp"><div class="row"><span class="logo">${PAW}</span><span class="brand">PetSpa <i>&</i> Hotel</span></div>${r==='kh'?'':`<div class="row">${r==='ktv'?`<label class="row mut">Đang xem với tư cách <select class="field" style="width:auto" id="ktvsel" data-ktv>${KTV.map(k=>`<option ${k===S.ktv?'selected':''}>${k}</option>`).join('')}</select></label>`:''}<span class="who">${actor()}</span></div>`}</div></header>
+ <div class="shell ${r==='kh'?'pub':''}"><nav class="side" aria-label="Điều hướng">${MENU[r].map(([k,v])=>`<button data-a="page" data-p="${k}" ${S.page===k?'aria-current="page"':''}>${v}${cn[k]?`<span class="cnt" style="margin-left:8px">${cn[k]}</span>`:''}</button>`).join('')}</nav><main><h1 tabindex="-1">${title}</h1>${c}</main></div>`}
+const TIPS=[
+ ['Hết phòng: đặt Phòng VIP đêm 24/12',()=>{go('kh','dat');sample();Object.assign(D.pets[0],{room:'VIP'});D.from=T0;D.to=addD(T0,2);D.at=1}],
+ ['Ngày nghỉ 01/01: không chọn được để nhận hoặc trả, nhưng được ở qua đêm',()=>{go('kh','dat');sample();D.from=addD(T0,8);D.to=addD(T0,10);D.at=1}],
+ ['Giấy tiêm hết hạn: tiếp nhận Đậu, đơn 1044',()=>{go('lt','lich',{bid:1044,pid:6,open:'in:6'})}],
+ ['Đơn có Hotel không cho dời lịch: đơn 1044',()=>go('lt','lich',{bid:1044})],
+ ['Tiền cọc đến muộn sau khi hết hạn: đơn 1045',()=>go('lt','lich',{bid:1045,open:'dep'})],
+ ['Bé Hotel nhận từ hôm qua vẫn ở trong việc của KTV Lan',()=>go('ktv','viec',{pid:2,ktv:'Lan'})],
+ ['Khách muốn đón Nấm sớm hơn ngày trả: đơn 1046',()=>go('ktv','viec',{pid:8,ktv:'Minh'})],
+ ['Hotel quá hạn đón và thu tiền thối: đơn 1040',()=>go('tt','hoadon',{bid:1040})],
+ ['Bé đang ở phát sinh chăm sóc riêng: Mochi, đơn 1041',()=>go('lt','lich',{bid:1041,pid:2,open:'cr:2'})],
+ ['KTV Vy tự rút ca đang chờ duyệt',()=>go('ktv','ca',{ktv:'Vy'})],
+ ['Gửi và đón trong cùng một ca, cùng ngày',()=>{go('kh','dat');sample();D.to=D.from;D.toShift=D.shift;D.at=1}],
+ ['Ở 7 đêm, tắm 3 buổi, 3 ngày một lần',()=>{go('kh','dat');sample();D.to=addD(T0,7);const p=D.pets[0];p.combo=false;p.tam=true;p.gap.tam=3;p.ses.tam=ext(p,'tam',[],3);D.at=2}],
+ ['Thu thêm phụ phí khi bé đang ở: Mochi, đơn 1041',()=>go('lt','lich',{bid:1041,pid:2,open:'fee:2'})],
+ ['Đón Nấm sớm khi còn buổi Spa chưa làm: đơn 1046',()=>{const[b,p]=P(8);p.items.push(item('tam',p.kg,0,b.to+'S'));go('ktv','viec',{pid:8,ktv:'Minh'})}]];
+function go(role,page,x={}){Object.assign(S,{role,page,bid:null,pid:null,open:null},x);if(x.bid)S.focus=x.bid;else if(x.pid)S.focus=P(x.pid)[0].id}
+
+/* ---------- Khách ---------- */
+const ticket=b=>`<div class="tk"><div><span>Nhận bé</span><b>${wd(b.from)} ${fd(b.from)}</b><span>${SH[b.shift].n}</span></div>${b.to?`<div class="mid">${diff(b.from,b.to)>0?diff(b.from,b.to)+' đêm':'Trong ngày'}</div><div><span>Trả bé</span><b>${wd(b.to)} ${fd(b.to)}</b><span>${SH[b.toShift].n}</span></div>`:''}</div>`;
+const free=d=>Object.keys(ROOM).reduce((s,r)=>s+left(r,d),0);
+const er=id=>`<span class="fe" id="e-${id}">${esc(D.e[id]||'')}</span>`;
+const inv=id=>`aria-describedby="e-${id}" ${D.e[id]?'aria-invalid="true"':''}`;
+const at=path=>path.split('.').reduce((a,k)=>a[k],D);
+const txt=(id,l,path,o='',hint='')=>`<label class="f" for="${id}"><span>${l}</span><input class="field" id="${id}" data-d="${path}" value="${esc(at(path))}" ${inv(id)} ${o}>${hint?`<span class="mut" style="font-weight:400">${hint}</span>`:''}${er(id)}</label>`;
+const seg=(id,l,path,a)=>`<fieldset class="seg"><legend>${l}</legend><div>${a.map(([v,t,sub,off])=>`<label><input type="radio" name="${id}" id="${id}${v}" data-d="${path}" value="${v}" ${at(path)===v?'checked':''} ${off?'disabled':''}><span><b>${t}</b>${sub?`<small>${sub}</small>`:''}</span></label>`).join('')}</div>${er(id)}</fieldset>`;
+function vMonth(off){
+ const [y,m]=S.day.split('-').map(Number),first=new Date(Date.UTC(y,m-1+off,1)),a=first.toISOString().slice(0,10),len=new Date(Date.UTC(y,m+off,0)).getUTCDate(),h=D.hotel,pickTo=h&&D.step==='to';
+ return `<div class="mon"><h3>Tháng ${+a.slice(5,7)}, ${a.slice(0,4)}</h3><div class="cal">${['T2','T3','T4','T5','T6','T7','CN'].map(x=>`<span class="dow" aria-hidden="true">${x}</span>`).join('')}${Array.from({length:len},(_,i)=>{
+  const d=addD(a,i),old=d<S.day,n=free(d),out=pickTo&&d>D.from?nights(D.from,d).some(x=>!free(x)):h&&!n,st=old?'':HOL[d]?'Nghỉ':h&&!n?'Hết':h&&n<3?'Còn '+n:'',isF=d===D.from,isT=h&&d===D.to,mid=h&&d>D.from&&d<D.to;
+  return `<button type="button" class="day ${mid?'rng':''} ${h&&D.to>D.from?(isF?'st':isT?'en':''):''}" ${i?'':`style="grid-column:${(first.getUTCDay()+6)%7+1}"`} id="dy${d}" data-a="day" data-d1="${d}" aria-pressed="${isF||isT}" aria-label="${wd(d)} ${fd(d)}${old?', đã qua':HOL[d]?', tiệm nghỉ '+HOL[d]:h?(n?', còn '+n+' phòng':', hết phòng'):''}${isF?', ngày nhận':''}${isT?', ngày trả':''}" ${old||HOL[d]||out?'disabled':''}><b>${i+1}</b><span class="${HOL[d]?'':n?'few':'full'}">${st}</span></button>`}).join('')}</div></div>`}
+function vStep1(){
+ const h=D.hotel,same=D.to===D.from,cross=h&&okTo()&&nights(D.from,D.to).slice(1).some(d=>HOL[d]);
+ const mode=(v,t,s)=>`<button type="button" class="mode" id="md${v}" data-a="mode" data-h="${v}" aria-pressed="${h===!!v}"><b>${t}</b><span>${s}</span></button>`;
+ return `<div class="modes" role="group" aria-label="Loại lịch">${mode('1','Ở Hotel',`Từ ${vnd(ROOM.TC.p)}/đêm, thêm Spa nếu muốn`)}${mode('','Chỉ làm Spa','Đưa bé đến và đón về trong ngày')}</div>
+ <div><div class="row sp"><p class="b" aria-live="polite">${!h?'Chọn ngày mang bé đến':D.step==='from'?'Chọn ngày nhận bé':`Nhận ${fd(D.from)}. Giờ chọn ngày trả bé`}</p><div class="row">${act('mon','Tháng trước',{n:-1})}${act('mon','Tháng sau',{n:1})}</div></div>
+ <div class="mons">${vMonth(D.mon)}${vMonth(D.mon+1)}</div>
+ <p class="mut">Tiệm không nhận và không trả bé vào ngày nghỉ.${h?' Gửi và đón trong cùng ngày thì bấm lại đúng ngày nhận, cùng một ca cũng được.':''}</p>${cross?'<p class="mut">Kỳ này có đi qua ngày nghỉ. Bé vẫn được chăm sóc như thường.</p>':''}</div>
+ <div class="g2">${seg('ds','Ca nhận bé','shift',Object.entries(SH).map(([k,s])=>[k,s.n,s.t,past(D.from,k)]))}${h?seg('dts','Ca trả bé','toShift',[['S','Ca Sáng',same?'Tính nửa giá đêm':'Không phụ thu',same&&D.shift==='C'],['C','Ca Chiều',same?'Tính nửa giá đêm':'Thêm 50% giá đêm']]):''}</div>${h?vRoomPick():''}`}
+function vRoomPick(){
+ const ns=nights(D.from,D.to);
+ return `<fieldset class="grp" id="rm" tabindex="-1"><legend>Chọn phòng</legend><p class="mut">Mỗi bé ở một phòng. Giá đã gồm cho ăn, dọn chuồng, đi dạo và ảnh nhật ký hằng ngày.</p><div class="opts">${Object.entries(ROOM).map(([k,r])=>{
+  const n=D.pets.filter(p=>p.room===k).length,m=Math.min(...ns.map(d=>left(k,d))),no=ns.filter(d=>!left(k,d)),fee=roomFee({from:D.from,to:D.to,toShift:D.toShift},{room:k}).reduce((s,x)=>s+x.p*x.q,0),b=(a,t,l,off)=>`<button type="button" class="btn" id="${a}${k}" data-a="${a}" data-k="${k}" aria-label="${l} ${r.n}" ${off?'disabled':''}>${t}</button>`;
+  return `<div class="rt ${n?'has':''}"><div class="row sp"><div class="grow"><b>${r.n}</b><br><span class="${no.length?'full':m<3?'few':'okc'}">${no.length?'Hết phòng đêm '+no.map(fd).join(', '):`Còn ${m} trên ${r.q} phòng`}</span></div><span class="pr"><b>${vnd(fee)}</b><br><span class="mut">${vnd(r.p)}/đêm</span></span><div class="qty">${b('rmsub','−','Bớt',!n)}<output aria-live="polite">${n}</output>${b('rmadd','+','Thêm',n>=m)}</div></div>
+  <ul class="nt" aria-label="Tình trạng từng đêm">${ns.slice(0,14).map(d=>{const l=left(k,d);return`<li class="${!l?'full':l<3?'few':''}">${wd(d)} ${fd(d)} · ${l?'còn '+l:'hết'}</li>`}).join('')}${ns.length>14?`<li class="more">và ${ns.length-14} đêm nữa</li>`:''}</ul>${n>m?`<p class="fe">Bạn đang chọn ${n} phòng nhưng kỳ này chỉ còn ${m}. Hãy bớt phòng hoặc đổi ngày.</p>`:''}</div>`}).join('')}</div>${er('rm')}</fieldset>`}
+function vCarePick(i){
+ const p=D.pets[i],any=CARE.some((_,j)=>p.care[j]),f=any&&careFee({from:D.from,to:D.to},{room:p.room,care:[1]})[0];
+ return `<fieldset class="grp"><legend>Bé cần chăm riêng?</legend><p class="mut">Không cần thì bỏ qua. Chọn một hay nhiều việc đều chung một giá ${vnd(CAREP)}/đêm.</p><div class="chips">${CARE.map((c,j)=>`<label><input type="checkbox" id="cr${i}${j}" data-d="pets.${i}.care.${j}" ${p.care[j]?'checked':''}><span>${c}</span></label>`).join('')}</div>
+ ${any?`${txt('cn'+i,p.care[0]?'Tên thuốc, liều và giờ uống *':'Dặn dò cho người chăm',`pets.${i}.careNote`,'maxlength="300"',p.care[0]?'Ví dụ: thuốc nhỏ tai, 2 giọt sau bữa tối':'')}<p class="row sp"><span>Chăm sóc riêng, ${f.q} ${f.u}</span><b class="b num">+ ${vnd(f.q*f.p)}</b></p>`:''}</fieldset>`}
+function vSes(p,i,k){
+ const a=p.ses[k]||[],full=ext(p,k,a,a.length+1).length===a.length,b=(x,t,l,off)=>`<button type="button" class="btn" id="${x}${i}${k}" data-a="${x}" data-i="${i}" data-k="${k}" aria-label="${l} ${SVC[k].n}" ${off?'disabled':''}>${t}</button>`;
+ return `<div class="ses"><div class="row"><span class="qty">${b('sesub','−','Bớt một buổi',a.length<2)}<output aria-live="polite">${a.length}</output>${b('seadd','+','Thêm một buổi',full)}</span><span class="b">buổi</span>
+ ${mySlots().length>2?`<select class="field" style="width:auto" id="g${i}${k}" data-d="pets.${i}.gap.${k}" aria-label="Khoảng cách giữa các buổi ${SVC[k].n}">${[1,2,3,4,5,6,7].map(n=>`<option value="${n}" ${+(p.gap[k]||1)===n?'selected':''}>${n>1?n+' ngày một buổi':'Mỗi ngày một buổi'}</option>`).join('')}</select>`:''}</div>
+ <ol>${a.map((v,j)=>`<li><label for="s${i}${k}${j}">Buổi ${j+1}</label><select class="field" id="s${i}${k}${j}" data-d="pets.${i}.ses.${k}.${j}">${mySlots().map(x=>{const h=HOL[x.slice(0,10)],me=x===v,no=!me&&(a.includes(x)||!slotFree(x,p,k));return`<option value="${x}" ${me?'selected':''} ${no?'disabled':''}>${sl(x)}${h?' · tiệm nghỉ':a.includes(x)?'':no?' · không trống':''}</option>`}).join('')}</select></li>`).join('')}</ol>
+ ${full?'<p class="mut">Hết ca trống trong kỳ ở cho khoảng cách này. Muốn thêm buổi, hãy chọn khoảng cách ngắn hơn hoặc dời buổi cuối sớm hơn.</p>':a.length>1?'<p class="mut">Đổi buổi 1 thì các buổi sau dời theo. Đổi buổi khác thì chỉ dời buổi đó.</p>':''}</div>`}
+function vStep2(){
+ const h=D.hotel;
+ return D.pets.map((p,i)=>{
+  const rm=h&&p.room;
+  const ck=k=>`<label class="opt"><input type="checkbox" id="c${i}${k}" data-d="pets.${i}.${k}" ${p[k]?'checked':''}><span class="grow"><b>${SVC[k].n}</b><small>${k==='combo'?'Gồm tắm sấy và cắt tỉa, ':''}${SVC[k].m} phút</small></span><span class="pr"><b data-px="${i}.${k}"></b>${rm?'<br><span class="mut">mỗi buổi</span>':''}</span></label>${rm&&p[k]?vSes(p,i,k):''}`,sv=`<div class="opts">${['combo','tam','tai'].map(ck).join('')}</div>`;
+  return `<div class="pet">${D.pets.length>1||rm?`<div class="row sp"><div><h3>${esc(p.ten||'Bé '+(i+1))}</h3>${h?`<p class="mut">${rm?`${ROOM[p.room].n}, ${diff(D.from,D.to)?diff(D.from,D.to)+' đêm':'gửi trong ngày'} · ${vnd(roomFee({from:D.from,to:D.to,toShift:D.toShift},p).reduce((s,x)=>s+x.p*x.q,0))}`:'Không ở lại, chỉ làm Spa'}</p>`:''}</div>${D.pets.length>1?act('rmpet','Bỏ bé này',{i}):''}</div>`:''}
+  <div class="g3">${txt('n'+i,'Tên bé *',`pets.${i}.ten`,'maxlength="100"')}${seg('l'+i,'Loài',`pets.${i}.loai`,[['Chó','Chó'],['Mèo','Mèo']])}${txt('k'+i,'Cân nặng ước tính (kg) *',`pets.${i}.kg`,'type="number" min="0.1" step="0.1" inputmode="decimal"')}</div>
+  ${rm?vCarePick(i)+`<details class="grp" ${p.so?'open':''}><summary data-a="spa" data-i="${i}">Thêm Spa trong lúc ở <span>không bắt buộc</span></summary><p class="mut">Chọn dịch vụ, số buổi và khoảng cách. Hệ thống xếp sẵn vào ca còn chỗ, bạn đổi từng buổi được.</p>${sv}</details>`:`<fieldset class="grp" id="w${i}" tabindex="-1"><legend>Dịch vụ Spa</legend>${sv}${er('w'+i)}</fieldset>`}
+  ${txt('a'+i,'Dị ứng (nếu có)',`pets.${i}.diung`,'maxlength="200"')}</div>`}).join('')+`<div>${act('addpet',h?'Thêm bé chỉ làm Spa':'Thêm một bé')}</div>`}
+const vStep3=()=>`<div class="g3">${txt('cn','Họ tên *','name','autocomplete="name"')}${txt('cp','Số điện thoại *','phone','type="tel" autocomplete="tel"')}${txt('ce','Email nhận xác nhận *','email','type="email" autocomplete="email"')}</div>`;
+function vForm(){
+ fit();
+ const inn=S.role==='lt',h=D.hotel,k=D.at,body=[0,vStep1,vStep2,vStep3][k],nm=[h?'Ngày và phòng':'Ngày gửi',h?'Bé và chăm sóc':'Bé và dịch vụ','Liên hệ'];
+ return shell(`<ol class="steps" aria-label="Các bước đặt lịch">${nm.map((t,i)=>`<li class="${i+1===k?'on':i+1<k?'ok':''}" ${i+1===k?'aria-current="step"':''}><span class="no" aria-hidden="true">${i+1<k?'✓':i+1}</span><span>${t}</span></li>`).join('')}</ol>
+ <form class="two" data-f="book" novalidate><div class="flow"><section class="step"><h2 id="st${k}" tabindex="-1">${[0,h?'Chọn ngày và phòng':'Chọn ngày mang bé đến','Thông tin từng bé','Người liên hệ'][k]}</h2><div class="body">${body()}<div class="err" role="alert" tabindex="-1"></div><div class="go">${k>1?act('prev','Quay lại'):''}<span class="gt">Tạm tính<b data-total></b></span><button class="btn pri">${k<3?'Tiếp tục':inn?'Tạo đơn':'Gửi đặt lịch'}</button></div></div></section></div>
+ <aside class="pass stick" aria-label="Tóm tắt đặt lịch"><div id="tk"></div><div class="tear"></div><div id="sum"></div><div id="cap" aria-live="polite"></div></aside></form>`,inn?'Tạo đơn tại quầy':'Đặt lịch cho bé')}
+function refreshForm(){
+ if(!$('#sum'))return;const b=draftBk(),t=total(b),h=hotel(b),okD=!D.hotel||okTo(),any=b.pets.some(p=>p.items.length||p.room),kgOk=b.pets.every(p=>!p.items.length||p.kg>0);
+ document.querySelectorAll('[data-px]').forEach(e=>{const[i,k]=e.dataset.px.split('.'),kg=+D.pets[i].kg;e.textContent=kg>0?vnd(SVC[k].p[size(kg)]):'từ '+vnd(SVC[k].p[0])});
+ const tot=any&&okD?(kgOk?'':'từ ')+vnd(t):'Chưa có';$('[data-total]').textContent=tot;
+ $('#tk').innerHTML=ticket({from:D.from,shift:D.shift,to:D.hotel?D.to:null,toShift:D.toShift});
+ $('#sum').innerHTML=`<dl class="sum">${any&&okD?lines(b).map(l=>`<dt>${esc(l.pet)}: ${l.n}${l.u?` × ${l.q} ${l.u}`:''}</dt><dd>${vnd(l.p*l.q)}</dd>`).join(''):''}<dt class="b">Tạm tính</dt><dd class="tot">${tot}</dd>${h&&okD?`<dt>Cọc trước 30%</dt><dd>${vnd(Math.round(t*.3))}</dd>`:''}</dl><p class="mut" style="margin-top:12px">${spa(b)?'Giá Spa chốt theo cân nặng thực tế khi tiếp nhận. ':''}${h?'Phòng được giữ 30 phút để bạn chuyển cọc.':''}</p>`;
+ const c=any&&okD?cap(b):null;
+ $('#cap').innerHTML=!c?'':c.e.length?`<p class="note ro">${c.e.join('<br>')}</p>`:'<p class="okc b">Còn chỗ cho lịch này.</p>'}
+function chk(k){
+ const e={},b=draftBk();
+ if(k===1){if(past(D.from,D.shift))e.ds='Ca này đã qua. Chọn ca Chiều hoặc ngày khác.';if(D.hotel&&!okTo())e.dts='Nhận ca Chiều thì không trả ca Sáng cùng ngày được.';if(D.hotel&&!hotel(b))e.rm='Chọn ít nhất một phòng.'}
+ if(k===2)D.pets.forEach((p,i)=>{const q=b.pets[i];if(!p.ten.trim())e['n'+i]='Nhập tên bé.';if(!(+p.kg>0))e['k'+i]='Nhập cân nặng lớn hơn 0.';
+  if(!q.items.length&&!q.room)e['w'+i]='Chọn ít nhất một dịch vụ.';
+  if(q.care.includes(CARE[0])&&!p.careNote.trim())e['cn'+i]='Ghi tên thuốc, liều và giờ uống để KTV cho bé uống đúng.'});
+ if(k===3){if(!D.name.trim())e.cn='Nhập họ tên.';if(!/^0\d{9}$/.test(D.phone.replace(/\s/g,'')))e.cp='Số điện thoại cần 10 số, bắt đầu bằng 0.';if(!/^\S+@\S+\.\S+$/.test(D.email))e.ce='Email chưa đúng, ví dụ ten@gmail.com.'}
+ return e}
+const blank=p=>!p.ten.trim()&&!p.kg&&!p.tam&&!p.tai&&!p.combo&&!p.diung.trim()&&!p.careNote.trim()&&!CARE.some((_,j)=>p.care[j]);
+function toStep(k,e={}){D.at=k;D.e=e;render();const id=Object.keys(e)[0],el=id?document.getElementById(id)||document.querySelector(`[name="${id}"]:checked`):$('#st'+k);el?.focus({preventScroll:true});el?.scrollIntoView({block:id?'center':'start'})}
+function sample(){newDraft();D.hotel=true;D.pets=[{...dPet(),ten:'Bơ',kg:'4.5',combo:true,so:true,room:'TC',diung:'Dị ứng phấn hoa'}];D.at=3;D.from=openDay(S.shift==='C'?addD(S.day,1):S.day);D.shift=S.shift==='C'?'S':'C';D.to=openDay(addD(D.from,2));Object.assign(D,{name:'Minh Khôi',phone:'0911222333',email:'khoi@example.com'})}
+function vTrack(){
+ const b=S.trk&&B(S.trk);
+ return shell(`<div class="stack"><div class="panel"><p class="mut">Nhập đúng số điện thoại và mã tra cứu của đơn.</p>${form('track',`<div class="g2">${F('Số điện thoại *',inp('phone',`type="tel" value="${b?b.phone:''}"`))}${F('Mã tra cứu *',inp('code',`value="${b?b.code:''}"`))}</div>`,'Tra cứu',{noclose:1})}</div>
+ ${b?`<div class="panel stack">${S.fresh?`<p class="note em">Đã nhận lịch của bạn. Mã tra cứu là <b>${b.code}</b>, hãy lưu lại. Mã cũng được gửi tới email của bạn.</p>`:''}<div class="row sp"><h2>Đơn #${b.id}</h2>${bad(BST,b.st)}</div>
+ ${ticket(b)}<dl><dt>Tạm tính</dt><dd>${vnd(total(b))}</dd></dl>
+ ${b.dep?`<div class="note ${b.dep.st==='CHO_THU'?'am':'sl'}"><b>Tiền cọc ${vnd(b.dep.need)}</b> · ${DST[b.dep.st][0]}${b.dep.st==='CHO_THU'?`${b.dep.hold?`<br>Đang giữ phòng, còn <b class="num" id="cd" data-t="${b.dep.hold}"></b> để đủ cọc.`:''}<br>Chuyển khoản với nội dung <b>${b.code}</b> trước ${b.dep.due}. Tiệm sẽ kiểm tra và xác nhận. Quá hạn thì chỗ được nhả, tiền đến sau sẽ được hoàn lại.`:''}</div>`:''}
+ ${b.why?`<p class="note ro">${esc(b.why)}</p>`:''}
+ ${b.pets.map(p=>`<div><div class="row"><h3>${esc(p.ten)}</h3>${bad(PST,p.st)}</div><p class="mut">${[...spaTxt(p),p.room&&ROOM[p.room].n,p.care.length&&'Chăm sóc riêng ('+p.care.join(', ').toLowerCase()+')',...p.fees.map(f=>`Phụ phí: ${esc(f.n)} (${vnd(f.p)})`)].filter(Boolean).join(', ')}</p>${logs(p,1)}</div>`).join('')}</div>`:''}</div>`,'Tra cứu lịch hẹn')}
+const logs=(p,pub)=>{const a=p.log.filter(l=>!pub||!l.priv);return a.length?`<div class="list" style="margin-top:10px">${a.map(l=>`<div class="row">${l.ph?`<span class="ph" role="img" aria-label="Ảnh minh họa">${PAW}</span>`:''}<span class="grow">${esc(l.t)}<br><span class="mut">${l.at}${pub?'':' · '+esc(l.by)}</span></span></div>`).join('')}</div>`:pub?'':'<p class="mut">Chưa có nhật ký.</p>'};
+
+/* ---------- Lễ tân và quản lý: đơn ---------- */
+const svcs=(b,p)=>[...spaTxt(p),p.room&&`${ROOM[p.room].n}, trả ${fd(b.to)}`,p.care.length&&'Chăm riêng: '+p.care.join(', ')].filter(Boolean).join(' · ');
+function vList(){
+ if(S.bid)return vDetail(B(S.bid));
+ const f=[['ALL','Tất cả'],['TODAY','Nhận hôm nay'],...Object.entries(BST).map(([k,v])=>[k,v[0]])],a=S.bk.filter(b=>S.filter==='ALL'||(S.filter==='TODAY'?b.from===S.day&&b.st!=='CANCELLED':b.st===S.filter));
+ return shell(`<div class="stack"><div class="tabs" role="group" aria-label="Lọc đơn">${f.map(([k,v])=>`<button data-a="filter" data-k="${k}" aria-pressed="${S.filter===k}">${v}</button>`).join('')}</div><div class="list">${a.map(b=>`<button class="item" data-a="bk" data-id="${b.id}"><span class="b">#${b.id}</span><span class="grow"><span class="b">${esc(b.name)}</span> · ${b.phone}<br><span class="mut">${fd(b.from)}, ${SH[b.shift].n} · ${b.pets.map(p=>esc(p.ten)).join(', ')}</span></span>${b.warn?'<span class="badge or">Khách cần lưu ý</span>':''}${b.dep&&b.st==='PENDING'?bad(DST,b.dep.st):''}${bad(BST,b.st)}</button>`).join('')||'<p class="panel">Không có đơn trong bộ lọc này.</p>'}</div></div>`,S.role==='ql'?'Lịch booking':'Danh sách lịch hẹn')}
+const noCheckin=b=>b.pets.every(p=>p.st==='NOT_ARRIVED');
+const hrs=b=>diff(S.day,b.from)*24+SH[b.shift].h-SH[S.shift].now;
+function lateOk(b){return b.dep&&b.st==='CANCELLED'&&['HET_HAN','HUY'].includes(b.dep.st)}
+function vDetail(b){
+ const o=S.open,d=b.dep,pre=['PENDING','CONFIRMED'].includes(b.st)&&noCheckin(b),dForm=o==='dep'&&d;
+ return shell(`<div class="stack"><div>${act('back','← Quay lại danh sách')}</div>
+ <section class="panel stack"><div class="row sp"><h2>${esc(b.name)} · ${b.phone}</h2>${bad(BST,b.st)}</div>${b.warn?`<p class="note or"><b>Khách cần lưu ý:</b> ${b.warn}</p>`:''}${b.why?`<p class="note ro">${esc(b.why)}</p>`:''}
+ <dl><dt>Nhận bé</dt><dd>${fd(b.from)}, ${SH[b.shift].n}</dd>${b.to?`<dt>Trả bé</dt><dd>${fd(b.to)}, ${SH[b.toShift].n}</dd>`:''}<dt>Tạm tính</dt><dd>${vnd(total(b))}</dd><dt>Nguồn</dt><dd>${b.src}</dd></dl>
+ ${pre?`<div class="row">${b.st==='PENDING'?act('approve','Xác nhận đơn',{id:b.id},'pri')+act('open','Từ chối đơn',{k:'rej'},'dan'):''}${hotel(b)?'':act('open','Dời lịch hẹn',{k:'move'})}${act('open','Hủy đơn hoặc khách không đến',{k:'cancel'},'dan')}</div>${hotel(b)?'<p class="note sl">Đơn có Hotel tạm không cho dời lịch, để giữ nguyên phòng, giá và cọc đã chốt.</p>':''}`:''}
+ ${o==='rej'?form('rej',F('Lý do từ chối *',inp('why')),'Từ chối và nhả chỗ',{dan:1,d:{id:b.id}}):''}
+ ${o==='move'?form('move',`<div class="g3">${F('Ngày nhận mới *',inp('from',`type="date" min="${S.day}" value="${b.from}"`))}${F('Ca mới *',sel('shift',Object.entries(SH).map(([k,s])=>[k,s.n])))}${F('Lý do *',inp('why'))}</div>`,'Dời lịch',{d:{id:b.id}}):''}
+ ${o==='cancel'?form('cancel',`<div class="g2">${F('Loại hủy *',sel('kind',[['','Chọn loại hủy'],['KH','Khách hủy'],['NS','Khách không đến']]))}${F('Lý do *',inp('why'))}</div><p class="mut">Khách hủy trước giờ hẹn từ 2 giờ thì hoàn cọc. Trong vòng 2 giờ cần Quản lý hủy và cọc bị giữ. Khách không đến thì cọc bị giữ.</p>`,'Hủy đơn',{dan:1,d:{id:b.id}}):''}</section>
+ ${d?`<section class="panel"><div class="row sp"><h2>Tiền cọc</h2>${bad(DST,d.st)}</div><dl style="margin:12px 0"><dt>Yêu cầu</dt><dd>${vnd(d.need)}</dd><dt>Thực nhận</dt><dd>${vnd(d.got)}</dd>${d.st==='CHO_THU'?`<dt>Hạn cọc</dt><dd>${d.due}</dd>`:''}${d.rc.map(r=>`<dt>Phiếu thu</dt><dd>${vnd(r.a)} · ${esc(r.m)}${r.ref?' · '+esc(r.ref):''}${r.late?' · đến muộn':''}</dd>`).join('')}</dl>
+ ${!dForm&&(d.st==='CHO_THU'||lateOk(b))?act('open',lateOk(b)?'Ghi nhận tiền đến muộn':'Ghi nhận thu cọc',{k:'dep'},lateOk(b)?'':'pri'):''}
+ ${dForm&&(d.st==='CHO_THU'||lateOk(b))?form('dep',`${lateOk(b)?'<p class="note am">Đơn đã hủy và chỗ đã nhả. Khoản này được ghi nhận rồi tạo lệnh chờ hoàn, không khôi phục giữ chỗ.</p>':''}${payF}${F('Số tiền thực nhận *',inp('a',`inputmode="numeric" placeholder="${d.st==='CHO_THU'?'Còn thiếu '+vnd(d.need-d.got):''}"`))}</div>${bankF}`,'Lưu phiếu thu cọc',{d:{id:b.id}}):''}</section>`:''}
+ ${b.pets.map(p=>petCard(b,p)).join('')}
+ ${b.inv||b.st==='READY'?`<section class="panel row sp"><div><h2>Hóa đơn và bàn giao</h2><p class="mut">${b.inv?(b.inv.st==='PAID'?'Đã thanh toán':'Chờ thu '+vnd(b.inv.due)):'Tất cả bé đã sẵn sàng, có thể lập hóa đơn.'}</p></div>${act('inv','Mở hóa đơn',{id:b.id},'pri')}</section>`:''}
+ <section class="panel"><h2>Lịch sử đơn</h2>${b.hist.length?`<ul style="margin-top:8px">${b.hist.map(h=>`<li>${esc(h.t)} <span class="mut">${h.at} · ${esc(h.by)}</span></li>`).join('')}</ul>`:'<p class="mut">Chưa có thay đổi trong phiên xem trước này.</p>'}</section></div>`,`Đơn #${b.id}`)}
+function petCard(b,p){
+ const o=S.open,on_=KTV.filter(k=>on(S.day,S.shift,k)),w=inHouse(p)&&p.st!=='READY',early=p.room&&b.to>S.day,k=x=>x+':'+p.id;
+ return `<article class="panel ${S.pid==p.id?'hot':''}" id="pet${p.id}"><div class="row sp"><h2>${esc(p.ten)} <span class="mut">${p.loai} · ${p.kg} kg · size ${SZ[size(p.kg)]}</span></h2>${bad(PST,p.st)}</div>
+ <p style="margin:6px 0">${svcs(b,p)}</p><p class="mut">Phụ trách: ${p.ktv||'Chưa phân công'}${p.diung?' · '+esc(p.diung):''}</p>${p.careNote?`<p class="mut">Dặn dò: ${esc(p.careNote)}</p>`:''}
+ ${p.st==='NOT_ARRIVED'&&b.st!=='CANCELLED'&&b.st!=='PENDING'&&o!==k('in')?`<div style="margin-top:12px">${act('open','Tiếp nhận '+esc(p.ten),{k:k('in')},'pri')}</div>`:''}
+ ${w&&!b.inv?`<div class="row" style="margin-top:12px">${act('open','Đổi KTV',{k:k('ktv')})}${act('open','Thêm dịch vụ phát sinh',{k:k('ex')})}${p.room?act('open',p.care.length?'Sửa chăm sóc riêng':'Thêm chăm sóc riêng',{k:k('cr')}):''}${early&&p.early===S.day?act('open','Khách đón sớm',{k:k('er')},'pri'):''}</div>${early&&p.early!==S.day?`<p class="mut" style="margin-top:8px">Muốn trả bé trước ${fd(b.to)}: KTV gắn ảnh và xác nhận bé có thể về trước, sau đó quầy mới xác nhận khách đón sớm.</p>`:''}`:''}
+ ${o===k('in')?form('in',`<div class="g3">${F('KTV đang có ca *',sel('ktv',[['',on_.length?'Chọn KTV':'Chưa có KTV được duyệt ca này'],...on_.map(x=>[x,`${x} (đang giữ ${S.bk.flatMap(q=>q.pets).filter(q=>q.ktv===x&&inHouse(q)).length} bé)`])]))}${F('Cân nặng thực tế (kg) *',inp('kg',`type="number" step="0.1" min="0.1" data-kg="${p.id}"`))}${F('Tình trạng lông *',sel('coat',[['','Chọn tình trạng lông'],...COAT]))}</div>
+ ${F('Sức khỏe lúc tiếp nhận *',inp('health','maxlength="300"'))}
+ <div class="note am" data-price hidden><p data-pt></p><div class="g2" style="margin-top:8px">${F('Quyết định giá *',sel('price',[['','Chọn sau khi trao đổi với khách'],['SIZE','Tính theo size thực tế'],['GON','Thu gọn dịch vụ, giữ giá cũ']]))}${F('Nội dung thu gọn',inp('gon'))}</div></div>
+ ${p.room?`<div class="g3">${F('Ngày tiêm *',inp('vn',`type="date" value="${p.vac.ngay}"`))}${F('Hạn giấy tiêm',inp('vh',`type="date" value="${p.vac.han}"`))}${F('Lý do xác minh tay (khi giấy không ghi hạn)',inp('vr'))}</div><label class="ck"><input type="checkbox" name="vok"><span>Đã đối chiếu giấy tiêm đúng bé ${esc(p.ten)}</span></label>`:''}
+ <div><p class="b" style="font-size:13.5px;margin-bottom:5px">Ảnh tiếp nhận *</p>${photo()}</div><label class="ck"><input type="checkbox" name="ok"><span>Khách đã đồng ý dịch vụ và giá</span></label>`,'Xác nhận tiếp nhận',{d:{p:p.id}}):''}
+ ${o===k('ktv')?form('ktv',`<div class="g2">${F('KTV mới *',sel('ktv',[['','Chọn KTV đang có ca'],...on_.filter(x=>x!==p.ktv)]))}${F('Lý do *',inp('why'))}</div>`,'Đổi KTV',{d:{p:p.id}}):''}
+ ${o===k('ex')?form('ex',`<div class="g2">${F('Dịch vụ *',sel('k',[['','Chọn dịch vụ'],...Object.entries(SVC).map(([x,s])=>[x,`${s.n} · ${vnd(s.p[size(p.kg)])}`])]))}${p.room?F('Ca làm *',sel('x',staySlots(S.day+S.shift,b.to>=S.day?b.to+b.toShift:S.day+S.shift).filter(x=>!HOL[x.slice(0,10)]).map(x=>[x,`${sl(x)} · còn ${Math.max(0,240-slotUse(x,S.bk.filter(live)).m)} phút`]))):''}${F('Lý do phát sinh *',inp('why'))}</div><label class="ck"><input type="checkbox" name="dup"><span>Khách đồng ý mua thêm dù trùng dịch vụ đã có trong đơn hoặc combo</span></label>`,'Thêm dịch vụ',{d:{p:p.id}}):''}
+ ${o===k('cr')&&w&&!b.inv?form('cr',`<p class="mut">${p.care.length?'Đổi việc không đổi giá. Bỏ hết dấu chọn thì không tính khoản này nữa.':(()=>{const f=careFee(b,{...p,care:[1],careFrom:S.day})[0];return`Một giá ${vnd(CAREP)}/đêm dù chọn mấy việc. Tính từ hôm nay tới ngày trả: <b>${f.q} ${f.u}, ${vnd(f.q*f.p)}</b>, thu cùng hóa đơn.`})()}</p><div class="chips">${CARE.map((c,i)=>`<label><input type="checkbox" name="c${i}" ${p.care.includes(c)?'checked':''}><span>${c}</span></label>`).join('')}</div>${F('Dặn dò (bắt buộc nếu uống thuốc: tên thuốc, liều, giờ uống)',inp('note',`maxlength="300" value="${esc(p.careNote)}"`))}${p.care.length?'':'<label class="ck"><input type="checkbox" name="cok"><span>Khách đã đồng ý mức phí này</span></label>'}`,'Lưu chăm sóc riêng',{d:{p:p.id}}):''}
+ ${p.fees.length?`<div class="list" style="margin-top:12px"><h3>Phụ phí</h3>${p.fees.map((f,i)=>`<div class="item"><span class="grow"><span class="b">${esc(f.n)}</span><br><span class="mut">${esc(f.why)}</span></span><span class="b num">${vnd(f.p)}</span>${inHouse(p)&&!b.inv?act('open','Hủy khoản này',{k:k('fx'+i)}):''}</div>${o===k('fx'+i)&&!b.inv?form('fx',F('Lý do hủy phụ phí *',inp('why')),'Hủy phụ phí',{dan:1,d:{p:p.id,i}}):''}`).join('')}</div>`:''}
+ ${inHouse(p)&&!b.inv?o===k('fee')?form('fee',`<div class="g3">${F('Tên khoản *',inp('n','maxlength="150" placeholder="Ví dụ: Thay chăn riêng"'))}${F('Số tiền *',inp('a','inputmode="numeric" placeholder="Ví dụ: 30.000"'))}${F('Lý do *',inp('why','maxlength="1000"'))}</div><label class="ck"><input type="checkbox" name="ok"><span>Khách đã đồng ý khoản này</span></label>`,'Thêm phụ phí',{d:{p:p.id}}):`<div style="margin-top:12px">${act('open','Thêm phụ phí',{k:k('fee')})}</div>`:''}
+ ${o===k('er')?form('er',`<p class="note sl">Khách đón sớm vẫn trả đủ tiền phòng đã đặt tới ${fd(b.to)}.</p>${notDone(p).length?`<p class="note or">Bỏ, không tính tiền: ${dropTxt(b,p)}. Giảm ${vnd(sumP(notDone(p)))}.</p>`:''}${F('Lý do đón sớm *',inp('why'))}`,'Xác nhận khách đón sớm',{d:{p:p.id}}):''}
+ ${p.log.length?`<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Nhật ký chăm sóc (${p.log.length})</summary>${logs(p)}</details>`:''}</article>`}
+function vStay(){
+ const all=S.bk.flatMap(b=>b.pets.filter(p=>p.room).map(p=>({b,p}))),h=all.filter(x=>inHouse(x.p)),t={in:h,rec:all.filter(x=>x.p.st==='NOT_ARRIVED'&&x.b.from===S.day&&['CONFIRMED','IN_PROGRESS'].includes(x.b.st)),out:h.filter(x=>x.b.to===S.day),late:h.filter(x=>x.b.to<S.day)};
+ const a=t[S.stay].sort((x,y)=>x.b.to<y.b.to?-1:1);
+ return shell(`<div class="stack"><div class="tabs" role="group" aria-label="Nhóm lưu trú">${[['in','Đang ở'],['rec','Nhận hôm nay'],['out','Trả hôm nay'],['late','Quá hạn']].map(([k,v])=>`<button data-a="stay" data-k="${k}" aria-pressed="${S.stay===k}">${v} (${t[k].length})</button>`).join('')}</div>
+ ${t.late.length&&S.stay!=='rec'?'<p class="note am">Có bé quá ngày trả. Hãy kiểm tra phòng thực tế trước khi nhận thêm bé mới, hệ thống không tự gia hạn.</p>':''}
+ <div class="list">${a.map(({b,p})=>`<button class="item" data-a="staypet" data-p="${p.id}" data-id="${b.id}"><span class="grow"><span class="b">${esc(p.ten)}</span> · ${ROOM[p.room].n}<br><span class="mut">Đơn #${b.id} · ${esc(b.name)} · nhận ${fd(b.from)}, trả ${fd(b.to)} ${SH[b.toShift].n} · KTV ${p.ktv||'chưa có'}</span></span>${p.care.length?'<span class="badge or">Chăm riêng</span>':''}${b.to<S.day?`<span class="badge ro">Quá hạn ${diff(b.to,S.day)} ngày</span>`:b.to===S.day?'<span class="badge am">Trả hôm nay</span>':''}${bad(PST,p.st)}</button>`).join('')||'<p class="panel">Không có bé nào trong nhóm này.</p>'}</div></div>`,'Hotel đang lưu trú')}
+
+/* ---------- KTV ---------- */
+const mine=()=>S.bk.flatMap(b=>b.pets.filter(p=>p.ktv===S.ktv&&inHouse(p)).map(p=>({b,p})));
+function vCare(){
+ const a=mine(),cur=a.find(x=>x.p.id==S.pid)||a[0];
+ return shell(a.length?`<div class="care"><div class="list" role="group" aria-label="Các bé đang giữ">${a.map(({b,p})=>`<button class="item" data-a="care" data-p="${p.id}" aria-pressed="${cur.p===p}"><span class="grow"><span class="b">${esc(p.ten)}</span> <span class="mut">${p.loai}</span><br><span class="mut">${p.room?`Hotel, trả ${fd(b.to)}${p.items.some(i=>!itemDone(i)&&due(b,i))?' · <b>có Spa ca này</b>':''}`:'Spa, '+SH[b.shift].n}</span></span>${bad(PST,p.st)}</button>`).join('')}</div>${carePet(cur.b,cur.p)}</div>`:`<p class="panel">KTV ${S.ktv} chưa giữ bé nào. Lễ tân phân công khi tiếp nhận.</p>`,'Việc của tôi')}
+function carePet(b,p){
+ const o=S.open,w=p.st==='IN_PROGRESS',left=p.items.flatMap(i=>i.c).filter(c=>!c.done).length,soon=p.items.filter(i=>!itemDone(i)&&!due(b,i)).map(i=>slotOf(b,i)).sort(byTm)[0],stayOn=p.room&&b.to>S.day,ok=stayOn?!half(p):!left,pf=p.proof===S.day;
+ return `<article class="panel stack" id="carebox" tabindex="-1"><div class="row sp"><h2>${esc(p.ten)}</h2>${bad(PST,p.st)}</div>
+ <p class="note ${p.diung?'ro':'sl'}"><b>Dị ứng:</b> ${esc(p.diung||'Chưa ghi nhận')}</p>${b.warn?'<p class="note or">Khách cần lưu ý. Có vướng mắc thì báo quầy.</p>':''}
+ <dl><dt>Loài, cân nặng</dt><dd>${p.loai}, ${p.kg} kg</dd><dt>Tình trạng lông</dt><dd>${esc(p.coat||'Chưa ghi nhận')}</dd><dt>Sức khỏe lúc nhận</dt><dd>${esc(p.health||'Chưa ghi nhận')}</dd>${p.gon?`<dt>Thu gọn dịch vụ</dt><dd>${esc(p.gon)}</dd>`:''}${p.room?`<dt>Phòng</dt><dd>${ROOM[p.room].n}, trả ${fd(b.to)} ${SH[b.toShift].n}</dd>`:''}<dt>Khách</dt><dd>${esc(b.name)} · số cuối ${b.phone.slice(-4)}</dd></dl>
+ ${p.st==='WAITING'?act('start','Bắt đầu chăm sóc',{p:p.id},'pri'):p.st==='PAUSED'?`<p class="note or">Đang tạm dừng: ${esc(p.pause)}</p>${act('resume','Tiếp tục chăm sóc',{p:p.id},'pri')}`:''}
+ ${p.care.length?`<div><h3>Chăm sóc riêng hôm nay</h3>${p.careNote?`<p>${esc(p.careNote)}</p>`:''}<div class="list" style="margin-top:8px">${p.care.map((c,i)=>`<div class="item"><span class="grow b">${c}</span>${p.cd[S.day+c]?'<span class="badge em">Đã làm hôm nay</span>':w?act('carok','Đánh dấu đã làm',{p:p.id,i}):'<span class="mut">Chờ bắt đầu</span>'}</div>`).join('')}</div></div>`:''}
+ ${p.items.length?`<div><h3>Việc cần làm</h3><div class="list" style="margin-top:8px">${p.items.map((i,x)=>[i,x]).sort((a,c)=>byTm(slotOf(b,a[0]),slotOf(b,c[0]))).map(([i,x])=>`<div class="item"><span class="grow"><span class="b">${i.n}</span>${i.extra?' <span class="badge or">Phát sinh</span>':''}${i.x?`<br><span class="mut">${sl(i.x)}</span>`:''}${i.c.map((c,y)=>`<span class="row sp" style="margin-top:6px"><span>${i.c.length>1?c.n:c.done?'':'Chưa xong'}</span>${c.done?'<span class="badge em">Đã xong</span>':!due(b,i)?'<span class="badge sl">Chưa tới buổi</span>':w?act('done','Đánh dấu xong',{p:p.id,x,y}):'<span class="mut">Chờ bắt đầu</span>'}</span>`).join('')}</span></div>`).join('')}</div></div>`:'<p class="mut">Bé chỉ lưu trú, không có dịch vụ Spa.</p>'}
+ ${w?`<div class="stack" style="gap:10px"><h3>Hoàn tất</h3>${left?`<p class="mut">Còn ${left} việc chưa xong nên chưa thể báo sẵn sàng.${soon?` Buổi kế tiếp: ${sl(soon)}.`:''}${stayOn&&!ok?' Làm xong dịch vụ đang dở thì mới cho đón sớm được.':''}</p>`:''}${ok?`${pf?'<p class="note em">Đã có ảnh thành phẩm hoặc miễn ảnh trong hôm nay.</p>':p.waive==='CHO'?'<p class="note am">Đang chờ Quản lý duyệt miễn ảnh.</p>':`<div class="row">${act('proof','Gắn ảnh thành phẩm mẫu',{p:p.id})}${act('open','Xin miễn ảnh',{k:'wv'})}</div>`}
+ ${o==='wv'&&!pf&&p.waive!=='CHO'?form('wv',F('Lý do xin miễn ảnh *',inp('why')),'Gửi Quản lý duyệt',{d:{p:p.id}}):''}
+ ${stayOn?`<p class="note sl">Bé còn lưu trú tới ${fd(b.to)}, vẫn ở trong danh sách của bạn. Chỉ báo sẵn sàng từ ngày trả.</p>${p.early===S.day?'<p class="note em">Đã xác nhận bé có thể về sớm. Lễ tân có thể cho khách đón sớm trong hôm nay.</p>':`${left?`<p class="mut">Nếu khách đón sớm hôm nay, các buổi chưa làm sẽ bị bỏ và không tính tiền: ${dropTxt(b,p)}.</p>`:''}${act('early','Xác nhận bé có thể về sớm',{p:p.id})}`}`:act('ready','Báo sẵn sàng đón bé',{p:p.id},'pri')}`:''}</div>`:''}
+ ${p.st==='READY'?'<p class="note em">Bé đã sẵn sàng. Quầy sẽ thu tiền và bàn giao cho khách.</p>':`<div class="row">${w?act('open','Tạm dừng',{k:'pz'}):''}${p.st!=='WAITING'?act('open','Thêm nhật ký',{k:'lg'}):''}</div>`}
+ ${o==='pz'&&w?form('pz',F('Lý do tạm dừng *',inp('why')),'Tạm dừng',{d:{p:p.id}}):''}${o==='lg'?form('lg',F('Nội dung *',inp('t','maxlength="500"'))+photo('Gắn ảnh mẫu (tùy chọn)'),'Lưu nhật ký',{d:{p:p.id}}):''}
+ <div><h3>Nhật ký</h3>${logs(p)}</div></article>`}
+function vMyShift(){
+ return shell(`<div class="stack"><p class="mut">Bạn có thể tự rút ca đang chờ duyệt. Ca đã duyệt chỉ Quản lý mới hủy được.</p><div class="list">${days().flatMap(d=>['S','C'].map(s=>{const v=S.roster[d+s+S.ktv];return`<div class="item"><span class="grow"><span class="b">${d===S.day?'Hôm nay, ':''}${fd(d)}</span> · ${SH[s].n} <span class="mut">${SH[s].t}</span></span>${v?bad(RST,v):''}${v==='PENDING'?act('unreg','Rút ca',{k:d+s+S.ktv}):!v?(past(d,s)?'<span class="mut">Ca đã qua</span>':act('reg','Đăng ký',{k:d+s+S.ktv})):''}</div>`})).join('')}</div></div>`,'Lịch làm việc của bạn')}
+const days=()=>[0,1,2,3,4].map(i=>addD(S.day,i));
+
+/* ---------- Quản lý ---------- */
+const gaps=()=>days().slice(0,3).flatMap(d=>['S','C'].filter(s=>!past(d,s)&&!KTV.some(k=>on(d,s,k))).map(s=>({d,s,n:S.bk.filter(b=>live(b)&&(b.from+b.shift===d+s||b.pets.some(p=>p.items.some(i=>i.x===d+s&&!itemDone(i))))).length})));
+function vOver(){
+ const pets=S.bk.flatMap(b=>b.pets.map(p=>({b,p}))),wv=pets.filter(x=>x.p.waive==='CHO'),pr=Object.entries(S.roster).filter(([k,v])=>v==='PENDING'&&k.slice(0,10)>=S.day),rf=S.rf.filter(r=>r.st==='CHO'),g=gaps();
+ const m=(t,v)=>`<div class="panel"><span class="mut">${t}</span><strong>${v}</strong></div>`;
+ return shell(`<div class="stack"><div class="met">${m('Đơn chờ duyệt',S.bk.filter(b=>b.st==='PENDING').length)}${m('Bé trong tiệm',pets.filter(x=>inHouse(x.p)).length)}${m('Bé sẵn sàng đón',pets.filter(x=>x.p.st==='READY').length)}${m('Doanh thu đã thu hôm nay',vnd(S.bk.filter(b=>b.inv?.st==='PAID'&&b.inv.day===S.day).reduce((s,b)=>s+b.inv.t,0)))}</div>
+ <section class="panel"><h2>Cần bạn quyết định</h2><div class="list" style="margin-top:12px">
+ ${wv.map(({b,p})=>`<div class="item"><span class="grow"><span class="b">Xin miễn ảnh thành phẩm: ${esc(p.ten)}</span><br><span class="mut">KTV ${p.ktv} · ${esc(p.waiveWhy)}</span></span>${act('wok','Duyệt',{p:p.id},'pri')}${act('wno','Từ chối',{p:p.id})}</div>`).join('')}
+ ${pr.length?`<div class="item"><span class="grow"><span class="b">${pr.length} ca chờ duyệt</span></span>${act('page','Mở lịch nhân viên',{p:'ca'})}</div>`:''}${rf.length?`<div class="item"><span class="grow"><span class="b">${rf.length} lệnh hoàn cọc</span><br><span class="mut">Tổng ${vnd(rf.reduce((s,r)=>s+r.a,0))}</span></span>${act('page','Mở lệnh hoàn',{p:'hoan'})}</div>`:''}${wv.length+pr.length+rf.length?'':'<p class="mut">Không có việc nào đang chờ.</p>'}</div></section>
+ <section class="panel"><h2>Ca thiếu người trong 3 ngày tới</h2><div class="list" style="margin-top:12px">${g.map(x=>`<p class="note am"><b>${fd(x.d)}, ${SH[x.s].n}</b>: chưa có KTV được duyệt${x.n?`, đang có ${x.n} đơn đặt`:''}.</p>`).join('')||'<p class="note em">Mọi ca đều có KTV đã duyệt.</p>'}</div></section></div>`,'Tổng quan')}
+function vRoster(){
+ return shell(`<div class="stack"><div class="panel tw"><table><thead><tr><th>Ngày, ca</th>${KTV.map(k=>`<th>${k}</th>`).join('')}</tr></thead><tbody>${days().flatMap(d=>['S','C'].map(s=>`<tr><td><span class="b">${fd(d)}</span> ${SH[s].n}${!past(d,s)&&!KTV.some(k=>on(d,s,k))?'<br><span class="badge ro">Thiếu người</span>':''}</td>${KTV.map(k=>{const key=d+s+k,v=S.roster[key];return`<td>${v?bad(RST,v):'<span class="mut">Không đăng ký</span>'}${v==='PENDING'?`<div class="row" style="margin-top:6px">${act('rok','Duyệt',{k:key},'pri')}${act('rno','Từ chối',{k:key})}</div>`:v==='APPROVED'&&!past(d,s)?`<div style="margin-top:6px">${act('open','Hủy ca',{k:'rc'+key},'dan')}</div>`:''}${S.open==='rc'+key?form('rc',F('Lý do *',inp('why')),'Hủy ca',{dan:1,d:{k:key}}):''}</td>`}).join('')}</tr>`)).join('')}</tbody></table></div></div>`,'Lịch làm việc nhân viên')}
+function vRefund(){
+ return shell(`<div class="stack"><p class="mut">Chỉ bấm xác nhận sau khi đã trả tiền thật cho khách.</p><div class="list">${S.rf.map(r=>`<div class="panel"><div class="row sp"><div><h2>Hoàn #${r.id} · ${vnd(r.a)}</h2><p class="mut">Đơn #${r.bid} · ${esc(r.who||B(r.bid)?.name)} · ${esc(r.why)}</p></div>${r.st==='CHO'?'<span class="badge am">Chờ hoàn</span>':'<span class="badge em">Đã hoàn</span>'}</div>${r.ref?`<p style="margin-top:8px">${esc(r.ref)}</p>`:''}${r.st==='CHO'?(S.open==='rf'+r.id?form('rf',`${payF}</div>${bankF}`,'Xác nhận đã hoàn '+vnd(r.a),{d:{id:r.id}}):`<div style="margin-top:12px">${act('open','Ghi nhận đã hoàn',{k:'rf'+r.id},'pri')}</div>`):''}</div>`).join('')}</div></div>`,'Lệnh hoàn cọc')}
+
+function vRooms(){
+ const a=Array.from({length:14},(_,i)=>addD(S.day,i)),[,r,d]=(S.open||'').startsWith('rm|')?S.open.split('|'):[],late=S.bk.flatMap(b=>b.pets.filter(p=>p.room&&b.to<S.day&&inHouse(p)).map(p=>({b,p}))),hs=r?holders(r,d):[],f=r?S.fillRoom[r]?.[d]||0:0;
+ return shell(`<div class="stack">${late.length?`<p class="note ro">Quá hạn đón, thực tế vẫn chiếm phòng: ${late.map(({b,p})=>`<b>${esc(p.ten)}</b> (${ROOM[p.room].n}, đơn #${b.id}, hẹn trả ${fd(b.to)})`).join(', ')}. Số trong bảng chưa tính các bé này.</p>`:''}
+ <section class="panel tw"><table class="rg"><thead><tr><th scope="col">Loại phòng</th>${a.map(x=>`<th scope="col">${wd(x)}<br>${fd(x)}${HOL[x]?'<br><span class="badge sl">Nghỉ</span>':''}</th>`).join('')}</tr></thead><tbody>${Object.entries(ROOM).map(([k,v])=>`<tr><th scope="row">${v.n}<br><span class="mut">${vnd(v.p)}/đêm</span></th>${a.map(x=>{const u=used(k,x),n=v.q-u;return`<td><button type="button" class="rc ${n<1?'max':n<2?'low':''}" id="rm${k}${x}" data-a="open" data-k="rm|${k}|${x}" aria-pressed="${r===k&&d===x}" aria-label="${v.n}, đêm ${fd(x)}, đã giữ ${u} trên ${v.q}"><b class="num">${u}/${v.q}</b><br>${n<1?'Đầy':'Còn '+n}</button></td>`}).join('')}</tr>`).join('')}</tbody></table></section>
+ <p class="mut">Mỗi ô là số phòng đã giữ trên tổng số phòng trong đêm đó. Ngày nghỉ không nhận và không trả, các bé đang ở vẫn được tính. Giá và số phòng sửa ở màn Cài đặt đã có trong ứng dụng.</p>
+ ${r?`<section class="panel"><h2>${ROOM[r].n}, đêm ${fd(d)}</h2><div class="list" style="margin-top:12px">${hs.map(({b,p})=>`<button class="item" data-a="bk" data-id="${b.id}"><span class="grow"><span class="b">${esc(p.ten)}</span> · đơn #${b.id}<br><span class="mut">${esc(b.name)} · ${fd(b.from)} đến ${fd(b.to)}</span></span>${b.st==='PENDING'?bad(BST,b.st):bad(PST,p.st)}</button>`).join('')}${f?`<p class="mut">Và ${f} chỗ của đơn mẫu khác, không có chi tiết trong bản xem trước.</p>`:''}${hs.length||f?'':'<p class="mut">Chưa có bé nào giữ phòng đêm này.</p>'}</div></section>`:''}</div>`,'Lịch phòng')}
+
+/* ---------- Thanh toán ---------- */
+function vPay(){
+ const b=B(S.bid);if(!b){const a=S.bk.filter(x=>x.inv||x.st==='READY'),n=S.bk.filter(x=>x.st==='IN_PROGRESS');
+  return shell(`<div class="stack"><p class="mut">Trong ứng dụng thật, phần này nằm ngay trong chi tiết đơn của Lễ tân.</p><div class="list">${a.map(x=>`<button class="item" data-a="inv" data-id="${x.id}"><span class="b">#${x.id}</span><span class="grow"><span class="b">${esc(x.name)}</span><br><span class="mut">${x.pets.map(p=>esc(p.ten)).join(', ')}</span></span><span class="b num">${vnd(x.inv?x.inv.t:total(x))}</span><span class="badge ${!x.inv?'sl':x.inv.st==='PAID'?'em':'am'}">${!x.inv?'Chưa lập hóa đơn':x.inv.st==='PAID'?'Đã thanh toán':'Chờ thanh toán'}</span></button>`).join('')||'<p class="panel">Chưa có đơn nào sẵn sàng thanh toán.</p>'}</div>${n.length?`<p class="mut">Chưa thể lập hóa đơn vì còn bé đang chăm sóc: ${n.map(x=>'#'+x.id).join(', ')}.</p>`:''}</div>`,'Hóa đơn và bàn giao')}
+ const v=b.inv,l=v?v.lines:lines(b),t=l.reduce((s,x)=>s+x.p*x.q,0),q=v||settle(t,b.dep?.got||0),ready=b.pets.every(p=>['READY','DONE'].includes(p.st));
+ return shell(`<div class="stack"><div>${act('back','← Danh sách hóa đơn')}</div><section class="panel stack"><div class="row sp"><h2>${esc(b.name)} · ${b.phone}</h2><span class="badge ${!v?'sl':v.st==='PAID'?'em':'am'}">${!v?'Chưa lập hóa đơn':v.st==='PAID'?'Đã thanh toán':'Chờ thanh toán'}</span></div>
+ <div class="tw"><table><thead><tr><th>Bé</th><th>Khoản thu</th><th class="r">SL</th><th class="r">Đơn giá</th><th class="r">Thành tiền</th></tr></thead><tbody>${l.map(x=>`<tr><td>${esc(x.pet)}</td><td>${x.n}</td><td class="r">${x.q}${x.u?' '+x.u:''}</td><td class="r">${vnd(x.p)}</td><td class="r">${vnd(x.p*x.q)}</td></tr>`).join('')}</tbody></table></div>
+ <dl class="sum" style="margin-left:auto;min-width:min(320px,100%)"><dt>Tổng cộng</dt><dd>${vnd(t)}</dd><dt>Cọc khấu trừ</dt><dd>− ${vnd(q.k)}</dd><dt class="b">${v?.st==='PAID'?'Đã thu khi thanh toán':'Còn phải thu'}</dt><dd style="font-size:22px">${vnd(q.due)}</dd></dl>
+ ${!v?(ready?`<p class="note sl">Lập hóa đơn sẽ khóa dịch vụ và phụ phí.${q.due?'':' Cọc đã đủ nên hóa đơn sẽ chuyển ngay sang Đã thanh toán.'}</p><div>${act('mkinv','Xác nhận và lập hóa đơn',{id:b.id},'pri')}</div>`:'<p class="note am">Chỉ lập hóa đơn khi mọi bé đã sẵn sàng bàn giao.</p>'):''}</section>
+ ${v?.st==='UNPAID'?`<section class="panel"><h2>Thu tiền</h2>${form('pay',`${payF}</div><div class="g2" data-when="CASH">${F('Khách đưa *',inp('a',`inputmode="numeric" data-due="${v.due}"`))}${F('Đã thối lại *',inp('r','inputmode="numeric" value="0"'))}</div><p class="mut" data-when="CASH" data-hint>Khách cần trả ${vnd(v.due)}.</p><div data-when="BANK" hidden>${F('Số tiền đã nhận *',inp('ba','inputmode="numeric"'))}</div>${bankF}`,'Xác nhận đã thu '+vnd(v.due),{noclose:1,d:{id:b.id}})}</section>
+ <details class="panel" ${S.open==='rev'?'open':''}><summary style="cursor:pointer;font-weight:700">Hóa đơn sai? Thu hồi để lập lại</summary>${form('rev',F('Lý do thu hồi *',inp('why')),'Thu hồi hóa đơn',{dan:1,noclose:1,d:{id:b.id}})}</details>`:''}
+ ${v?`<section class="panel"><h2>Bàn giao</h2>${v.st==='PAID'?`<p class="mut">${v.pay}</p>`:'<p class="mut">Chưa thể bàn giao khi hóa đơn chưa thanh toán.</p>'}${b.pets.map(p=>`<div class="inline"><div class="row sp"><h3>${esc(p.ten)}</h3>${bad(PST,p.st)}</div>${p.st==='DONE'?`<p class="mut">Người nhận: ${esc(p.recv)}</p>`:v.st==='PAID'?`<form data-f="give" data-p="${p.id}" class="stack" novalidate>${F('Người nhận bé *',inp('who',`value="${esc(b.name)}"`))}<div class="err" role="alert" tabindex="-1"></div><div><button class="btn pri">Khách đã nhận ${esc(p.ten)}</button></div></form>`:''}</div>`).join('')}${b.st==='COMPLETED'?'<p class="note te" style="margin-top:14px"><b>Đơn đã hoàn thành.</b> Đã thu đủ và giao đủ các bé.</p>':''}</section>`:''}</div>`,`Hóa đơn đơn #${b.id}`)}
+
+/* ---------- Render và sự kiện ---------- */
+const V={phong:vRooms,dat:vForm,tracuu:vTrack,tongquan:vOver,lich:vList,hoan:vRefund,luutru:vStay,viec:vCare,hoadon:vPay,ca:()=>S.role==='ql'?vRoster():vMyShift()};
+function render(nav){const id=document.activeElement?.id;$('#app').innerHTML=V[S.page]();refreshForm();tick();if(nav){scrollTo(0,0);const t=S.pid&&$('#pet'+S.pid);if(t)t.scrollIntoView({block:'center'});else $('h1').focus({preventScroll:true})}else if(id)document.getElementById(id)?.focus({preventScroll:true})}
+let tt;const toast=t=>{$('#toast').textContent=t;clearTimeout(tt);tt=setTimeout(()=>$('#toast').textContent='',4500)};
+function sync(b){const a=b.pets;if(a.every(p=>p.st==='DONE'))b.st='COMPLETED';else if(a.every(p=>['READY','DONE'].includes(p.st)))b.st='READY';else if(a.some(p=>p.st!=='NOT_ARRIVED'))b.st='IN_PROGRESS'}
+function advance(){if(S.shift==='S')S.shift='C';else{S.shift='S';S.day=addD(S.day,1)}
+ let n=0;for(const b of S.bk)if(b.st==='PENDING'&&b.dep?.st==='CHO_THU'){n++;b.dep.st='HET_HAN';refund(b,b.dep.got,'Quá hạn khi chưa đủ cọc, hoàn phần đã nhận');cancel(b,'Quá 30 phút chưa đủ cọc, hệ thống đã nhả chỗ')}return n}
+function cancel(b,why){b.st='CANCELLED';b.why=why;b.pets.forEach(p=>p.st='CANCELLED');hist(b,why,1)}
+const L=(p,t,o={})=>p.log.unshift({t,at:nowS(),by:actor(),...o});
+
+const A={
+ role(d){const r=d.r;go(r,MENU[r][0][0]);if(r!=='kh')S.fresh=0;return 1},page(d){go(S.role,d.p);return 1},
+ adv(){const n=advance();toast(`Đã sang ${nowS()}.${n?` ${n} đơn quá hạn cọc đã được nhả chỗ.`:''}`)},
+ reset(){reset();toast('Đã đưa dữ liệu về ban đầu.');return 1},tips(){S.tips=!S.tips},tip(d){TIPS[d.i][1]();return 1},
+ sample(){go('kh','dat');sample();toast('Đã điền đơn mẫu. Xem lại rồi bấm Gửi đặt lịch.')},
+ next(){const n=next(B(S.focus));if(n.adv){while(S.day<n.adv[0]||(S.day===n.adv[0]&&S.shift==='S'&&n.adv[1]==='C'))advance();toast('Đã tua tới '+nowS()+'.');return}go(n.role,n.page,{bid:n.bid,pid:n.pid||null,ktv:n.ktv||S.ktv});if(n.t.includes('tiếp nhận'))S.open='in:'+n.pid;if(n.t.includes('tiền cọc'))S.open='dep';return 1},
+ open(d){S.open=S.open===d.k?null:d.k||null},filter(d){S.filter=d.k},stay(d){S.stay=d.k},
+ bk(d){go(S.role,'lich',{bid:+d.id});return 1},inv(d){go('tt','hoadon',{bid:+d.id});return 1},staypet(d){go('lt','lich',{bid:+d.id,pid:+d.p,back:'luutru'});return 1},
+ back(){const p=S.back&&S.role==='lt'?S.back:S.page;S.back=null;go(S.role,p);return 1},
+ care(d){S.pid=+d.p;S.open=null;S.focus=P(d.p)[0].id;setTimeout(()=>{const e=$('#carebox');e?.focus({preventScroll:true});if(innerWidth<900)e?.scrollIntoView()})},
+ mode(d){D.hotel=!!d.h;D.step='from';D.e={};D.pets.forEach(p=>p.so=p.combo||p.tam||p.tai)},mon(d){D.mon=Math.min(5,Math.max(0,D.mon+ +d.n))},prev(){toStep(D.at-1)},
+ // Bé đã có thông tin thì chỉ bỏ phòng (was), để đổi loại phòng không mất dữ liệu.
+ rmadd(d){let p=D.pets.find(p=>!p.room&&(p.was||blank(p)));if(!p)D.pets.push(p=dPet());p.room=d.k;p.was=false;D.e={}},
+ rmsub(d){const a=D.pets.filter(p=>p.room===d.k),p=a.findLast(blank)||a.at(-1);if(!p)return;if(blank(p)&&D.pets.length>1)D.pets.splice(D.pets.indexOf(p),1);else{p.room='';p.was=true}},
+ seadd(d){const p=D.pets[d.i];p.ses[d.k]=ext(p,d.k,p.ses[d.k],p.ses[d.k].length+1)},sesub(d){D.pets[d.i].ses[d.k].pop()},
+ spa(d){D.pets[d.i].so=!D.pets[d.i].so},
+ day(d){const x=d.d1;D.e={};if(!D.hotel||D.step==='from'||x<D.from){if(D.to===D.from)D.toShift='S';D.from=x;if(D.to<=x)D.to=openDay(addD(x,1));D.step='to'}else if(x===D.from){D.to=x;D.toShift='C';D.step='from'}else{D.to=x;D.step='from'}if(past(D.from,D.shift))D.shift='C'},
+ addpet(){D.pets.push(dPet())},rmpet(d){D.pets.splice(+d.i,1);D.e={}},
+ approve(d){const b=B(d.id);if(b.dep&&b.dep.st!=='DA_DAP_UNG')return toast('Chưa đủ cọc nên chưa thể xác nhận đơn.');b.st='CONFIRMED';hist(b,'Đã xác nhận đơn',1);toast('Đã xác nhận đơn, email đang được gửi cho khách.')},
+ start(d){const[b,p]=P(d.p);p.st='IN_PROGRESS';L(p,'Bắt đầu chăm sóc');sync(b)},resume(d){const p=P(d.p)[1];p.st='IN_PROGRESS';L(p,'Tiếp tục chăm sóc')},
+ done(d){const p=P(d.p)[1],i=p.items[d.x],c=i.c[d.y];c.done=true;L(p,'Hoàn thành '+c.n)},
+ carok(d){const p=P(d.p)[1],c=p.care[d.i];p.cd[S.day+c]=1;L(p,c+': đã làm')},
+ proof(d){const p=P(d.p)[1];p.proof=S.day;L(p,'Ảnh thành phẩm',{ph:1})},
+ early(d){const[b,p]=P(d.p);if(half(p))return toast('Làm xong dịch vụ đang dở trước đã.');if(p.proof!==S.day)return toast('Cần ảnh thành phẩm trong hôm nay hoặc được miễn ảnh.');p.early=S.day;hist(b,`KTV xác nhận ${p.ten} có thể về sớm`);toast('Đã báo quầy. Lễ tân có thể xác nhận khách đón sớm.')},
+ ready(d){const[b,p]=P(d.p);if(p.proof!==S.day)return toast('Cần ảnh thành phẩm hoặc được Quản lý duyệt miễn ảnh.');p.st='READY';L(p,'Bé đã sẵn sàng để đón');sync(b);toast(p.ten+' đã sẵn sàng.')},
+ wok(d){const[b,p]=P(d.p);p.waive='OK';p.proof=S.day;hist(b,'Duyệt miễn ảnh cho '+p.ten);toast('Đã duyệt miễn ảnh.')},wno(d){P(d.p)[1].waive=null;toast('Đã từ chối, KTV cần chụp ảnh.')},
+ reg(d){S.roster[d.k]='PENDING';toast('Đã đăng ký, chờ Quản lý duyệt.')},unreg(d){delete S.roster[d.k];toast('Đã rút ca đang chờ duyệt.')},rok(d){S.roster[d.k]='APPROVED';toast('Đã duyệt ca.')},rno(d){S.roster[d.k]='REJECTED';toast('Đã từ chối ca.')},
+ mkinv(d){const b=B(d.id),l=lines(b),t=total(b),q=settle(t,b.dep?.got||0);b.inv={st:q.due?'UNPAID':'PAID',lines:l,t,...q,day:S.day,pay:'Cọc đã trả đủ toàn bộ hóa đơn.'};refund(b,q.back,'Cọc dư sau khi quyết toán');hist(b,'Lập hóa đơn '+vnd(t))}
+};
+function bankCheck(v){if(!v.bank||!v.ref.trim())return'Chuyển khoản cần chọn ngân hàng và nhập mã giao dịch.';const k=v.bank+'|'+v.ref.trim().toUpperCase();if(S.refs.has(k))return'Mã giao dịch này đã được ghi nhận trước đó. Hãy chuyển Quản lý kiểm tra.';}
+const useRef=v=>{S.refs.add(v.bank+'|'+v.ref.trim().toUpperCase());return v.bank+' · '+v.ref.trim()};
+const X={ // trả về chuỗi lỗi, hoặc không trả gì khi thành công
+ book(){const k=D.at,e=chk(k);if(k===1&&D.hotel&&!e.rm)D.pets=D.pets.filter(p=>p.room||!blank(p));if(Object.keys(e).length){toStep(k,e);return 1}
+  const old=[1,2].filter(j=>j<k).flatMap(j=>Object.values(chk(j))),c=[...old,...cap(draftBk()).e];if(c.length)return c.join('\n')+(k>1?'\nBấm Quay lại để sửa ở bước trước.':'');
+  if(k<3){toStep(k+1);return 1}
+  const b=draftBk();
+  const id=S.nb++,t=total(b),inn=S.role==='lt';b.pets.forEach((p,i)=>{p.id=S.np++;p.diung=D.pets[i].diung.trim()});
+  Object.assign(b,{id,code:'PS-'+id+'X',name:D.name.trim(),phone:D.phone.replace(/\s/g,''),email:D.email,st:'PENDING',hist:[],src:inn?'Tại quầy':'Website'});
+  if(hotel(b))b.dep={need:Math.round(t*.3),got:0,st:'CHO_THU',hold:Date.now()+18e5,due:(S.shift==='S'?'09:00 ':'14:30 ')+fd(S.day),rc:[]};S.bk.unshift(b);hist(b,'Tạo đơn',1);S.focus=id;newDraft();
+  if(inn)go('lt','lich',{bid:id});else{go('kh','tracuu');S.focus=id;S.trk=id;S.fresh=1}S.nav=1;toast(`Đã tạo đơn #${id}.`)},
+ track(v){const b=S.bk.find(b=>b.phone===v.phone.replace(/\s/g,'')&&b.code===v.code.trim().toUpperCase());S.fresh=0;if(!b)return'Không tìm thấy đơn khớp với thông tin đã nhập.';S.trk=b.id;S.focus=b.id},
+ rej(v,d){if(!v.why.trim())return'Nhập lý do từ chối.';const b=B(d.id);refund(b,b.dep?.got||0,'Tiệm từ chối đơn, hoàn 100% đã nhận');if(b.dep)b.dep.st='HUY';cancel(b,'Tiệm từ chối: '+v.why.trim());toast('Đã từ chối đơn và nhả chỗ.')},
+ move(v,d){const b=B(d.id);if(!v.why.trim())return'Nhập lý do dời lịch.';if(!v.from||past(v.from,v.shift))return'Ngày hoặc ca mới đã qua.';if(v.from===b.from&&v.shift===b.shift)return'Lịch mới đang trùng lịch cũ.';const e=cap({...b,from:v.from,shift:v.shift},b.id).e;if(e.length)return e.join('\n')+'\nLịch cũ được giữ nguyên.';b.from=v.from;b.shift=v.shift;hist(b,`Dời lịch sang ${fd(v.from)}, ${SH[v.shift].n}`,1);toast('Đã dời lịch.')},
+ cancel(v,d){const b=B(d.id),h=hrs(b);if(!v.kind)return'Chọn loại hủy.';if(!v.why.trim())return'Nhập lý do.';if(v.kind==='NS'&&h>0)return'Chưa tới giờ hẹn nên chưa thể ghi khách không đến.';if(v.kind==='KH'&&h<2&&S.role!=='ql')return'Còn dưới 2 giờ trước giờ hẹn. Đơn này cần Quản lý hủy.';const back=v.kind==='KH'&&h>=2;if(back)refund(b,b.dep?.got||0,'Khách hủy trước giờ hẹn từ 2 giờ');if(b.dep)b.dep.st='HUY';cancel(b,(v.kind==='KH'?'Khách hủy: ':'Khách không đến: ')+v.why.trim());toast('Đã hủy đơn.'+(b.dep?.got?(back?' Đã tạo lệnh hoàn cọc.':' Cọc được giữ theo chính sách.'):''))},
+ dep(v,d){const b=B(d.id),q=b.dep,a=amt(v.a),late=lateOk(b);if(!(a>0))return'Nhập số tiền thực nhận.';if(v.m==='BANK'){const e=bankCheck(v);if(e)return e}q.got+=a;q.rc.push({a,m:v.m==='BANK'?'Chuyển khoản':'Tiền mặt',ref:v.m==='BANK'?useRef(v):'',late});
+  if(late){refund(b,a,'Tiền cọc đến muộn, không khôi phục giữ chỗ');hist(b,'Ghi nhận tiền đến muộn '+vnd(a));toast('Đã ghi nhận và tạo lệnh chờ hoàn '+vnd(a)+'.')}else{hist(b,'Thu cọc '+vnd(a),1);if(q.got>=q.need)q.st='DA_DAP_UNG';toast(q.got>=q.need?'Đã đủ cọc, có thể xác nhận đơn.':'Đã ghi nhận, còn thiếu '+vnd(q.need-q.got)+'.')}},
+ in(v,d){const[b,p]=P(d.p),kg=+v.kg;if(b.from!==S.day)return`Chỉ tiếp nhận đúng ngày hẹn ${fd(b.from)}.`;if(spaIn(b)&&b.shift!==S.shift)return`Đơn hẹn ${SH[b.shift].n}, hiện đang là ${SH[S.shift].n}. Hãy tiếp nhận đúng ca.`;
+  if(!v.ktv||!on(S.day,S.shift,v.ktv))return'Chọn KTV có ca đã duyệt ngay lúc này.';if(!(kg>0))return'Nhập cân nặng thực tế.';if(!v.coat)return'Chọn tình trạng lông.';if(!v.health.trim())return'Ghi sức khỏe lúc tiếp nhận.';
+  const ch=p.items.length&&size(kg)!==size(p.kg);if(ch&&!v.price)return'Size thay đổi, hãy chọn quyết định giá sau khi trao đổi với khách.';if(ch&&v.price==='GON'&&!v.gon.trim())return'Ghi nội dung thu gọn dịch vụ.';
+  if(p.room){if(!v.vn)return'Nhập ngày tiêm trên giấy.';if(v.vn>S.day)return'Ngày tiêm đang ở tương lai, giấy không hợp lệ.';if(v.vh&&v.vh<S.day)return`Giấy tiêm đã hết hạn ngày ${fd(v.vh)}/${v.vh.slice(0,4)}. Chưa thể tiếp nhận bé.`;if(!v.vh&&!v.vr.trim())return'Giấy không ghi hạn thì cần ghi lý do xác minh tay.';if(!v.vok)return'Xác nhận đã đối chiếu giấy tiêm đúng bé.'}
+  if(!v.photo)return'Cần ảnh tiếp nhận.';if(!v.ok)return'Cần khách đồng ý dịch vụ và giá.';
+  if(ch&&v.price==='SIZE')p.items.forEach(i=>i.p=SVC[i.k].p[size(kg)]);if(ch&&v.price==='GON')p.gon=v.gon.trim();
+  Object.assign(p,{kg,ktv:v.ktv,coat:v.coat,health:v.health.trim(),st:'WAITING'});L(p,'Ảnh tiếp nhận',{ph:1});hist(b,`Tiếp nhận ${p.ten}, giao KTV ${v.ktv}`,1);sync(b);S.focus=b.id;toast(`Đã tiếp nhận ${p.ten}, giao cho KTV ${v.ktv}.`)},
+ ktv(v,d){const[b,p]=P(d.p);if(!v.ktv)return'Chọn KTV mới đang có ca.';if(!v.why.trim())return'Nhập lý do đổi.';hist(b,`Đổi KTV của ${p.ten}: ${p.ktv} sang ${v.ktv}, ${v.why.trim()}`);p.ktv=v.ktv;toast('Đã đổi KTV.')},
+ ex(v,d){const[b,p]=P(d.p);if(!v.k)return'Chọn dịch vụ.';if(!v.why.trim())return'Nhập lý do phát sinh.';const names=SVC[v.k].c||[SVC[v.k].n];if(p.items.some(i=>i.c.some(c=>names.includes(c.n)))&&!v.dup)return`Đơn đã có ${names.join(' hoặc ')}. Đánh dấu khách đồng ý mua thêm nếu vẫn muốn thêm.`;if(p.room){if(!v.x)return'Chọn ca làm.';const u=slotUse(v.x,S.bk.filter(x=>live(x)&&x!==b)),me=slotUse(v.x,[{...b,pets:[...b.pets.filter(q=>q!==p),{...p,items:[...p.items,item(v.k,p.kg,1,v.x)]}]}]),m=u.m+me.m-(S.fillMin[v.x]||0);if(m>240||u.n+me.n>10)return`${sl(v.x)} không đủ chỗ cho ${SVC[v.k].n}. Hãy chọn ca khác.`}p.items.push(item(v.k,p.kg,1,p.room?v.x:''));p.early=p.proof=null;hist(b,`Thêm ${SVC[v.k].n} cho ${p.ten}: ${v.why.trim()}`,1);toast('Đã thêm dịch vụ, KTV sẽ thấy ngay.')},
+ cr(v,d){const[b,p]=P(d.p),c=CARE.filter((_,i)=>v['c'+i]),had=p.care.length;if(!c.length&&!had)return'Chọn ít nhất một việc cần chăm.';if(c.includes(CARE[0])&&!v.note.trim())return'Ghi tên thuốc, liều và giờ uống.';if(!had&&!v.cok)return'Cần khách đồng ý mức phí trước khi bật.';
+  if(!had)p.careFrom=S.day;p.care=c;p.careNote=v.note.trim();hist(b,c.length?`Chăm sóc riêng cho ${p.ten}: ${c.join(', ')}`:`Bỏ chăm sóc riêng của ${p.ten}`,1);toast(c.length?'Đã lưu, KTV sẽ thấy ngay.':'Đã bỏ khoản chăm sóc riêng.')},
+ fee(v,d){const[b,p]=P(d.p),a=amt(v.a);if(!v.n.trim())return'Nhập tên khoản.';if(!(a>0))return'Nhập số tiền lớn hơn 0.';if(!v.why.trim())return'Nhập lý do.';if(!v.ok)return'Cần khách đồng ý khoản này trước khi thêm.';p.fees.push({n:v.n.trim(),p:a,why:v.why.trim()});hist(b,`Thêm phụ phí cho ${p.ten}: ${v.n.trim()}, ${vnd(a)}. ${v.why.trim()}`,1);toast('Đã thêm phụ phí, thu cùng hóa đơn.')},
+ fx(v,d){const[b,p]=P(d.p);if(!v.why.trim())return'Nhập lý do hủy.';const[f]=p.fees.splice(+d.i,1);hist(b,`Hủy phụ phí của ${p.ten}: ${f.n}, ${vnd(f.p)}. ${v.why.trim()}`,1);toast('Đã hủy phụ phí.')},
+ er(v,d){const[b,p]=P(d.p);if(!v.why.trim())return'Nhập lý do đón sớm.';if(p.early!==S.day||half(p))return'Xác nhận của KTV không còn hiệu lực.';const x=notDone(p),t=dropTxt(b,p);p.items=p.items.filter(i=>!x.includes(i));p.st='READY';hist(b,`${p.ten} được đón sớm: ${v.why.trim()}.${x.length?` Bỏ, không tính tiền: ${t}, giảm ${vnd(sumP(x))}`:''}`,x.length);sync(b);toast(`${p.ten} đã sẵn sàng, tiền phòng giữ nguyên${x.length?`, bỏ ${x.length} buổi Spa chưa làm`:''}.`)},
+ wv(v,d){const p=P(d.p)[1];if(!v.why.trim())return'Nhập lý do.';p.waive='CHO';p.waiveWhy=v.why.trim();toast('Đã gửi Quản lý duyệt.')},
+ pz(v,d){const p=P(d.p)[1];if(!v.why.trim())return'Nhập lý do tạm dừng.';p.st='PAUSED';p.pause=v.why.trim();L(p,'Tạm dừng: '+p.pause,{priv:1})},
+ lg(v,d){if(!v.t.trim())return'Nhập nội dung nhật ký.';L(P(d.p)[1],v.t.trim(),{ph:v.photo?1:0});toast('Đã lưu nhật ký.')},
+ rc(v,d){const k=d.k.slice(11);if(!v.why.trim())return'Nhập lý do.';if(d.k.startsWith(S.day+S.shift)&&S.bk.some(b=>b.pets.some(p=>p.ktv===k&&inHouse(p)&&p.st!=='READY')))return`${k} đang giữ bé trong ca này. Hãy chuyển bé cho người khác trước.`;delete S.roster[d.k];toast('Đã hủy ca.')},
+ rf(v,d){const r=S.rf.find(r=>r.id==d.id);if(v.m==='BANK'){const e=bankCheck(v);if(e)return e}r.ref=(v.m==='BANK'?'Chuyển khoản '+useRef(v):'Tiền mặt')+' · '+nowS();r.st='XONG';toast('Đã ghi nhận hoàn '+vnd(r.a)+'.')},
+ pay(v,d){const b=B(d.id),i=b.inv;if(v.m==='BANK'){if(amt(v.ba)!==i.due)return`Số tiền phải đúng ${vnd(i.due)}.`;const e=bankCheck(v);if(e)return e;i.pay='Chuyển khoản '+vnd(i.due)+' · '+useRef(v)}else{const a=amt(v.a),r=amt(v.r);if(!(a>=0)||!(r>=0))return'Nhập số tiền khách đưa và số tiền đã thối.';if(a-r!==i.due)return`Thực thu đang là ${vnd(a-r)}, phải đúng ${vnd(i.due)}.`;i.pay=`Tiền mặt: khách đưa ${vnd(a)}, thối lại ${vnd(r)}`}i.st='PAID';i.day=S.day;hist(b,'Thu '+vnd(i.due),1);toast('Đã thu đủ tiền. Có thể bàn giao bé.')},
+ rev(v,d){if(!v.why.trim())return'Nhập lý do thu hồi.';const b=B(d.id);b.inv=null;hist(b,'Thu hồi hóa đơn: '+v.why.trim());toast('Đã thu hồi, có thể lập lại hóa đơn.')},
+ give(v,d){const[b,p]=P(d.p);if(!v.who.trim())return'Nhập tên người nhận.';p.st='DONE';p.recv=v.who.trim();hist(b,`Giao ${p.ten} cho ${p.recv}`,1);sync(b);toast(b.st==='COMPLETED'?'Đơn đã hoàn thành.':'Đã bàn giao '+p.ten+'.')}
+};
+document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t)return;const d=t.dataset;
+ if(d.a==='photo'){const r=t.parentElement;r.querySelector('input').value='1';r.querySelector('.ph').hidden=false;t.textContent='Đã gắn ảnh mẫu';return}
+ e.preventDefault();render(A[d.a](d)===1);if(d.a==='open'&&d.k)document.querySelector('form.inline .field')?.focus()});
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target,m=X[f.dataset.f](Object.fromEntries(new FormData(f)),f.dataset);if(m===1)return;if(m){const b=f.querySelector('.err');b.textContent=m;b.focus();return}S.open=null;const n=S.nav;S.nav=0;render(n)});
+document.addEventListener('input',e=>{const t=e.target;
+ if(t.dataset.d){for(const x of [t.id,t.name])if(x&&D.e[x]){delete D.e[x];const m=document.getElementById('e-'+x);if(m)m.textContent='';t.removeAttribute('aria-invalid')}if(/^c\d/.test(t.id))D.e={...D.e,['w'+t.dataset.d.split('.')[1]]:''};const k=t.dataset.d.split('.'),l=k.pop();k.reduce((a,x)=>a[x],D)[l]=t.type==='checkbox'?t.checked:t.value;if(l==='shift'&&D.to===D.from&&D.shift==='C')D.toShift='C';const p=D.pets[k[1]];if(SVC[l]&&t.checked&&k.length===2){delete p.ses[l];if(SOLO[l]&&!(D.hotel&&p.room&&ext(p,l,[],1).length))p[SOLO[l]]=false}
+  if(k[2]==='gap')replan(p,l,p.ses[l].slice(0,1));if(k[2]==='ses')l==='0'?replan(p,k[3],p.ses[k[3]].slice(0,1)):p.ses[k[3]].sort(byTm);
+  if(t.type==='checkbox'||t.type==='radio'||t.tagName==='SELECT')render();else refreshForm()}
+ if(t.dataset.ktv!==undefined){S.ktv=t.value;S.pid=S.open=null;render()}
+ if(t.dataset.toggle!==undefined)t.form.querySelectorAll('[data-when]').forEach(x=>x.hidden=x.dataset.when!==t.value);
+ if(t.dataset.due){const n=amt(t.value)-t.dataset.due;t.form.querySelector('[data-hint]').textContent=n>=0?'Cần thối lại '+vnd(n)+'.':'Khách cần trả '+vnd(t.dataset.due)+'.'}
+ if(t.dataset.kg){const[b,p]=P(t.dataset.kg),x=t.form.querySelector('[data-price]'),k=+t.value,c=k>0&&p.items.length&&size(k)!==size(p.kg);x.hidden=!c;if(c)x.querySelector('[data-pt]').textContent=`Size đổi từ ${SZ[size(p.kg)]} sang ${SZ[size(k)]}. Giá dịch vụ từ ${vnd(p.items.reduce((s,i)=>s+i.p,0))} thành ${vnd(p.items.reduce((s,i)=>s+SVC[i.k].p[size(k)],0))}.`}});
+
+const tick=()=>{const e=$('#cd');if(e){const n=Math.max(0,Math.round((e.dataset.t-Date.now())/1e3));e.textContent=String(n/60|0).padStart(2,'0')+':'+String(n%60).padStart(2,'0')}};setInterval(tick,1000);
+reset();render();
+// Tự kiểm phép tính tiền; sai sẽ báo đỏ trong console.
+console.assert(settle(600000,180000).due===420000&&settle(100000,150000).back===50000&&total(B(1040))===650000&&total(B(1041))===575000&&total(B(1046))===1700000,'Sai phép tính tiền');
+console.assert(careFee({from:T0,to:T0},{room:'TC',care:[1]})[0].q===1&&careFee({from:T0,to:addD(T0,3)},{room:'TC',care:[1,1,1]})[0].q===3&&careFee({from:T0,to:addD(T0,3)},{room:'TC',care:[1],careFrom:addD(T0,2)})[0].q===1&&!careFee({from:T0,to:T0},{room:null,care:[1]}).length,'Sai phí chăm sóc riêng');
+console.assert(total({from:T0,shift:'C',to:T0,toShift:'C',pets:[pet(0,'x','Chó',4,[],'TC',{fees:[{n:'y',p:30000}]})]})===155000,'Sai giá gửi cùng ca hoặc phụ phí');
+console.assert(S.bk.every(b=>!b.dep||b.dep.need===Math.round(total(b)*.3)),'Cọc dữ liệu mẫu không bằng 30%');
+console.assert(cap({from:'2027-01-01',shift:'S',to:'2027-01-02',pets:[]}).e.length===1&&cap({from:'2026-12-31',shift:'S',to:'2027-01-01',pets:[]}).e.length===1&&!cap({from:'2026-12-31',shift:'S',to:'2027-01-02',pets:[]}).e.length,'Sai quy tắc ngày nghỉ');
+{const o=D;newDraft();D.to=addD(D.from,7);D.toShift='S';const p=D.pets[0];Object.assign(p,{room:'TC',kg:'4',tam:true,gap:{tam:3}});p.ses.tam=ext(p,'tam',[],3);const b=draftBk();
+console.assert(p.ses.tam.map(x=>diff(D.from,x.slice(0,10))).join()==='0,3,6'&&total(b)===7*250000+3*150000&&b.pets[0].items.length===3,'Sai xếp buổi Spa');
+p.gap.tam=1;console.assert(ext(p,'tam',[T0+'C'],2)[1]===addD(T0,1)+'S','Phải né ca đã đầy');D=o}
+</script>
+</body>
+</html>

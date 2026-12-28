@@ -6,6 +6,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
@@ -412,5 +413,134 @@ public class Issue15BookingTests
             .Where(tp => tp.DichVuTrongDonId == comboOrder.Id)
             .ToListAsync();
         components.Should().HaveCount(2);
+    }
+
+    // S3-UX Q-1: hotel deposit policy has one reader shared by E02/E30r and booking creation.
+    private static WebApplicationFactory<Program> CreateDepositFactory(DateOnly intake, string? settingJson)
+    {
+        return AuthApplicationFactory.Create(db =>
+        {
+            SeedIssue15Data(db, intake);
+            db.NhanVienQuyenSet.Add(new NhanVienQuyen { NhanVienId = 1, MaQuyen = "BOOKING_CREATE", CapBoiId = 1 });
+            var setting = db.CauHinhHeThongSet.Single(s => s.Khoa == "EXTENSION_SETTINGS");
+            if (settingJson is null) db.CauHinhHeThongSet.Remove(setting);
+            else setting.GiaTri = settingJson;
+            db.SaveChanges();
+        });
+    }
+
+    private static BookingCreate DepositRequest(DateOnly intake, bool hotel, Guid? requestId = null, bool secondSpaPet = false)
+    {
+        var pets = new List<PetSelection>
+        {
+            new(CanNangKhaiBao: 3.5m, DichVu: [new ServiceSelection { MaCombo = 1, MaKhungGio = 1 }],
+                MaThuCung: 20, TenThuCung: "Miu Con", LoaiPet: "MEO", MaLoaiPhong: hotel ? 1 : null)
+        };
+        if (secondSpaPet)
+            pets.Add(new(CanNangKhaiBao: 3.5m, DichVu: [new ServiceSelection { MaDichVu = 1, MaKhungGio = 1 }],
+                TenThuCung: "Bông", LoaiPet: "CHO"));
+        return new BookingCreate(requestId ?? Guid.NewGuid(), new Contact("Nguyễn Văn A", "0901234567", "vana@example.com"),
+            1, hotel ? intake.AddDays(2) : intake, pets, MaKhachHang: 10);
+    }
+
+    [Theory]
+    [InlineData("{\"cocHotel\":false,\"giuCho\":false}")]
+    [InlineData("{\"cocHotel\":true,\"giuCho\":false}")]
+    [InlineData("{\"otpEmail\":false}")]
+    [InlineData(null)]
+    public async Task CounterBooking_HotelWithDepositOff_CreatesNoDeposit(string? settingJson)
+    {
+        var intake = new DateOnly(2026, 11, 25);
+        using var factory = CreateDepositFactory(intake, settingJson);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", CreateToken(1, "booking-staff"));
+
+        var response = await PostInternalBookingAsync(client, DepositRequest(intake, hotel: true));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var result = (await response.Content.ReadFromJsonAsync<ApiResponse<BookingResponse>>())!;
+        result.Data!.TienCoc.Should().BeNull();
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<PetSpaDbContext>().TienCocSet.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("{not json")]
+    [InlineData("[true]")]
+    [InlineData("{\"cocHotel\":\"true\",\"giuCho\":true}")]
+    [InlineData("{\"cocHotel\":true,\"giuCho\":1}")]
+    public async Task CounterBooking_HotelWithInvalidDepositSetting_Returns503AndWritesNothing(string settingJson)
+    {
+        var intake = new DateOnly(2026, 11, 25);
+        using var factory = CreateDepositFactory(intake, settingJson);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", CreateToken(1, "booking-staff"));
+
+        var response = await PostInternalBookingAsync(client, DepositRequest(intake, hotel: true));
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        var result = (await response.Content.ReadFromJsonAsync<ApiResponse<BookingResponse>>())!;
+        result.ErrorCode.Should().Be("TEMPORARY_FAILURE");
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+        db.DonDatLichSet.Should().BeEmpty();
+        db.KhungGioDatLichSet.Single().SlotDaDat.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("{not json")]
+    [InlineData("{\"cocHotel\":true,\"giuCho\":true}")]
+    public async Task CounterBooking_SpaOnly_IgnoresDepositSetting(string settingJson)
+    {
+        var intake = new DateOnly(2026, 11, 25);
+        using var factory = CreateDepositFactory(intake, settingJson);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", CreateToken(1, "booking-staff"));
+
+        var response = await PostInternalBookingAsync(client, DepositRequest(intake, hotel: false));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await response.Content.ReadFromJsonAsync<ApiResponse<BookingResponse>>())!.Data!.TienCoc.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task CounterBooking_MixedHotelAndSpaPets_DepositIs30PercentOfWholeBooking()
+    {
+        var intake = new DateOnly(2026, 11, 25);
+        using var factory = CreateDepositFactory(intake, "{\"cocHotel\":true,\"giuCho\":true}");
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", CreateToken(1, "booking-staff"));
+
+        var response = await PostInternalBookingAsync(client, DepositRequest(intake, hotel: true, secondSpaPet: true));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var data = (await response.Content.ReadFromJsonAsync<ApiResponse<BookingResponse>>())!.Data!;
+        // 400,000 room + 220,000 combo + 150,000 single service (size S) = 770,000
+        data.TongTamTinh.Should().Be(770000m);
+        data.TienCoc!.SoTienYeuCau.Should().Be(231000m);
+    }
+
+    [Fact]
+    public async Task CounterBooking_ReplayAfterPolicyChange_KeepsOriginalDepositSnapshot()
+    {
+        var intake = new DateOnly(2026, 11, 25);
+        using var factory = CreateDepositFactory(intake, "{\"cocHotel\":true,\"giuCho\":true}");
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", CreateToken(1, "booking-staff"));
+        var request = DepositRequest(intake, hotel: true);
+
+        (await PostInternalBookingAsync(client, request)).StatusCode.Should().Be(HttpStatusCode.Created);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            db.CauHinhHeThongSet.Single().GiaTri = "{not json";
+            await db.SaveChangesAsync();
+        }
+        var replay = await PostInternalBookingAsync(client, request);
+
+        replay.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await replay.Content.ReadFromJsonAsync<ApiResponse<BookingResponse>>())!.Data!.TienCoc!.SoTienYeuCau.Should().Be(186000m);
+        using var check = factory.Services.CreateScope();
+        check.ServiceProvider.GetRequiredService<PetSpaDbContext>().TienCocSet.Should().ContainSingle();
     }
 }

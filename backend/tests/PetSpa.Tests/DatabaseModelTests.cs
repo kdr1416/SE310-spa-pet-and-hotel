@@ -89,6 +89,9 @@ public class DatabaseModelTests
     [InlineData("hoa_don", "khach_snapshot", "jsonb", false)]
     [InlineData("tien_coc", "het_han_at", "timestamp with time zone", false)]
     [InlineData("khung_gio_dat_lich", "ngay", "date", false)]
+    [InlineData("don_dat_lich", "ca_tra_id", "integer", true)]
+    [InlineData("chi_tiet_don", "phi_cham_soc_moi_dem", "numeric(14,0)", true)]
+    [InlineData("chi_tiet_don", "viec_cham_soc", "jsonb", true)]
     public void Columns_PreservePostgresTypesAndNullability(string table, string column, string type, bool nullable)
     {
         using var context = CreateContext();

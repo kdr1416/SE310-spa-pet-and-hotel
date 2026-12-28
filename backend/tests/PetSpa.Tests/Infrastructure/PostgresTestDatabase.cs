@@ -24,6 +24,7 @@ public sealed class PostgresTestDatabase : IAsyncDisposable
     }
 
     public const string BeforeSprint3 = "20261116161819_AmendTinhTrangLongToJsonb";
+    public const string BeforeHotelDayStay = "20261211100916_Sprint3EnterpriseReadiness";
 
     public static async Task<PostgresTestDatabase> CreateAsync(string? targetMigration = null)
     {

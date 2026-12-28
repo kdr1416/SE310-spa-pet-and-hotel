@@ -22,5 +22,6 @@ public class KhungGioDatLich
 
     public CaLamViec CaLamViec { get; set; } = null!;
     public ICollection<DonDatLich> DonDatLichKhungGioItems { get; set; } = new List<DonDatLich>();
+    public ICollection<DonDatLich> DonDatLichCaTraItems { get; set; } = new List<DonDatLich>();
     public ICollection<DichVuTrongDon> DichVuTrongDonKhungGioItems { get; set; } = new List<DichVuTrongDon>();
 }

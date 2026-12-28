@@ -11,14 +11,13 @@
     <div class="panel space-y-6">
       <h2>Thông tin liên hệ</h2>
       <p class="muted">
-        Địa chỉ và hotline chính thức chưa được nhóm xác nhận. Thông tin trong
-        bản HTML là dữ liệu minh họa.
+        Cần tư vấn trước khi đặt lịch, hãy liên hệ PetSpa.
       </p>
-      <div>
-        <h3>Giờ ca trong bản demo</h3>
+      <div v-if="shifts.length">
+        <h3>Giờ nhận bé</h3>
         <ul class="mt-3 space-y-2 text-sm">
-          <li v-for="s in store.catalog.shifts" :key="s.id">
-            {{ s.tenCa }} · {{ s.gioBatDau }}–{{ s.gioKetThuc }}
+          <li v-for="s in shifts" :key="s.maCa ?? s.id">
+            {{ s.tenCa }}<span v-if="s.gioBatDau && s.gioKetThuc"> · {{ s.gioBatDau.slice(0, 5) }}–{{ s.gioKetThuc.slice(0, 5) }}</span>
           </li>
         </ul>
       </div>
@@ -28,11 +27,23 @@
   </section>
 </template>
 <script setup>
-import { onMounted } from "vue";
+import { onMounted, ref } from "vue";
+import { IS_MOCK_ENABLED } from "@/services/api/httpClient";
+import { catalogService } from "@/services/api/catalogService";
+import { localDate } from "@/utils/dates";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useAction } from "@/composables/useAction";
 import ActionFeedback from "@/components/shared/ActionFeedback.vue";
 const store = useWorkspaceStore(),
   { error, perform } = useAction();
-onMounted(() => perform(() => store.loadCatalog()));
+const shifts = ref([]);
+onMounted(() => perform(async () => {
+  if (IS_MOCK_ENABLED) {
+    await store.loadCatalog();
+    shifts.value = store.catalog.shifts ?? [];
+  } else {
+    const { data } = await catalogService.getBookingOptions({ ngay: localDate() });
+    shifts.value = data?.ca ?? [];
+  }
+}));
 </script>

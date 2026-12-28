@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
+using PetSpa.Core.DTOs.Billing;
 using PetSpa.Core.DTOs.Booking;
 
 namespace PetSpa.Tests.Foundation;
@@ -8,6 +9,67 @@ public sealed class SharedDtoContractTests
 {
     private const string Id = "9de41cc1-c2b9-41a6-875c-99a29cd5cecb";
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
+
+    [Theory]
+    [InlineData("Care.Checkin", "\"lyDoXacMinh\":null")]
+    [InlineData("Care.CareLogCreate", "\"xacNhanHoanTatSom\":null")]
+    [InlineData("Care.CareLogCreate", "\"maNgoaiLeAnh\":null")]
+    [InlineData("Billing.CheckoutRequestDto", "\"nganHang\":null")]
+    [InlineData("Care.ReturnCancelledRequest", "\"lyDo\":null")]
+    [InlineData("Care.ReturnCancelledRequest", "\"traTruocQuyetToan\":null")]
+    public void PendingInputs_CannotSilentlyExecuteLegacyCommands(string name, string field)
+    {
+        var baseline = name == "Billing.CheckoutRequestDto"
+            ? "\"phuongThuc\":\"BANK_TRANSFER\",\"soTienThucNhan\":1,\"soTienDaTraLai\":0,\"thamChieu\":\"QA\""
+            : name == "Care.Checkin" ? "\"maNhanVien\":1"
+            : name == "Care.ReturnCancelledRequest" ? "\"traTruocQuyetToan\":false"
+            : "\"ghiChu\":\"QA\",\"xacNhanHoanTatSom\":false";
+        Assert.NotNull(Deserialize(name, Command(baseline)));
+        var stripped = baseline
+            .Replace(",\"xacNhanHoanTatSom\":false", "")
+            .Replace("\"traTruocQuyetToan\":false", "");
+        var payload = string.IsNullOrEmpty(stripped) ? Command(field) : Command(stripped + "," + field);
+        Assert.Throws<JsonException>(() => Deserialize(name, payload));
+    }
+
+    [Fact]
+    public void CheckoutRequest_RetainsNganHang()
+    {
+        var request = (CheckoutRequestDto)Deserialize("Billing.CheckoutRequestDto", Command(
+            "\"phuongThuc\":\"BANK_TRANSFER\",\"soTienThucNhan\":1,\"soTienDaTraLai\":0,\"thamChieu\":\"QA\",\"nganHang\":\"Test Bank\""));
+        Assert.Equal("Test Bank", request.NganHang);
+    }
+
+    [Fact]
+    public void InternalDetail_RoundTripsNestedFieldsWithoutChangingLegacyShapes()
+    {
+        const string fixture = """
+            {"choPhepGhiNhanTienMuon":true,"thuCung":[{"maChiTietDon":41,"soDemChot":2,
+             "checkInAt":"2026-12-20T09:00:00+07:00","maBangChungSanSang":51,"loaiPet":"CHO","sizeDuKien":"M","ghiChuDiUng":"sữa","ghiChuDiUngTheoDon":"thịt gà","chamSocRieng":{"viec":["UONG_THUOC"],"phiMoiDem":50000,"ghiChuThuoc":"1 viên"},"dichVu":[{"laPhatSinh":true}]}]}
+            """;
+        JsonElement RoundTrip(string name) => JsonSerializer.SerializeToElement(Deserialize(name, fixture), Options);
+        var detail = RoundTrip("Booking.InternalBookingDetailResponse");
+        Assert.True(detail.GetProperty("choPhepGhiNhanTienMuon").GetBoolean());
+        var pet = detail.GetProperty("thuCung")[0];
+        Assert.Equal(2, pet.GetProperty("soDemChot").GetInt32());
+        Assert.Equal(51, pet.GetProperty("maBangChungSanSang").GetInt32());
+        Assert.Equal("CHO", pet.GetProperty("loaiPet").GetString());
+        Assert.Equal("M", pet.GetProperty("sizeDuKien").GetString());
+        Assert.Equal("sữa", pet.GetProperty("ghiChuDiUng").GetString());
+        Assert.Equal("thịt gà", pet.GetProperty("ghiChuDiUngTheoDon").GetString());
+        Assert.Equal(TimeSpan.FromHours(7), pet.GetProperty("checkInAt").GetDateTimeOffset().Offset);
+        Assert.Equal("1 viên", pet.GetProperty("chamSocRieng").GetProperty("ghiChuThuoc").GetString());
+        Assert.True(pet.GetProperty("dichVu")[0].GetProperty("laPhatSinh").GetBoolean());
+
+        foreach (var name in new[] { "Booking.BookingResponse", "Booking.InternalBookingResponse", "Booking.TrackingResponse" })
+        {
+            var legacy = RoundTrip(name);
+            foreach (var field in new[] { "choPhepGhiNhanTienMuon", "maBangChungSanSang", "checkInAt", "soDemChot", "laPhatSinh", "ghiChuThuoc", "loaiPet", "sizeDuKien", "ghiChuDiUng", "ghiChuDiUngTheoDon" })
+                Assert.DoesNotContain(field, legacy.GetRawText());
+            Assert.Equal(41, legacy.GetProperty("thuCung")[0].GetProperty("maChiTietDon").GetInt32());
+            Assert.Equal(50_000m, legacy.GetProperty("thuCung")[0].GetProperty("chamSocRieng").GetProperty("phiMoiDem").GetDecimal());
+        }
+    }
 
     public static TheoryData<string, string> ValidRequests => new()
     {
@@ -106,7 +168,7 @@ public sealed class SharedDtoContractTests
     [InlineData("Booking.CustomerDto", "maKhachHang,hoTen,soDienThoai,email,thuCung,canhBao")]
     [InlineData("Booking.PetDto", "maThuCung,tenThuCung,loaiPet,giong,canNang,ngaySinh,loaiLong,ghiChuDiUng")]
     [InlineData("Booking.AcknowledgedResponse", "daTiepNhan,thongBao")]
-    [InlineData("Scheduling.ShiftRegistrationDto", "maDangKy,maNhanVien,ngay,maCa,trangThai,lyDoDieuChuyen")]
+    [InlineData("Scheduling.ShiftRegistrationDto", "maDangKy,maNhanVien,ngay,maCa,trangThai,lyDoDieuChuyen,tenNhanVien,soPetDuocGan")]
     [InlineData("Scheduling.ShiftWindowDto", "maDot,tuNgay,denNgay,moAt,dongAt")]
     public void Response_OnlyExposesContractProperties(string name, string expected)
     {

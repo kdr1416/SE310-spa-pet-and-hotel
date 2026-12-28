@@ -7,7 +7,9 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PetSpa.Api.Services.Booking;
+using PetSpa.Api.Services.Notification;
 using PetSpa.Api.Services.Storage;
+using PetSpa.Core.DTOs.Notification;
 using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Care;
@@ -142,11 +144,15 @@ public sealed class BookingCreateEndpointTests
             var replay = await ReadDataAsync(await duplicate.WaitAsync(timeout.Token), HttpStatusCode.OK);
 
             Assert.True(JsonNode.DeepEquals(created, replay));
-            Assert.Equal(1, fixture.Email.Attempts);
+            Assert.Equal("QUEUED", (string?)created["emailDelivery"]);
+            Assert.Equal(0, fixture.Email.Attempts);
             Assert.Empty(fixture.Storage.Deleted);
             await using var db = fixture.Database.CreateContext();
-            Assert.Equal(1, await db.DonDatLichSet.CountAsync());
+            var booking = await db.DonDatLichSet.SingleAsync();
             Assert.Equal(1, (await db.KhungGioDatLichSet.SingleAsync()).SlotDaDat);
+            var outbox = await db.EmailOutboxSet.SingleAsync();
+            Assert.Equal("BOOKING_CREATED", outbox.Loai);
+            Assert.Equal(booking.Id, outbox.DonDatLichId);
         }
         finally
         {
@@ -290,40 +296,38 @@ public sealed class BookingCreateEndpointTests
         fixture.Email.Fail = true;
         var payload = Payload(Guid.NewGuid());
         var created = await ReadDataAsync(await SendAsync(fixture.Client, payload), HttpStatusCode.Created);
-        Assert.Equal("FAILED", created["emailDelivery"]!.GetValue<string>());
+        Assert.Equal("QUEUED", created["emailDelivery"]!.GetValue<string>());
         var replay = await ReadDataAsync(await SendAsync(fixture.Client, payload), HttpStatusCode.OK);
-        Assert.Equal("FAILED", replay["emailDelivery"]!.GetValue<string>());
+        Assert.Equal("QUEUED", replay["emailDelivery"]!.GetValue<string>());
         await using var db = fixture.Database.CreateContext();
         var booking = await db.DonDatLichSet.SingleAsync();
-        Assert.Equal("FAILED", booking.EmailDelivery);
-        Assert.NotNull(booking.EmailAttemptAt);
-        Assert.True(fixture.Email.BookingWasCommitted);
-        Assert.Equal(1, fixture.Email.Attempts);
+        Assert.Equal("QUEUED", booking.EmailDelivery);
+        Assert.Null(booking.EmailAttemptAt);
+        Assert.Single(await db.EmailOutboxSet.Where(x => x.DonDatLichId == booking.Id && x.Loai == "BOOKING_CREATED").ToListAsync());
+        Assert.Equal(0, fixture.Email.Attempts);
     }
 
     [Fact]
     public async Task ReplayWhileEmailIsInProgressUsesFallbackWithoutSendingAgain()
     {
         await using var fixture = await Fixture.CreateAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var finishSending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Email.WaitFor = finishSending.Task;
         var payload = Payload(Guid.NewGuid());
-        var first = SendAsync(fixture.Client, payload);
-        try
+        var first = await ReadDataAsync(await SendAsync(fixture.Client, payload), HttpStatusCode.Created);
+        Assert.Equal("QUEUED", first["emailDelivery"]!.GetValue<string>());
+        var replayPending = await ReadDataAsync(await SendAsync(fixture.Client, payload), HttpStatusCode.OK);
+        Assert.Equal("QUEUED", replayPending["emailDelivery"]!.GetValue<string>());
+
+        await using (var db = fixture.Database.CreateContext())
         {
-            await fixture.Email.Started.Task.WaitAsync(timeout.Token);
-            var replay = await ReadDataAsync(await SendAsync(fixture.Client, payload), HttpStatusCode.OK);
-            Assert.Equal("FAILED", replay["emailDelivery"]!.GetValue<string>());
+            var booking = await db.DonDatLichSet.SingleAsync();
+            booking.EmailDelivery = "SENT";
+            await db.SaveChangesAsync();
         }
-        finally
-        {
-            finishSending.TrySetResult();
-        }
-        Assert.Equal("SENT", (await ReadDataAsync(await first, HttpStatusCode.Created))["emailDelivery"]!.GetValue<string>());
+
         Assert.Equal("SENT", (await ReadDataAsync(await SendAsync(fixture.Client, payload), HttpStatusCode.OK))["emailDelivery"]!.GetValue<string>());
-        Assert.True(fixture.Email.BookingWasCommitted);
-        Assert.Equal(1, fixture.Email.Attempts);
+        await using var verifyDb = fixture.Database.CreateContext();
+        Assert.Single(await verifyDb.EmailOutboxSet.ToListAsync());
+        Assert.Equal(0, fixture.Email.Attempts);
     }
 
     [Theory]
@@ -505,6 +509,7 @@ public sealed class BookingCreateEndpointTests
                 if (!useRealStorage)
                     services.AddSingleton<IFileStorageService>(Storage);
                 services.AddSingleton<IEmailSender>(Email);
+                services.AddSingleton<IOutboxEmailSender>(Email);
             })).CreateClient();
         }
 
@@ -592,7 +597,7 @@ public sealed class BookingCreateEndpointTests
             throw new InvalidOperationException("E04 must not create a read URL.");
     }
 
-    private sealed class RecordingEmail(PostgresTestDatabase database) : IEmailSender
+    private sealed class RecordingEmail(PostgresTestDatabase database) : IEmailSender, IOutboxEmailSender
     {
         public Task SendTrackingResendAsync(string recipient, string trackingCode, CancellationToken ct) =>
             throw new InvalidOperationException("Sprint 1 does not send tracking resend emails.");
@@ -609,6 +614,14 @@ public sealed class BookingCreateEndpointTests
 
         public Task SendBookingConfirmedAsync(string recipient, string trackingCode, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("E04 must not send an approval email.");
+
+        public Task SendAsync(string recipient, RenderedEmail email, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _attempts);
+            if (Fail)
+                throw new System.Net.Mail.SmtpException("Test delivery failure");
+            return Task.CompletedTask;
+        }
 
         public async Task SendTrackingCodeAsync(string recipient, string trackingCode, CancellationToken cancellationToken)
         {

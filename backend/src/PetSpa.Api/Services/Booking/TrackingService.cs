@@ -7,21 +7,24 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PetSpa.Api.Data;
+using PetSpa.Api.Services.Billing;
 using PetSpa.Api.Services.Storage;
 using PetSpa.Core.Common;
 using PetSpa.Core.DTOs.Booking;
 using PetSpa.Core.DTOs.Care;
+using PetSpa.Core.DTOs.Notification;
 using PetSpa.Core.Entities.Billing;
 using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Care;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Entities.Scheduling;
 using PetSpa.Core.Enums;
+using PetSpa.Core.Interfaces.Notification;
 
 namespace PetSpa.Api.Services.Booking;
 
 public sealed class TrackingService(
-    PetSpaDbContext db, IFileStorageService storage, IEmailSender email,
+    PetSpaDbContext db, IFileStorageService storage, IEmailOutbox emailOutbox,
     IConfiguration configuration, TimeProvider clock)
 {
     private const int AttemptLimit = 5;
@@ -44,7 +47,7 @@ public sealed class TrackingService(
                 ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken)
                 : null)
             {
-                booking = await BookingProjection.IncludeDetails(db.DonDatLichSet.AsNoTracking())
+                booking = await BookingProjection.IncludeForRead(db.DonDatLichSet.AsNoTracking())
                     .SingleOrDefaultAsync(booking => booking.Id == bookingId && booking.TrackingCode == pair.TrackingCode &&
                         booking.SoDienThoaiSnapshot == pair.SoDienThoai, cancellationToken);
                 if (snapshot is not null)
@@ -73,17 +76,15 @@ public sealed class TrackingService(
                 log.AnhUrl = url;
             }
 
-            var now = clock.GetUtcNow();
+            var blockReason = CancelBlockReason(booking, clock.GetUtcNow());
             var actions = new List<string>();
-            var canCancel = booking.TrangThai is (BookingState.PENDING or BookingState.CONFIRMED) &&
-                            booking.BatDauDuKien - now >= TimeSpan.FromHours(2) &&
-                            !booking.ChiTietDonDonDatLichItems.Any(pet => pet.CheckInAt.HasValue || pet.CheckInBoiId.HasValue);
-            if (canCancel)
+            if (blockReason is null)
                 actions.Add("CANCEL");
 
             var response = new TrackingResponse(display.MaDon, display.TrackingCode, display.TrangThai,
                 display.BatDauDuKien, display.KetThucDuKien, display.TongTamTinh, display.ThuCung,
-                display.HoaDon, display.TienCoc, actions);
+                display.HoaDon, display.TienCoc, actions, display.MaKhungGioTra, display.TenCaTra, blockReason,
+                BillingSettlementHelper.EstimateLines(booking));
             return (ApiResponse<TrackingResponse>.Ok(response), null);
         }
         catch (NpgsqlException exception) when (exception.IsTransient)
@@ -94,6 +95,19 @@ public sealed class TrackingService(
         {
             return (TemporaryFailure(), null);
         }
+    }
+
+    private static string? CancelBlockReason(DonDatLich booking, DateTimeOffset now)
+    {
+        if (booking.TrangThai is not (BookingState.PENDING or BookingState.CONFIRMED))
+            return "Chỉ có thể hủy lịch hẹn đang chờ duyệt hoặc đã xác nhận.";
+        if (booking.ChiTietDonDonDatLichItems.Any(p => p.CheckInAt.HasValue || p.CheckInBoiId.HasValue))
+            return "Chỉ có thể hủy lịch hẹn trước khi tiếp nhận thú cưng.";
+        if (booking.BatDauDuKien - now < TimeSpan.FromHours(2))
+            return "Khách hàng chỉ có thể tự hủy lịch hẹn trước giờ hẹn ít nhất 2 giờ.";
+        if (booking.PhuPhiDonDatLichItems.Any(fee => fee.HuyAt is null))
+            return "Lịch hẹn còn phụ phí hiệu lực. Vui lòng liên hệ PetSpa để được hỗ trợ.";
+        return null;
     }
 
     public async Task<(ApiResponse<BookingResponse> Response, int? RetryAfterSeconds)> CancelAsync(
@@ -138,15 +152,11 @@ public sealed class TrackingService(
                 return (ApiResponse<BookingResponse>.Fail("Không tìm thấy lịch hẹn với thông tin đã nhập.", "TRACKING_NOT_FOUND"), null);
 
             var now = clock.GetUtcNow();
-            if (booking.TrangThai is not (BookingState.PENDING or BookingState.CONFIRMED))
-                return (ApiResponse<BookingResponse>.Fail("Chỉ có thể hủy lịch hẹn đang chờ duyệt hoặc đã xác nhận.", "INVALID_TRANSITION"), null);
+            var blockReason = CancelBlockReason(booking, now);
+            if (blockReason is not null)
+                return (ApiResponse<BookingResponse>.Fail(blockReason, "INVALID_TRANSITION"), null);
 
             var pets = booking.ChiTietDonDonDatLichItems;
-            if (pets.Any(p => p.CheckInAt.HasValue || p.CheckInBoiId.HasValue))
-                return (ApiResponse<BookingResponse>.Fail("Chỉ có thể hủy lịch hẹn trước khi tiếp nhận thú cưng.", "INVALID_TRANSITION"), null);
-
-            if (booking.BatDauDuKien - now < TimeSpan.FromHours(2))
-                return (ApiResponse<BookingResponse>.Fail("Khách hàng chỉ có thể tự hủy lịch hẹn trước giờ hẹn ít nhất 2 giờ.", "INVALID_TRANSITION"), null);
 
             var allocations = pets.SelectMany(pet => pet.DichVuTrongDonChiTietDonItems)
                 .Where(service => service.TrangThai != OrderServiceState.HUY)
@@ -229,6 +239,8 @@ public sealed class TrackingService(
             booking.LyDoHuy = request.LyDo.Trim();
             booking.HuyAt = now;
             booking.UpdatedAt = now;
+            if (!string.IsNullOrWhiteSpace(booking.EmailSnapshot))
+                booking.EmailDelivery = "QUEUED";
 
             var result = BookingProjection.ProjectCurrent(booking, configuration);
             db.AuditLogSet.Add(new AuditLog
@@ -249,6 +261,7 @@ public sealed class TrackingService(
             });
 
             await db.SaveChangesAsync(cancellationToken);
+            await emailOutbox.EnqueueAsync(new EnqueueEmailRequest("BOOKING_CANCELLED", booking.Id), cancellationToken);
             if (transaction is not null)
                 await transaction.CommitAsync(cancellationToken);
             return (ApiResponse<BookingResponse>.Ok(result), null);
@@ -279,20 +292,20 @@ public sealed class TrackingService(
                 matches = matches.Where(booking => booking.KhungGio.Ngay == appointmentDate);
             }
 
-            var trackingCodes = await matches.Select(booking => booking.TrackingCode).ToListAsync(cancellationToken);
+            var bookingIds = await matches.OrderBy(booking => booking.Id)
+                .Select(booking => booking.Id)
+                .ToListAsync(cancellationToken);
 
-            foreach (var code in trackingCodes)
+            if (bookingIds.Count > 0)
             {
-                try
-                {
-                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
-                    await email.SendTrackingResendAsync(request.Email, code, linked.Token);
-                }
-                catch
-                {
-                    // Ignore SMTP errors to preserve 202 response
-                }
+                await using var tx = db.Database.IsRelational()
+                    ? await db.Database.BeginTransactionAsync(cancellationToken)
+                    : null;
+                await emailOutbox.EnqueueAsync(
+                    new EnqueueEmailRequest("TRACKING_RESEND") { DanhSachMaDon = bookingIds },
+                    cancellationToken);
+                if (tx is not null)
+                    await tx.CommitAsync(cancellationToken);
             }
         }
         catch
@@ -420,7 +433,7 @@ public sealed class TrackingService(
 
             db.AuditLogSet.Add(new AuditLog
             {
-                ActorId = 0,
+                ActorId = null,
                 ActorLoai = "CUSTOMER",
                 HanhDong = "TRACKING_REVIEW_CREATE",
                 LoaiDoiTuong = "DanhGia",
@@ -556,6 +569,142 @@ public sealed class TrackingService(
 
     private static string Hash(byte[] key, string label, string value) =>
         Convert.ToHexString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes($"petspa:tracking:v1:{label}:{value}")));
+
+    public async Task<(int StatusCode, ApiResponse<Acknowledged> Response)> UnlockAsync(
+        TrackingUnlockRequest request, int actorId, string traceId, CancellationToken cancellationToken)
+    {
+        var actor = await db.NhanVienSet.AsNoTracking()
+            .SingleOrDefaultAsync(e => e.Id == actorId && e.IsActive &&
+                e.NhanVienQuyenNhanVienItems.Any(g => g.MaQuyen == "TRACKING_UNLOCK"), cancellationToken);
+        if (actor is null)
+        {
+            return (StatusCodes.Status403Forbidden, ApiResponse<Acknowledged>.Fail(
+                "Bạn không có quyền mở khóa tra cứu tracking.", "FORBIDDEN", traceId: traceId));
+        }
+
+        if (!IPAddress.TryParse(request.Ip.Trim(), out var parsedIp))
+        {
+            return (StatusCodes.Status400BadRequest, ApiResponse<Acknowledged>.Fail(
+                "Địa chỉ IP không hợp lệ.", "VALIDATION_FAILED",
+                [new ApiErrorItem { Field = "ip", Message = "Địa chỉ IP không hợp lệ." }], traceId));
+        }
+
+        var configuredSecret = configuration["Tracking:SecretKey"];
+        var secret = string.IsNullOrWhiteSpace(configuredSecret) ? configuration["Jwt:SecretKey"] : configuredSecret;
+        if (string.IsNullOrWhiteSpace(secret))
+            throw new InvalidOperationException("Tracking:SecretKey hoặc Jwt:SecretKey chưa được cấu hình.");
+
+        var normalizedIp = parsedIp.IsIPv4MappedToIPv6 ? parsedIp.MapToIPv4() : parsedIp;
+        var key = Encoding.UTF8.GetBytes(secret);
+        var ipHash = Hash(key, "ip", normalizedIp.ToString());
+        var phoneHash = Hash(key, "phone", request.SoDienThoai.Trim());
+        var trimmedReason = request.LyDo.Trim();
+
+        var fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            op = "TRACKING_UNLOCK",
+            ipHash,
+            phoneHash,
+            lyDo = trimmedReason
+        }, JsonOptions)));
+
+        try
+        {
+            await using var transaction = db.Database.IsRelational()
+                ? await db.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+
+            if (db.Database.IsRelational())
+            {
+                var scopeLock = BinaryPrimitives.ReadInt64BigEndian(SHA256.HashData(
+                    Encoding.UTF8.GetBytes($"tracking:{ipHash}:{phoneHash}")));
+                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({scopeLock})", cancellationToken);
+            }
+
+            var replay = await db.AuditLogSet.AsNoTracking()
+                .SingleOrDefaultAsync(a => a.ActorId == actorId && a.HanhDong == "TRACKING_UNLOCK" && a.RequestId == request.RequestId, cancellationToken);
+            if (replay is not null)
+            {
+                if (replay.Fingerprint == fingerprint && replay.KetQua is not null &&
+                    JsonSerializer.Deserialize<Acknowledged>(replay.KetQua, JsonOptions) is { } cached)
+                {
+                    return (StatusCodes.Status200OK, ApiResponse<Acknowledged>.Ok(cached, "Yêu cầu đã được thực hiện."));
+                }
+
+                return (StatusCodes.Status409Conflict, ApiResponse<Acknowledged>.Fail(
+                    "RequestId đã được sử dụng với dữ liệu khác.", "IDEMPOTENCY_CONFLICT", traceId: traceId));
+            }
+
+            var entry = await db.BaoVeTrackingSet
+                .SingleOrDefaultAsync(x => x.KhoaIpHash == ipHash && x.KhoaSdtHash == phoneHash, cancellationToken);
+
+            var now = clock.GetUtcNow();
+            object? before = null;
+            if (entry is not null)
+            {
+                before = new
+                {
+                    entry.Id,
+                    entry.SoLanSai,
+                    entry.KhoaDen,
+                    entry.BatDauCuaSo,
+                    entry.MoAt,
+                    entry.MoBoiId
+                };
+
+                entry.SoLanSai = 0;
+                entry.KhoaDen = null;
+                entry.BatDauCuaSo = now;
+                entry.MoAt = now;
+                entry.MoBoiId = actorId;
+                entry.UpdatedAt = now;
+            }
+
+            var ack = new Acknowledged(true, "Đã mở khóa phạm vi tra cứu tracking.");
+            db.AuditLogSet.Add(new AuditLog
+            {
+                ActorId = actorId,
+                ActorLoai = actor.VaiTro.ToString(),
+                HanhDong = "TRACKING_UNLOCK",
+                LoaiDoiTuong = "BaoVeTracking",
+                DoiTuongId = entry?.Id,
+                LyDo = trimmedReason,
+                RequestId = request.RequestId,
+                Fingerprint = fingerprint,
+                TraceId = traceId[..Math.Min(40, traceId.Length)],
+                Truoc = before is null ? null : JsonSerializer.Serialize(before, JsonOptions),
+                Sau = JsonSerializer.Serialize(new { unlocked = true, existed = entry is not null }, JsonOptions),
+                KetQua = JsonSerializer.Serialize(ack, JsonOptions),
+                CreatedAt = now
+            });
+
+            await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+                await transaction.CommitAsync(CancellationToken.None);
+
+            return (StatusCodes.Status200OK, ApiResponse<Acknowledged>.Ok(ack, ack.ThongBao));
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ix_audit_log_actor_id_hanh_dong_request_id" })
+        {
+            db.ChangeTracker.Clear();
+            var replay = await db.AuditLogSet.AsNoTracking()
+                .SingleOrDefaultAsync(a => a.ActorId == actorId && a.HanhDong == "TRACKING_UNLOCK" && a.RequestId == request.RequestId, cancellationToken);
+            if (replay is not null && replay.Fingerprint == fingerprint && replay.KetQua is not null &&
+                JsonSerializer.Deserialize<Acknowledged>(replay.KetQua, JsonOptions) is { } cached)
+            {
+                return (StatusCodes.Status200OK, ApiResponse<Acknowledged>.Ok(cached, "Yêu cầu đã được thực hiện."));
+            }
+
+            return (StatusCodes.Status409Conflict, ApiResponse<Acknowledged>.Fail(
+                "RequestId đã được sử dụng với dữ liệu khác.", "IDEMPOTENCY_CONFLICT", traceId: traceId));
+        }
+        catch (Exception ex) when (ex is NpgsqlException { IsTransient: true } || ex.InnerException is NpgsqlException { IsTransient: true })
+        {
+            return (StatusCodes.Status503ServiceUnavailable, ApiResponse<Acknowledged>.Fail(
+                "Hệ thống đang bận, vui lòng thử lại.", "TEMPORARY_FAILURE", traceId: traceId));
+        }
+    }
 
     private static ApiResponse<TrackingResponse> NotFound() =>
         ApiResponse<TrackingResponse>.Fail("Không tìm thấy lịch hẹn với thông tin đã nhập.", "TRACKING_NOT_FOUND");

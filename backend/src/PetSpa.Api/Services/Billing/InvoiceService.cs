@@ -10,6 +10,7 @@ using PetSpa.Core.Entities.Booking;
 using PetSpa.Core.Entities.Identity;
 using PetSpa.Core.Enums;
 using PetSpa.Core.Interfaces.Billing;
+using PetSpa.Core.Services;
 
 namespace PetSpa.Api.Services.Billing;
 
@@ -35,6 +36,7 @@ public class InvoiceService(
     private const string RevokePermission = "INVOICE_REVOKE";
     private const string AuditRequestIndex = "ix_audit_log_actor_id_hanh_dong_request_id";
     private const string ReceiptRequestIndex = "ix_giao_dich_thu_request_id";
+    private const string BankReceiptIndex = "ix_giao_dich_thu_ngan_hang_ma_giao_dich";
     private const decimal MaximumMoney = 99_999_999_999_999m;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -163,48 +165,24 @@ public class InvoiceService(
             // 2. Dòng lưu trú HOTEL (M2-L01) - không tạo dòng có SoLuong == 0 để bảo toàn ck_ct_hoa_don_so_luong
             if (pet.LoaiPhongId.HasValue)
             {
-                var roomPrice = pet.GiaPhongChot ?? pet.GiaPhongCamKet ?? pet.LoaiPhong?.GiaMoiDem ?? 0m;
-                if (!isCancelledPet)
-                {
-                    var nights = pet.SoDemChot ?? 0;
-                    if (nights <= 0 || roomPrice <= 0)
-                        return (Failure("Thông tin số đêm hoặc đơn giá phòng lưu trú chưa hợp lệ.", "INVALID_TRANSITION"), false);
+                var roomPrice = pet.GiaPhongChot ?? pet.GiaPhongCamKet ?? 0m;
+                int? nightsStayed = isCancelledPet ? pet.SoDemDaO ?? 0 : null;
+                if ((nightsStayed ?? pet.SoDemChot) is not { } nights || nights < 0 || roomPrice <= 0 && nightsStayed != 0)
+                    return (Failure("Thông tin số đêm hoặc đơn giá phòng lưu trú chưa hợp lệ.", "INVALID_TRANSITION"), false);
 
-                    var roomName = pet.LoaiPhong is not null ? $"Lưu trú {pet.LoaiPhong.TenPhong}" : "Lưu trú Hotel";
-                    lines.Add(new CtHoaDon
-                    {
-                        LoaiKhoan = "HOTEL",
-                        TenPetSnapshot = pet.TenPetSnapshot,
-                        TenKhoanMuc = roomName,
-                        SoLuong = nights,
-                        DonGiaSnapshot = roomPrice,
-                        ThanhTien = roomPrice * nights,
-                        ChiTietDonId = pet.Id,
-                        CreatedAt = now,
-                        UpdatedAt = now
-                    });
-                }
-                else if (pet.SoDemDaO is > 0)
-                {
-                    var nightsStayed = pet.SoDemDaO.Value;
-                    if (roomPrice <= 0)
-                        return (Failure("Đơn giá phòng lưu trú chưa hợp lệ.", "INVALID_TRANSITION"), false);
+                StayPriceBreakdown stay;
+                try { stay = BillingSettlementHelper.StayCharge(booking, pet, nightsStayed); }
+                catch (InvalidOperationException exception) { return (Failure(exception.Message, "INVALID_TRANSITION"), false); }
 
-                    var roomName = pet.LoaiPhong is not null ? $"Lưu trú {pet.LoaiPhong.TenPhong}" : "Lưu trú Hotel";
-                    lines.Add(new CtHoaDon
-                    {
-                        LoaiKhoan = "HOTEL",
-                        TenPetSnapshot = pet.TenPetSnapshot,
-                        TenKhoanMuc = roomName,
-                        SoLuong = nightsStayed,
-                        DonGiaSnapshot = roomPrice,
-                        ThanhTien = roomPrice * nightsStayed,
-                        DienGiai = $"Lưu trú thực tế {nightsStayed} đêm trước khi hủy",
-                        ChiTietDonId = pet.Id,
-                        CreatedAt = now,
-                        UpdatedAt = now
-                    });
-                }
+                var roomName = pet.LoaiPhong is not null ? $"Lưu trú {pet.LoaiPhong.TenPhong}" : "Lưu trú Hotel";
+                var note = nights == 0 ? "Gửi trong ngày" : isCancelledPet ? $"Lưu trú thực tế {nights} đêm trước khi hủy" : null;
+                var quantity = Math.Max(1, nights);
+                if (stay.RoomAmount > 0)
+                    lines.Add(HotelLine(pet, roomName, quantity, stay.RoomAmount, note, now));
+                if (stay.ReturnShiftSurcharge > 0)
+                    lines.Add(HotelLine(pet, "Phụ thu ca trả", 1, stay.ReturnShiftSurcharge, null, now));
+                if (stay.PrivateCareAmount > 0)
+                    lines.Add(HotelLine(pet, "Chăm sóc riêng", quantity, stay.PrivateCareAmount, null, now));
             }
         }
 
@@ -344,13 +322,24 @@ public class InvoiceService(
     {
         var received = request.SoTienThucNhan;
         var change = request.SoTienDaTraLai;
-        var reference = request.ThamChieu?.Trim();
+        var reference = request.ThamChieu?.Trim().ToUpperInvariant();
+        var bank = request.NganHang?.Trim().ToUpperInvariant();
         var evidence = request.BangChungTraThua?.Trim();
+        var missing = new List<ApiErrorItem>();
+        if (request.PhuongThuc == PaymentMethod.BANK_TRANSFER)
+        {
+            if (string.IsNullOrEmpty(bank))
+                missing.Add(new() { Field = "nganHang", Message = "Bắt buộc khi chuyển khoản." });
+            if (string.IsNullOrEmpty(reference))
+                missing.Add(new() { Field = "thamChieu", Message = "Bắt buộc khi chuyển khoản." });
+        }
         if (invoiceId <= 0 || request.RequestId == Guid.Empty || !Enum.IsDefined(request.PhuongThuc)
             || !IsMoney(received) || !IsMoney(change)
-            || reference is { Length: 0 or > 150 } || evidence is { Length: 0 or > 2000 }
-            || (change > 0 && evidence is null))
-            return Failure("Dữ liệu thu tiền hoặc bằng chứng trả lại không hợp lệ.", "VALIDATION_FAILED");
+            || reference is { Length: 0 or > 150 } || bank is { Length: 0 or > 100 }
+            || evidence is { Length: 0 or > 2000 }
+            || (change > 0 && evidence is null)
+            || missing.Count > 0)
+            return Failure("Dữ liệu thu tiền hoặc bằng chứng trả lại không hợp lệ.", "VALIDATION_FAILED", missing);
 
         if (await GetActorRoleAsync(actorId, CollectPermission, cancellationToken) is null)
             return Forbidden();
@@ -361,6 +350,7 @@ public class InvoiceService(
             phuongThuc = request.PhuongThuc.ToString(),
             soTienThucNhan = (long)received,
             soTienDaTraLai = (long)change,
+            nganHang = bank,
             thamChieu = reference,
             bangChungTraThua = evidence
         };
@@ -402,6 +392,15 @@ public class InvoiceService(
         if (netAmount != invoice.ConPhaiTra)
             return Failure("Số tiền thu không khớp với số tiền cần thanh toán.", "AMOUNT_MISMATCH");
 
+        if (!string.IsNullOrEmpty(bank) && !string.IsNullOrEmpty(reference))
+        {
+            var duplicateTx = await context.GiaoDichThuSet.AsNoTracking()
+                .AnyAsync(x => x.NganHang != null && x.MaGiaoDich != null
+                    && x.NganHang.ToUpper() == bank && x.MaGiaoDich.ToUpper() == reference, cancellationToken);
+            if (duplicateTx)
+                return Failure("Mã giao dịch ngân hàng đã tồn tại trong hệ thống.", "INVALID_TRANSITION");
+        }
+
         var now = clock.GetUtcNow();
         invoice.TrangThai = InvoiceState.PAID;
         invoice.PaidAt = now;
@@ -413,6 +412,7 @@ public class InvoiceService(
             RequestId = request.RequestId,
             SoTien = netAmount,
             PhuongThuc = request.PhuongThuc,
+            NganHang = bank,
             MaGiaoDich = reference,
             GiaoDichAt = now,
             XacNhanAt = now,
@@ -444,6 +444,14 @@ public class InvoiceService(
             context.ChangeTracker.Clear();
             return await ReadReplayAsync(actorId, CollectPermission, request.RequestId, fingerprint, cancellationToken)
                 ?? IdempotencyConflict();
+        }
+        catch (DbUpdateException ex) when (UniqueIndex(ex) is BankReceiptIndex)
+        {
+            if (transaction is not null)
+                await transaction.RollbackAsync(cancellationToken);
+            context.ChangeTracker.Clear();
+            return await ReadReplayAsync(actorId, CollectPermission, request.RequestId, fingerprint, cancellationToken)
+                ?? Failure("Mã giao dịch ngân hàng đã được ghi nhận.", "INVALID_TRANSITION");
         }
     }
 
@@ -616,12 +624,26 @@ public class InvoiceService(
         exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } postgres
             ? postgres.ConstraintName : null;
 
+    private static CtHoaDon HotelLine(ChiTietDon pet, string name, int quantity, decimal amount, string? note, DateTimeOffset now) => new()
+    {
+        LoaiKhoan = "HOTEL",
+        TenPetSnapshot = pet.TenPetSnapshot,
+        TenKhoanMuc = name,
+        SoLuong = quantity,
+        DonGiaSnapshot = amount / quantity,
+        ThanhTien = amount,
+        DienGiai = note,
+        ChiTietDonId = pet.Id,
+        CreatedAt = now,
+        UpdatedAt = now
+    };
+
     private static ApiResponse<InvoiceResponseDto> Forbidden() =>
         Failure("Nhân viên không có quyền thực hiện thao tác hóa đơn.", "FORBIDDEN");
 
     private static ApiResponse<InvoiceResponseDto> IdempotencyConflict() =>
         Failure("RequestId đã được sử dụng với dữ liệu khác.", "IDEMPOTENCY_CONFLICT");
 
-    private static ApiResponse<InvoiceResponseDto> Failure(string message, string code) =>
-        ApiResponse<InvoiceResponseDto>.Fail(message, code, []);
+    private static ApiResponse<InvoiceResponseDto> Failure(string message, string code, List<ApiErrorItem>? errors = null) =>
+        ApiResponse<InvoiceResponseDto>.Fail(message, code, errors ?? []);
 }

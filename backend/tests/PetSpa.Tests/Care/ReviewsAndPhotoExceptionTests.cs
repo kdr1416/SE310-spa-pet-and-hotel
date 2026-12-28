@@ -5,6 +5,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using PetSpa.Api.Data;
 using PetSpa.Api.Services.Identity;
 using PetSpa.Core.Common;
@@ -172,6 +173,15 @@ public class ReviewsAndPhotoExceptionTests
         created!.Data!.SoSao.Should().Be(5);
         created.Data.TrackingCode.Should().Be("TRK-V301");
 
+        // W2-E1: customer actions have no employee actor; 0 violates fk_audit_log_actor_id on PostgreSQL.
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PetSpaDbContext>();
+            var audit = db.AuditLogSet.Single(x => x.HanhDong == "TRACKING_REVIEW_CREATE");
+            audit.ActorLoai.Should().Be("CUSTOMER");
+            audit.ActorId.Should().BeNull();
+        }
+
         // Second review for same booking -> 409 REVIEW_ALREADY_EXISTS
         var dupRes = await client.PostAsJsonAsync("/api/tracking/reviews", new CreateTrackingReviewRequest(
             Guid.NewGuid(), "0987654321", "TRK-V301", 4, "Gửi lại lần 2"));
@@ -204,14 +214,19 @@ public class ReviewsAndPhotoExceptionTests
             new ReasonCommand { RequestId = Guid.NewGuid(), LyDo = "Staff tự duyệt" });
         staffApprove.StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
-        // Admin approves photo exception -> 200 with MaNgoaiLeAnh
+        // Admin approves photo exception -> 201 on first call, 200 on replay with same ID (C29 / FR-012)
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(AdminUser));
-        var adminApprove = await client.PostAsJsonAsync("/api/admin/booking-pets/20/photo-exception",
-            new ReasonCommand { RequestId = Guid.NewGuid(), LyDo = "Camera quầy đang bảo trì" });
-        adminApprove.StatusCode.Should().Be(HttpStatusCode.OK);
+        var exceptionRequest = new ReasonCommand { RequestId = Guid.NewGuid(), LyDo = "Camera quầy đang bảo trì" };
+        var adminApprove = await client.PostAsJsonAsync("/api/admin/booking-pets/20/photo-exception", exceptionRequest);
+        adminApprove.StatusCode.Should().Be(HttpStatusCode.Created);
         var exceptionBody = await adminApprove.Content.ReadFromJsonAsync<ApiResponse<PhotoExceptionResultDto>>();
         var exceptionId = exceptionBody!.Data!.MaNgoaiLeAnh;
         exceptionId.Should().BeGreaterThan(0);
+
+        var replayApprove = await client.PostAsJsonAsync("/api/admin/booking-pets/20/photo-exception", exceptionRequest);
+        replayApprove.StatusCode.Should().Be(HttpStatusCode.OK);
+        var replayBody = await replayApprove.Content.ReadFromJsonAsync<ApiResponse<PhotoExceptionResultDto>>();
+        replayBody!.Data!.MaNgoaiLeAnh.Should().Be(exceptionId);
 
         // Staff transitions pet to READY without photo using MaNgoaiLeAnh -> 200
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GenerateJwtFor(StaffUser));

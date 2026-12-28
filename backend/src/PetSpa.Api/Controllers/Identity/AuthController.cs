@@ -15,6 +15,18 @@ namespace PetSpa.Api.Controllers.Identity;
 [Route("api/auth")]
 public class AuthController(PetSpaDbContext dbContext, ITokenService tokenService) : ControllerBase
 {
+    [HttpGet("me"), Authorize]
+    public async Task<IActionResult> Me([FromServices] EmployeePermissionService service, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        if (!int.TryParse(User.FindFirst("id")?.Value, out var actorId) || actorId <= 0)
+            return Unauthorized(ApiResponse<Employee>.Fail("Phiên đăng nhập không hợp lệ.", "UNAUTHENTICATED", traceId: HttpContext.TraceIdentifier));
+        var result = await service.MeAsync(actorId, ct);
+        return result.Data is null
+            ? StatusCode(result.StatusCode, ApiResponse<Employee>.Fail(result.Message, result.ErrorCode!, result.Errors, HttpContext.TraceIdentifier))
+            : Ok(ApiResponse<Employee>.Ok(result.Data));
+    }
+
     [HttpPost("login")]
     [AllowAnonymous]
     [EnableRateLimiting("login")]

@@ -47,6 +47,9 @@ public sealed class CustomerLookupService(
                 .OrderBy(k => k.Id)
                 .ToListAsync(cancellationToken);
 
+            var badgesByPhone = await CustomerRiskService.ResolveBadgesByPhonesAsync(
+                db, customers.Select(k => k.SoDienThoai), cancellationToken);
+
             var result = customers.Select(k => new CustomerDto(
                 k.Id,
                 k.HoTen,
@@ -65,7 +68,9 @@ public sealed class CustomerLookupService(
                         p.LoaiLong,
                         p.GhiChuDiUng))
                     .ToList(),
-                CustomerRiskService.ToBadge(k)
+                !string.IsNullOrWhiteSpace(k.SoDienThoai)
+                    ? badgesByPhone.GetValueOrDefault(k.SoDienThoai)
+                    : CustomerRiskService.ToBadge(k)
             )).ToList();
 
             return ApiResponse<IReadOnlyList<CustomerDto>>.Ok(result);
@@ -215,6 +220,7 @@ public sealed class CustomerLookupService(
 
     private Task<Role?> GetRoleAsync(int actorId, CancellationToken cancellationToken) =>
         db.NhanVienSet.AsNoTracking().Where(employee => employee.Id == actorId && employee.IsActive &&
-                employee.NhanVienQuyenNhanVienItems.Any(permission => permission.MaQuyen == Permission))
+                (employee.VaiTro == Role.ADMIN ||
+                 employee.NhanVienQuyenNhanVienItems.Any(permission => permission.MaQuyen == Permission)))
             .Select(employee => (Role?)employee.VaiTro).SingleOrDefaultAsync(cancellationToken);
 }

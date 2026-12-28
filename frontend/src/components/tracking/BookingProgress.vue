@@ -34,12 +34,9 @@ const p = defineProps({ status: String, checkedIn: Boolean });
 const steps = [
   { status: "PENDING", label: "Chờ xác nhận" },
   { status: "CONFIRMED", label: "Đã xác nhận" },
-  { status: "WAITING", label: "Chờ tiếp nhận" },
   { status: "IN_PROGRESS", label: "Đang chăm sóc" },
   { status: "READY", label: "Sẵn sàng bàn giao" },
   { status: "COMPLETED", label: "Hoàn tất" },
 ];
-const current = computed(() =>
-  p.status === "CONFIRMED" ? 2 : steps.findIndex((s) => s.status === p.status),
-);
+const current = computed(() => steps.findIndex((s) => s.status === p.status));
 </script>

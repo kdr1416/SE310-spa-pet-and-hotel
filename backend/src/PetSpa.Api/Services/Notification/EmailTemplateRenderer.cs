@@ -1,4 +1,5 @@
 using PetSpa.Api.Data;
+using PetSpa.Api.Services.Booking;
 using PetSpa.Core.Entities.Notification;
 using PetSpa.Core.DTOs.Notification;
 using PetSpa.Core.Enums;
@@ -9,7 +10,7 @@ using System.Text.Json;
 
 namespace PetSpa.Api.Services.Notification;
 
-public sealed class EmailTemplateRenderer(PetSpaDbContext db, IConfiguration configuration)
+public sealed class EmailTemplateRenderer(PetSpaDbContext db, IConfiguration configuration, OtpCodeDeriver? otpCodes = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly CultureInfo Vietnamese = CultureInfo.GetCultureInfo("vi-VN");
@@ -17,6 +18,7 @@ public sealed class EmailTemplateRenderer(PetSpaDbContext db, IConfiguration con
 
     public async Task<RenderedEmail> RenderAsync(EmailOutbox row, CancellationToken cancellationToken = default)
     {
+        if (row.Loai == "OTP_CHALLENGE") return RenderOtp(row);
         var subject = row.Loai switch
         {
             "BOOKING_CREATED" => "Mã tra cứu lịch PetSpa",
@@ -94,6 +96,20 @@ public sealed class EmailTemplateRenderer(PetSpaDbContext db, IConfiguration con
             html.Add($"<p><a href=\"{WebUtility.HtmlEncode(url)}\">Tra cứu lịch hẹn</a></p>");
         }
         return new(subject, "<!doctype html><html lang=\"vi\"><body>" + string.Join("\n", html) + "</body></html>", string.Join("\n", text));
+    }
+
+    // The payload only holds the challenge id; the code is recomputed here so it never sits in the database.
+    private RenderedEmail RenderOtp(EmailOutbox row)
+    {
+        var payload = JsonSerializer.Deserialize<EmailOutboxPayload>(row.Payload, Json);
+        if (payload?.ChallengeId is not { } challengeId || otpCodes is null)
+            throw new InvalidOperationException("Invalid OTP email payload.");
+        var code = otpCodes.Derive(challengeId);
+        const string subject = "Mã xác thực OTP PetSpa";
+        const string note = "Mã có hiệu lực trong 5 phút. Không chia sẻ mã này với bất kỳ ai.";
+        return new(subject,
+            "<!doctype html><html lang=\"vi\"><body>" + $"<h1>{WebUtility.HtmlEncode(subject)}</h1><p>Mã OTP của bạn: <strong>{code}</strong></p><p>{note}</p>" + "</body></html>",
+            $"{subject}\nMã OTP của bạn: {code}\n{note}");
     }
 
     private static string Time(DateTimeOffset value) => TimeZoneInfo.ConvertTime(value, Vietnam).ToString("dd/MM/yyyy HH:mm", Vietnamese);

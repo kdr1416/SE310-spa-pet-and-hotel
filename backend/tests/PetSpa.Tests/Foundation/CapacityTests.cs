@@ -40,6 +40,53 @@ public sealed class CapacityTests
     }
 
     [Theory]
+    [InlineData(PetCareState.NOT_ARRIVED, false, false, 0, 4)]
+    [InlineData(PetCareState.DONE, true, false, 0, 4)]
+    [InlineData(PetCareState.CANCELLED, true, false, 0, 4)]
+    [InlineData(PetCareState.CANCELLED, true, true, 0, 5)]
+    [InlineData(PetCareState.CANCELLED, false, false, 0, 5)]
+    [InlineData(PetCareState.CANCELLED, true, true, 3, 5)] // Stopped before the first night of a longer stay.
+    public async Task Hotel_SameDayStay_HoldsOneRoomOnTheIntakeDayOnly_UntilThePetIsReleased(
+        PetCareState petState, bool checkedIn, bool returned, int bookedNights, int expected)
+    {
+        await using var fixture = await FoundationTestSupport.CreateAsync(Now);
+        await using var db = fixture.Database.CreateContext();
+        var roomId = await db.LoaiPhongSet.Where(x => x.TenPhong == "Phòng Tiêu Chuẩn").Select(x => x.Id).SingleAsync();
+        var booking = await fixture.AddBookingAsync(db, false, roomId, false);
+        booking.TrangThai = BookingState.IN_PROGRESS;
+        booking.KetThucDuKien = booking.MocCuoiCa.AddDays(bookedNights);
+        var pet = booking.ChiTietDonDonDatLichItems.Single();
+        pet.TrangThaiChamSoc = petState;
+        pet.CheckInAt = checkedIn ? Now : null;
+        pet.TraLaiAt = returned ? Now : null;
+        pet.SoDemChot = bookedNights;
+        pet.SoDemDaO = 0;
+        await db.SaveChangesAsync();
+        var calculator = new HotelCapacityCalculator(db);
+
+        var sameDay = Assert.Single(await calculator.CheckRoomAvailabilityAsync(Day, Day, [roomId], null, Now, default));
+        Assert.Equal((Day, expected), (sameDay.Ngay, sameDay.SuatConLai));
+        var twoNights = await calculator.CheckRoomAvailabilityAsync(Day, Day.AddDays(2), [roomId], null, Now, default);
+        Assert.Equal(new[] { expected, 5 }, twoNights.Select(x => x.SuatConLai));
+    }
+
+    [Fact]
+    public async Task Hotel_SameDayRequest_SeesStaysCoveringThatDay_ButNotGuestsLeavingThatDay()
+    {
+        await using var fixture = await FoundationTestSupport.CreateAsync(Now);
+        await using var db = fixture.Database.CreateContext();
+        var roomId = await db.LoaiPhongSet.Where(x => x.TenPhong == "Phòng Tiêu Chuẩn").Select(x => x.Id).SingleAsync();
+        await fixture.AddBookingAsync(db, false, roomId, false); // Three nights from Day, leaves on Day + 3.
+        var calculator = new HotelCapacityCalculator(db);
+        foreach (var (offset, expected) in new[] { (-1, 5), (0, 4), (2, 4), (3, 5) })
+        {
+            var day = Day.AddDays(offset);
+            Assert.Equal(expected, Assert.Single(
+                await calculator.CheckRoomAvailabilityAsync(day, day, [roomId], null, Now, default)).SuatConLai);
+        }
+    }
+
+    [Theory]
     [InlineData(-1, DepositRequestState.CHO_THU, 4)]
     [InlineData(0, DepositRequestState.CHO_THU, 5)]
     [InlineData(1, DepositRequestState.CHO_THU, 5)]
@@ -119,7 +166,7 @@ public sealed class CapacityTests
         await using var fixture = await FoundationTestSupport.CreateAsync(Now);
         await using var db = fixture.Database.CreateContext();
         var calculator = new HotelCapacityCalculator(db);
-        await Assert.ThrowsAsync<ArgumentException>(() => calculator.CheckRoomAvailabilityAsync(Day, Day, [1], null, Now, default));
+        await Assert.ThrowsAsync<ArgumentException>(() => calculator.CheckRoomAvailabilityAsync(Day, Day.AddDays(-1), [1], null, Now, default));
         Assert.Empty(await calculator.CheckRoomAvailabilityAsync(Day, Day.AddDays(1), [], null, Now, default));
         await Assert.ThrowsAsync<InvalidOperationException>(() => calculator.LockRoomTypesAsync([1], default));
         await using var tx = await db.Database.BeginTransactionAsync();
