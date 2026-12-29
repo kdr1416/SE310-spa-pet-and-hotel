@@ -61,3 +61,16 @@ it("dirty bỏ qua early khi bé không còn đủ điều kiện đón sớm",a
   await flushPromises();
   expect(w.emitted("update:dirty").at(-1)).toEqual([false]);
 });
+it("buổi ngày sau: mỗi bước hiện một lần và nói rõ khi nào tích được",()=>{
+  const combo={...svc,ngay:"2026-12-28",tenCa:"Ca Chiều",maCombo:1,tenDichVu:"Combo",
+    thanhPhan:[{maThanhPhan:9,tenDichVu:"Tắm sấy",trangThai:"CHO_THUC_HIEN"}]};
+  const w=render({pet:{...pet,dichVu:[combo],tinhTrangLong:["ROI_NHE"]}});
+  expect(w.text().split("Tắm sấy")).toHaveLength(2);
+  expect(w.get("[data-testid=session-locked]").text()).toBe("Đến ngày mới tích được");
+  expect(w.text()).toContain("Rối nhẹ");
+  expect(w.text()).not.toMatch(/ROI_NHE|Chờ thực hiện|Tích rồi/);
+  expect(w.text().split("Khách muốn đón sớm")).toHaveLength(2);
+  expect(w.find("[data-testid=act-ready-1]").exists()).toBe(false);
+  const today=render({today:"2026-12-28",pet:{...pet,dichVu:[combo]}});
+  expect(today.find("[data-testid=session-locked]").exists()).toBe(false);
+});

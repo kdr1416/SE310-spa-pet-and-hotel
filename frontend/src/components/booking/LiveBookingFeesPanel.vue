@@ -23,7 +23,7 @@
 
     <form v-if="editingFee && !lockedByInvoice" data-testid="edit-fee-form" class="rounded-xl border border-primary-200 p-3 space-y-3" @submit.prevent="submitEdit">
       <h4>Sửa phụ phí #{{ editingFee.maPhuPhi }}</h4>
-      <fieldset :disabled="busy" class="grid gap-3 sm:grid-cols-3">
+      <fieldset :disabled="busy" class="form-grid">
         <label class="label">Tên phụ phí<input v-model="editForm.tenPhuPhi" class="field" maxlength="150" required /></label>
         <label class="label">Số tiền (VND)<input v-model.number="editForm.soTien" data-testid="edit-fee-amount" type="number" min="1" step="1" class="field" required /></label>
         <label class="label">Lý do<input v-model="editForm.lyDo" class="field" maxlength="1000" required /></label>
@@ -34,17 +34,17 @@
       </div>
     </form>
 
-    <form v-if="!lockedByInvoice && canCreateFee" data-testid="create-fee-form" class="grid gap-3 sm:grid-cols-2" @submit.prevent="submitCreate">
+    <form v-if="!lockedByInvoice && canCreateFee" data-testid="create-fee-form" class="form-grid" @submit.prevent="submitCreate">
       <label class="label">Tên phụ phí *<input v-model="createForm.tenPhuPhi" data-testid="fee-name" class="field" maxlength="150" required :disabled="busy" /></label>
       <label class="label">Số tiền (VND) *<input v-model.number="createForm.soTien" data-testid="fee-amount" type="number" min="1" step="1" class="field" required :disabled="busy" /></label>
-      <label class="label">Áp dụng cho thú cưng (tùy chọn)
+      <label class="label">Thú cưng (tùy chọn)
         <select v-model="createForm.maChiTietDon" class="field" :disabled="busy">
           <option value="">Toàn đơn</option>
           <option v-for="pet in booking.thuCung" :key="pet.maChiTietDon" :value="pet.maChiTietDon">{{ pet.tenThuCung }}</option>
         </select>
       </label>
       <label class="label">Lý do *<input v-model="createForm.lyDo" data-testid="fee-reason" class="field" maxlength="1000" required :disabled="busy" /></label>
-      <button type="submit" class="btn-primary sm:col-span-2 justify-self-start" :disabled="busy">
+      <button type="submit" class="btn-primary form-wide justify-self-start" :disabled="busy">
         {{ createUncertain ? "Thử lại thêm phụ phí" : "Thêm phụ phí" }}
       </button>
     </form>

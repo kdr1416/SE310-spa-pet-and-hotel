@@ -56,7 +56,7 @@
       </template>
       <template v-if="pet.tinhTrangLong?.length">
         <dt class="text-stone-600">Lông</dt>
-        <dd class="text-right font-semibold text-slate-900">{{ pet.tinhTrangLong.join(', ') }}</dd>
+        <dd class="text-right font-semibold text-slate-900">{{ pet.tinhTrangLong.map(code => formatEnumLabel('FurCondition', code)).join(', ') }}</dd>
       </template>
       <template v-if="tasks.length">
         <dt class="text-stone-600">Chăm sóc riêng</dt>
@@ -80,29 +80,25 @@
       <h3 class="font-heading text-base font-extrabold text-slate-900">Dịch vụ</h3>
       <div class="divide-y divide-app-border">
         <div v-for="(session, i) in sessions" :key="i" class="space-y-2 py-2.5 first:pt-0 last:pb-0">
-          <p class="flex items-center gap-1.5 text-sm font-bold text-slate-900 tabular-nums">
-            <Calendar :size="14" class="shrink-0 text-primary-700" aria-hidden="true" />
-            <span>{{ session.tenCa }}{{ session.ngay ? ' · ' + shortDate(session.ngay) : '' }}</span>
-          </p>
+          <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <p class="flex items-center gap-1.5 text-sm font-bold text-slate-900 tabular-nums">
+              <Calendar :size="14" class="shrink-0 text-primary-700" aria-hidden="true" />
+              <span>{{ session.tenCa }}{{ session.ngay ? ' · ' + shortDate(session.ngay) : '' }}</span>
+            </p>
+            <span v-if="canAct && session.ngay > today" data-testid="session-locked" class="text-xs font-semibold text-stone-600">Đến ngày mới tích được</span>
+          </div>
           <ul class="space-y-2">
             <li v-for="svc in session.dichVu" :key="svc.maDichVuTrongDon" class="space-y-1.5">
               <div class="flex flex-wrap items-baseline justify-between gap-2">
                 <span class="font-semibold text-slate-800">{{ svc.tenDichVu }}</span>
-                <span v-if="svc.trangThai" class="rounded-full border px-2 py-0.5 text-xs font-bold"
-                  :class="svc.trangThai === 'HOAN_TAT'
-                    ? 'border-emerald-200 bg-pastel-emerald text-emerald-800'
-                    : 'border-app-border bg-app-subtle text-stone-600'">
+                <span v-if="svc.trangThai === 'HOAN_TAT'" class="rounded-full border border-emerald-200 bg-pastel-emerald px-2 py-0.5 text-xs font-bold text-emerald-800">
                   {{ formatEnumLabel('OrderServiceState', svc.trangThai) }}
                 </span>
               </div>
               <ul v-if="svc.thanhPhan?.length" class="space-y-1 border-l border-app-border pl-3">
-                <li v-for="part in svc.thanhPhan" :key="part.maThanhPhan" class="flex items-center justify-between gap-2 text-xs">
-                  <span class="flex items-center gap-1.5 text-slate-700">
-                    <component :is="part.trangThai === 'HOAN_TAT' ? CircleCheck : Circle" :size="14" class="shrink-0"
-                      :class="part.trangThai === 'HOAN_TAT' ? 'text-emerald-600' : 'text-stone-400'" aria-hidden="true" />
-                    <span :class="{ 'line-through text-stone-500': part.trangThai === 'HOAN_TAT' }">{{ part.tenDichVu }}</span>
-                  </span>
-                  <span class="font-semibold" :class="part.trangThai === 'HOAN_TAT' ? 'text-emerald-700' : 'text-stone-500'">
+                <li v-for="part in svc.thanhPhan" :key="part.maThanhPhan" class="flex items-center justify-between gap-2 text-sm">
+                  <span :class="part.trangThai === 'CHO_THUC_HIEN' ? 'text-slate-700' : 'text-stone-500 line-through'">{{ part.tenDichVu }}</span>
+                  <span v-if="part.trangThai !== 'CHO_THUC_HIEN'" class="text-xs font-semibold" :class="part.trangThai === 'HOAN_TAT' ? 'text-emerald-700' : 'text-stone-500'">
                     {{ formatEnumLabel('OrderServiceState', part.trangThai) }}
                   </span>
                 </li>
@@ -113,7 +109,7 @@
       </div>
     </div>
 
-    <CarePetActions v-if="canAct && (group==='STAYING' || form)" :pet="pet" :today="today" :form="form" :locked="locked"
+    <CarePetActions v-if="canAct && (group==='STAYING' || form)" in-detail :pet="pet" :today="today" :form="form" :locked="locked"
       :busy="busy" :error="error" :uncertain="uncertain" :can-early="canLog" @act="emit('act',$event)"
       @step="emit('step',$event)" @form="emit('form',$event)" @early="showEarly" @retry="emit('retry')"
       @update:dirty="emit('form-dirty',$event)" />
@@ -191,7 +187,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { Calendar, ChevronDown, Circle, CircleCheck, Pill, TriangleAlert, X } from "lucide-vue-next";
+import { Calendar, ChevronDown, Pill, TriangleAlert, X } from "lucide-vue-next";
 import { CARE_GROUPS, careGroup, careTaskLabels, healthNote, petSessions, latestLogs } from "@/utils/careTasks";
 import { shortDate, dateLabel } from "@/utils/dates";
 import { formatDateTime, formatEnumLabel } from "@/utils/formatters";

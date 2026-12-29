@@ -52,7 +52,8 @@ it("AC5, AC6 khóa theo bước, ngày và trạng thái",async()=>{
     await w.setProps({pet:{...w.props("pet"),trangThai:"IN_PROGRESS",...more}});
     expect(w.get("[role=checkbox]").element.disabled).toBe(true);
   }
-  expect(w.text()).toContain("29/12");
+  expect(w.text()).toContain("tích được từ 29/12");
+  expect(w.text()).not.toContain("Tích rồi không bỏ được.");
   await w.setProps({pet:{...w.props("pet"),maLoaiPhong:2,ngayTraHotel:"2026-12-30"}});
   expect(w.text()).toContain("Trả phòng 30/12.");
   await get(w,"early-open").trigger("click");
