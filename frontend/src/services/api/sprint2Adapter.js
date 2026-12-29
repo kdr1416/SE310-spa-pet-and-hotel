@@ -160,6 +160,20 @@ function resendTracking(payload) {
   });
 }
 
+// E39, E40: email code for a public booking.
+function sendBookingOtp(payload) {
+  return httpClient.post("/otp/challenges", {
+    requestId: ensureRequestId(payload),
+    mucDich: "BOOKING",
+    soDienThoai: normalizePhone(payload.soDienThoai),
+    email: payload.email.trim(),
+  });
+}
+
+function verifyBookingOtp({ challengeId, maOtp }) {
+  return httpClient.post("/otp/verify", { challengeId, maOtp });
+}
+
 // =========================================================================
 // Cụm 2: Tra cứu khách (E06), Sửa thú cưng (E07), Phân công lại KTV (E16),
 //        Hoàn tất thành phần Combo (E61), Dịch vụ phát sinh (E20, E21)
@@ -660,6 +674,8 @@ const operations = new Map([
   ["cancelTrackingBooking", { mutation: true, call: cancelTrackingBooking }],
   ["rescheduleBooking", { mutation: true, call: rescheduleBooking }],
   ["resendTracking", { mutation: false, call: resendTracking }],
+  ["sendBookingOtp", { mutation: false, call: sendBookingOtp }],
+  ["verifyBookingOtp", { mutation: false, call: verifyBookingOtp }],
   ["lookupCustomer", { mutation: false, call: lookupCustomer }],
   ["updatePet", { mutation: true, call: updatePet }],
   ["reassignPet", { mutation: true, call: reassignPet }],
