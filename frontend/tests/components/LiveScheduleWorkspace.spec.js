@@ -516,6 +516,24 @@ describe("LiveScheduleWorkspace v4 Master-Detail Board", () => {
       expect(cell("2027-01-18").text()).toContain("Chờ duyệt");
     });
 
+    it("keeps the current grid, locked, until the next period has loaded", async () => {
+      await start([reg]);
+      for (const [button, day] of [["nav-next-period", "2027-01-11"], ["calendar-view-month", null]]) {
+        const before = byId("staff-week-grid").text();
+        const late = Promise.withResolvers();
+        read.mockReturnValueOnce(late.promise);
+        await click(button);
+        expect(byId("staff-week-grid").text()).toBe(before);
+        expect(board.find("[aria-busy=true]").exists()).toBe(true);
+        expect(byId("staff-week-grid").findAll("button").every(b => b.element.disabled)).toBe(true);
+        late.resolve(ok([]));
+        await flushPromises();
+        expect(board.find("[aria-busy=true]").exists()).toBe(false);
+        if (day) expect(cell(day).exists()).toBe(true);
+      }
+      expect(byId("staff-month-grid").exists()).toBe(true);
+    });
+
     it("failed initial range hides grid, failed navigation clears previous rows", async () => {
       read.mockResolvedValueOnce(ok([])).mockRejectedValueOnce(failure);
       await start([reg]);
@@ -653,6 +671,20 @@ describe("LiveScheduleWorkspace v4 Master-Detail Board", () => {
       board?.unmount();
       board = null;
       vi.unstubAllGlobals();
+    });
+
+    it("keeps the current roster until the next period has loaded", async () => {
+      await start();
+      const late = Promise.withResolvers();
+      read.mockReturnValueOnce(late.promise);
+      await click("nav-next-period");
+      const roster = board.findComponent({ name: "AdminRosterMatrix" });
+      expect(roster.props()).toMatchObject({ selectedDay: today, locked: true });
+      expect(roster.props("days")[0]).toBe(today);
+      late.resolve(ok([]));
+      await flushPromises();
+      expect(roster.props()).toMatchObject({ selectedDay: addDays(today, 7), locked: false });
+      expect(roster.props("days")[0]).toBe(addDays(today, 7));
     });
 
     it("AC1 AC3 opens both ranges without stealing focus, counts across weeks and filters", async () => {

@@ -77,12 +77,13 @@
             :disabled="sending" @click="retryCommand">Thử lại</button>
         </div>
         <p v-if="message" role="status" class="font-medium text-emerald-900">{{ message }}</p>
+        <p v-if="stale" role="status" class="sr-only">Đang tải lịch…</p>
         <div v-if="admin" class="roster-layout">
-          <div class="min-w-0">
+          <div class="min-w-0" :class="{ stale }" :aria-busy="stale">
             <AdminRosterMatrix v-if="visible !== null" v-model:selected-day="selectedDay"
               :days="days" :shifts="filteredShifts" :regs="visible" :slots="shiftsError ? null : visibleSlots"
               :closed-today="closedToday" :holidays="holidays" :clock="clock" :narrow="narrow"
-              :locked="locked" @open="openPane({ kind: 'detail', maDangKy: $event.maDangKy })" />
+              :locked="locked || stale" @open="openPane({ kind: 'detail', maDangKy: $event.maDangKy })" />
             <p v-else-if="!visibleError" role="status">Đang tải lịch…</p>
           </div>
           <component v-if="pane" :is="bottom ? Dialog : 'aside'" v-bind="paneAttrs" aria-labelledby="pane-heading"
@@ -111,9 +112,9 @@
             </div>
           </component>
         </div>
-        <StaffShiftGrid v-else-if="visible !== null" :days="days" :mode="calendarView"
+        <StaffShiftGrid v-else-if="visible !== null" :class="{ stale }" :aria-busy="stale" :days="days" :mode="shown.mode"
           :shifts="allShifts" :cells="cells" :regs="visible" :today="clock.today"
-          :locked="locked" :sending-key="sending ? sendingKey : ''"
+          :locked="locked || stale" :sending-key="sending ? sendingKey : ''"
           @register="registerShift" @withdraw="ask('withdraw', $event)" @explain="explainRejection"
           @open-day="showPeriod($event, 'week')" />
         <p v-else-if="!visibleError" role="status">Đang tải lịch…</p>
@@ -227,9 +228,10 @@ function resize(event) {
   narrow.value = event.matches;
   if (!props.admin || !event.matches || span.value === 7) return;
   span.value = 7;
-  const denNgay = addDays(range.value.tuNgay, 6);
-  range.value = { ...range.value, denNgay };
-  if (selectedDay.value > denNgay) selectedDay.value = range.value.tuNgay;
+  range.value = { ...range.value, denNgay: addDays(range.value.tuNgay, 6) };
+  if (!shown.value) return;
+  shown.value = { ...shown.value, denNgay: addDays(shown.value.tuNgay, 6) };
+  if (selectedDay.value > shown.value.denNgay) selectedDay.value = shown.value.tuNgay;
 }
 
 function changeSpan(n) {
@@ -282,6 +284,10 @@ const upcomingReady = ref(false);
 const windowsError = ref(false);
 const range = ref(null);
 const visible = ref(null);
+// The period the grid draws: it trails `range` until that period's rows arrive, so the page never blanks.
+const shown = ref(null);
+const stale = computed(() => shown.value !== null &&
+  (shown.value.tuNgay !== range.value.tuNgay || shown.value.denNgay !== range.value.denNgay));
 const visibleError = ref(false);
 const upcoming = ref([]);
 const upcomingError = ref(false);
@@ -300,7 +306,7 @@ const periodLabel = computed(() => calendarView.value === "week"
   : "Tháng " + range.value.tuNgay.slice(5, 7) + "/" + range.value.tuNgay.slice(0, 4));
 const days = computed(() => {
   const result = [];
-  for (let d = range.value.tuNgay; d <= range.value.denNgay; d = addDays(d, 1)) result.push(d);
+  for (let d = shown.value.tuNgay; d <= shown.value.denNgay; d = addDays(d, 1)) result.push(d);
   return result;
 });
 
@@ -309,7 +315,7 @@ function cellInput(mine) {
     canCare: canCare.value, clock: clock.value };
 }
 const cells = computed(() => {
-  if (calendarView.value === "month") return {};
+  if (shown.value.mode === "month") return {};
   const input = cellInput(visible.value);
   const result = {};
   for (const ngay of days.value) {
@@ -339,7 +345,7 @@ function resetAll() {
   command.reset();
   pendingCommand = returnFocus = null;
   confirmTarget.value = null;
-  visible.value = shifts.value = range.value = null;
+  visible.value = shown.value = shifts.value = range.value = null;
   upcoming.value = [];
   windows.value = [];
   holidays.value = new Set();
@@ -427,7 +433,9 @@ async function loadHolidays(period) {
     }
   }
   if (id !== holidayLoad) return;
-  holidays.value = new Set(rows.filter(r => r.ngayNghi).map(r => r.ngay));
+  // Days outside this period stay: the grid may still be drawing them.
+  holidays.value = new Set([...[...holidays.value].filter(d => d < period.tuNgay || d > period.denNgay),
+    ...rows.filter(r => r.ngayNghi).map(r => r.ngay)]);
   holidaysUnknown.value = unknown;
 }
 
@@ -440,8 +448,13 @@ async function loadVisible() {
     visibleSlots.value = slots;
     visible.value = rows;
     visibleError.value = false;
+    const { tuNgay, denNgay } = range.value;
+    shown.value = { tuNgay, denNgay, mode: calendarView.value };
+    if (selectedDay.value < tuNgay || selectedDay.value > denNgay) selectedDay.value = tuNgay;
   } catch {
-    if (id === visibleLoad) visibleError.value = true;
+    if (id !== visibleLoad) return;
+    if (stale.value) visible.value = visibleSlots.value = shown.value = null;
+    visibleError.value = true;
   }
 }
 
@@ -456,13 +469,9 @@ function showPeriod(date, mode = calendarView.value) {
   const denNgay = mode === "month" ? addDays(monthStart(date, 1), -1) : addDays(tuNgay, span.value - 1);
   if (range.value?.tuNgay !== tuNgay || range.value?.denNgay !== denNgay) {
     if (pane.value?.kind === "detail") closePane();
-    visibleSlots.value = null;
-    visible.value = null;
     visibleError.value = holidaysUnknown.value = false;
-    holidays.value = new Set();
     message.value = "";
-  }
-  selectedDay.value = tuNgay;
+  } else selectedDay.value = tuNgay;
   calendarView.value = mode;
   range.value = { tuNgay, denNgay };
   return loadVisible();
@@ -521,7 +530,7 @@ function upsertReg(reg) {
   const row = { ...reg, tenNhanVien: reg.tenNhanVien ?? old?.tenNhanVien,
     soPetDuocGan: reg.soPetDuocGan ?? old?.soPetDuocGan };
   removeReg(reg.maDangKy);
-  for (const [list, period] of [[visible, range.value], [upcoming, upcomingRange.value]]) {
+  for (const [list, period] of [[visible, shown.value], [upcoming, upcomingRange.value]]) {
     if (list.value && period.tuNgay <= reg.ngay && reg.ngay <= period.denNgay) list.value.push(row);
   }
 }
@@ -712,7 +721,7 @@ onUnmounted(() => {
 .schedule button:focus-visible { outline: 2px solid #9a3412; outline-offset: 2px; }
 .schedule [role=alert] { color: #9f1239; }
 .schedule nav button { padding-inline: 10px; }
-@media (prefers-reduced-motion: reduce) { .schedule button { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .schedule button, .stale { transition: none; } }
 .schedule { overflow-wrap: anywhere; }
 .schedule .btn { white-space: normal; }
 .roster-layout { display: flex; align-items: flex-start; gap: 16px; }
@@ -722,6 +731,7 @@ onUnmounted(() => {
 .schedule-pane > div:first-child { margin-bottom: 12px; }
 .schedule-pane :deep(button), .schedule-pane :deep(summary) { min-height: 44px; }
 .schedule-pane :deep(button:focus-visible), .schedule-pane h3:focus { outline: 2px solid #9a3412; outline-offset: 2px; }
+.stale { opacity: .55; transition: opacity 180ms; }
 @media (max-width: 900px) {
   .sidebar { position: fixed; inset: 0; z-index: 900; width: 100%; max-height: 100dvh; border-radius: 0; }
 }
