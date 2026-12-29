@@ -889,7 +889,7 @@ defineExpose({ goToDay, showBooking, openPane, closePane });
 
 @media (min-width: 901px) {
   .booking-with-pane {
-    grid-template-columns: minmax(0, 1fr) minmax(350px, 390px);
+    grid-template-columns: minmax(0, 1fr) clamp(390px, 42%, 560px);
   }
 }
 

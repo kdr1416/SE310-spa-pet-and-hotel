@@ -62,13 +62,13 @@
       </form>
 
       <form v-if="invoice.trangThai === 'UNPAID' && invoice.conPhaiTra > 0 && auth.can('INVOICE_COLLECT')" data-testid="payment-form" class="space-y-4" @submit.prevent="pay">
-        <fieldset :disabled="locked || loading" class="grid gap-4 sm:grid-cols-2"><legend>Ghi nhận số tiền thực tế</legend>
+        <fieldset :disabled="locked || loading" class="form-grid"><legend>Ghi nhận số tiền thực tế</legend>
           <label class="label">Phương thức<select v-model="method" data-testid="payment-method" class="field"><option value="CASH">Tiền mặt</option><option value="BANK_TRANSFER">Chuyển khoản</option></select></label>
           <label class="label">Thực nhận (đồng) *<input v-model="received" data-testid="received" type="number" class="field" min="1" step="1" required /></label>
           <label class="label">Đã trả lại khách (đồng) *<input v-model="change" data-testid="change" type="number" class="field" min="0" step="1" required /></label>
           <label class="label">Ngân hàng<span v-if="method === 'BANK_TRANSFER'"> *</span><input v-model="bank" data-testid="bank" class="field" maxlength="100" :required="method === 'BANK_TRANSFER'" /></label>
           <label class="label">Tham chiếu giao dịch<span v-if="method === 'BANK_TRANSFER'"> *</span><input v-model="reference" data-testid="reference" class="field" maxlength="150" :required="method === 'BANK_TRANSFER'" /></label>
-          <label class="label sm:col-span-2">Bằng chứng trả tiền thừa (nếu có)<textarea v-model="evidence" class="field" maxlength="1000" /></label>
+          <label class="label form-wide">Bằng chứng trả tiền thừa (nếu có)<textarea v-model="evidence" class="field" maxlength="1000" /></label>
         </fieldset>
         <p role="status">Thu ròng theo số vừa nhập: {{ net == null ? 'Chưa nhập đủ số tiền' : money(net) }}</p>
         <button class="btn-primary" :disabled="busy || loading || createUncertain || handoverUncertain || revokeUncertain">{{ payUncertain ? 'Thử lại yêu cầu thu tiền' : 'Xác nhận thu tiền thực tế' }}</button>

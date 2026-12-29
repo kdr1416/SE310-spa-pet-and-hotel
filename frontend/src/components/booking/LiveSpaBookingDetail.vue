@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-4">
+  <div class="booking-detail space-y-4">
     <!-- 1. Tên khách, trạng thái, mã đơn, cảnh báo -->
     <div class="space-y-2">
       <div class="flex flex-wrap items-center gap-2">
@@ -22,7 +22,7 @@
     </p>
 
     <!-- 2. Lịch hẹn, điện thoại (bấm để gọi), tạm tính, cọc -->
-    <dl class="grid grid-cols-1 gap-x-4 gap-y-2 rounded-2xl border border-app-border bg-app-subtle p-4 text-sm sm:grid-cols-2">
+    <dl class="booking-facts grid gap-x-4 gap-y-2 rounded-2xl border border-app-border bg-app-subtle p-4 text-sm">
       <div v-if="bookingTimeRange">
         <dt class="text-xs font-bold uppercase tracking-wider text-stone-500">Lịch hẹn</dt>
         <dd class="mt-0.5 font-semibold tabular-nums text-slate-900">{{ bookingTimeRange }}</dd>
@@ -32,7 +32,7 @@
         <dd class="mt-0.5">
           <a
             :href="`tel:${customerPhone}`"
-            class="inline-flex min-h-11 items-center font-bold tabular-nums text-primary-700 underline decoration-primary-300 underline-offset-2 hover:text-primary-800"
+            class="-my-2.5 inline-flex min-h-11 items-center font-bold tabular-nums text-primary-700 underline decoration-primary-300 underline-offset-2 hover:text-primary-800"
           >
             {{ customerPhone }}
           </a>
@@ -55,15 +55,15 @@
       <form
         v-if="canShowInlineDeposit"
         data-testid="inline-deposit-form"
-        class="grid gap-3 sm:grid-cols-2"
+        class="form-grid"
         @submit.prevent="confirmDeposit"
       >
         <label class="label">Số tiền thực nhận (VND) *<input v-model.number="depositForm.soTien" data-testid="deposit-amount" type="number" min="1" step="1" class="field" required :disabled="locked" /></label>
         <label class="label">Phương thức *<select v-model="depositForm.phuongThuc" data-testid="deposit-method" class="field" :disabled="locked"><option value="BANK_TRANSFER">Chuyển khoản</option><option value="CASH">Tiền mặt</option></select></label>
         <label class="label">Ngân hàng{{ depositForm.phuongThuc === 'BANK_TRANSFER' ? ' *' : '' }}<input v-model="depositForm.nganHang" data-testid="deposit-bank" class="field" maxlength="100" :required="depositForm.phuongThuc === 'BANK_TRANSFER'" :disabled="locked" /></label>
         <label class="label">Mã giao dịch{{ depositForm.phuongThuc === 'BANK_TRANSFER' ? ' *' : '' }}<input v-model="depositForm.maGiaoDich" data-testid="deposit-ref" class="field" maxlength="150" :required="depositForm.phuongThuc === 'BANK_TRANSFER'" :disabled="locked" /></label>
-        <label class="label sm:col-span-2">Ghi chú<input v-model="depositForm.ghiChu" class="field" :disabled="locked" /></label>
-        <button type="submit" class="btn-primary sm:col-span-2 justify-self-start" :disabled="busy">{{ depositUncertain ? 'Thử lại thu cọc' : canShowLateDeposit ? 'Xác nhận tiền muộn' : 'Xác nhận thu cọc' }}</button>
+        <label class="label form-wide">Ghi chú<input v-model="depositForm.ghiChu" class="field" :disabled="locked" /></label>
+        <button type="submit" class="btn-primary form-wide justify-self-start" :disabled="busy">{{ depositUncertain ? 'Thử lại thu cọc' : canShowLateDeposit ? 'Xác nhận tiền muộn' : 'Xác nhận thu cọc' }}</button>
       </form>
     </section>
 
@@ -135,27 +135,28 @@
         </div>
       </div>
 
-      <p class="text-sm text-stone-800">{{ [pet.dichVu.map(service => service.tenDichVu).join(', '), pet.maLoaiPhong && (roomNames[pet.maLoaiPhong] ?? pet.tenLoaiPhong ?? "Phòng lưu trú")].filter(Boolean).join(" · ") }}</p>
-      <ul v-if="pet.dichVu.length" class="space-y-1 text-sm">
-        <li v-for="svc in pet.dichVu" :key="svc.maDichVuTrongDon" class="flex flex-wrap items-center justify-between gap-2">
-          <span>
-            {{ svc.tenDichVu }}
-            <span v-if="svc.ngay || svc.tenCa" class="text-xs text-stone-500">({{ [svc.ngay ? dateLabel(svc.ngay) : '', svc.tenCa].filter(Boolean).join(' · ') }})</span>
-            · {{ formatEnumLabel("OrderServiceState", svc.trangThai) }}
-          </span>
-          <button
-            v-if="svc.laPhatSinh === true && svc.trangThai === 'CHO_THUC_HIEN' && !hasActiveInvoice && auth.can('PET_CANCEL_LINE')"
-            type="button"
-            class="btn text-xs"
-            :data-testid="`cancel-extra-${svc.maDichVuTrongDon}`"
-            :disabled="locked"
-            @click="promptCancelExtra(svc)"
-          >Hủy dịch vụ</button>
+      <p v-if="pet.maLoaiPhong" class="text-sm text-stone-800">Phòng: <strong class="font-semibold">{{ roomNames[pet.maLoaiPhong] ?? pet.tenLoaiPhong ?? "Phòng lưu trú" }}</strong></p>
+      <ul v-if="pet.dichVu.length" class="divide-y divide-app-border border-y border-app-border text-sm">
+        <li v-for="svc in pet.dichVu" :key="svc.maDichVuTrongDon" class="flex items-start justify-between gap-3 py-2.5">
+          <div class="min-w-0">
+            <p class="break-words font-semibold text-slate-900">{{ svc.tenDichVu }}</p>
+            <p v-if="svc.ngay || svc.tenCa" class="text-xs tabular-nums text-stone-600">{{ [svc.ngay ? dateLabel(svc.ngay) : '', svc.tenCa].filter(Boolean).join(' · ') }}</p>
+          </div>
+          <div class="flex shrink-0 flex-col items-end gap-1.5">
+            <span class="text-xs font-semibold text-stone-600">{{ formatEnumLabel("OrderServiceState", svc.trangThai) }}</span>
+            <button
+              v-if="svc.laPhatSinh === true && svc.trangThai === 'CHO_THUC_HIEN' && !hasActiveInvoice && auth.can('PET_CANCEL_LINE')"
+              type="button"
+              class="btn text-xs"
+              :data-testid="`cancel-extra-${svc.maDichVuTrongDon}`"
+              :disabled="locked"
+              @click="promptCancelExtra(svc)"
+            >Hủy dịch vụ</button>
+          </div>
         </li>
       </ul>
-      <p class="muted">
-        Phụ trách: {{ pet.tenNhanVienPhuTrach ?? 'Chưa có dữ liệu' }} · Cân nặng chốt: {{ pet.canNangChot ?? 'Chưa tiếp nhận' }}
-        <span v-if="pet.soDemChot != null"> · Số đêm chốt: {{ pet.soDemChot }}</span>
+      <p v-if="pet.tenNhanVienPhuTrach || pet.soDemChot != null" class="muted">
+        {{ [pet.tenNhanVienPhuTrach && `Phụ trách: ${pet.tenNhanVienPhuTrach}`, pet.soDemChot != null && `Số đêm chốt: ${pet.soDemChot}`].filter(Boolean).join(" · ") }}
       </p>
 
       <div class="flex flex-wrap gap-2">
@@ -267,8 +268,8 @@
       <!-- Form hủy riêng thú cưng inline -->
       <form v-if="cancelPetTarget?.maChiTietDon === pet.maChiTietDon" data-testid="cancel-pet-form" class="space-y-3 rounded-xl border border-rose-200 bg-rose-50/40 p-4" @submit.prevent="submitCancelPet">
         <h4>Hủy riêng {{ pet.tenThuCung }}</h4>
-        <fieldset :disabled="locked" class="grid gap-3 sm:grid-cols-2">
-          <label class="label sm:col-span-2">Lý do hủy *<input v-model="cancelPetForm.lyDo" data-testid="cancel-pet-reason" class="field" maxlength="1000" required /></label>
+        <fieldset :disabled="locked" class="form-grid">
+          <label class="label form-wide">Lý do hủy *<input v-model="cancelPetForm.lyDo" data-testid="cancel-pet-reason" class="field" maxlength="1000" required /></label>
           <label v-if="pet.maLoaiPhong" class="label">Số đêm đã ở<input v-model.number="cancelPetForm.soDemDaO" type="number" min="0" step="1" class="field" /></label>
         </fieldset>
         <div class="flex gap-2">
@@ -278,12 +279,12 @@
       </form>
 
       <!-- Form đổi KTV inline -->
-      <form v-if="reassignPetTarget?.maChiTietDon === pet.maChiTietDon" data-testid="reassign-form" class="space-y-3 rounded-xl border border-app-border bg-app-subtle p-4" @submit.prevent="submitReassign">
+      <form v-if="reassignPetTarget?.maChiTietDon === pet.maChiTietDon" data-testid="reassign-form" class="space-y-3 border-t border-app-border pt-4" @submit.prevent="submitReassign">
         <h4>Phân công lại KTV cho {{ pet.tenThuCung }}</h4>
-        <fieldset :disabled="locked || loading" class="grid gap-3 sm:grid-cols-2">
+        <fieldset :disabled="locked || loading" class="form-grid">
           <label class="label">Ca thao tác *<select v-model.number="maCa" class="field" required @change="loadEmployees"><option value="">Chọn ca</option><option v-for="shift in shifts" :key="shift.maCa" :value="shift.maCa">{{ shift.tenCa }}</option></select></label>
           <AssigneeSelect v-model="reassignForm.maNhanVien" :candidates="employees" :shift="selectedShift" :loading="loading" label="Nhân viên mới" test-id="reassign-employee" />
-          <label class="label sm:col-span-2">Lý do *<input v-model="reassignForm.lyDo" data-testid="reassign-reason" class="field" maxlength="1000" required /></label>
+          <label class="label form-wide">Lý do *<input v-model="reassignForm.lyDo" data-testid="reassign-reason" class="field" maxlength="1000" required /></label>
         </fieldset>
         <div class="flex gap-2">
           <button type="submit" class="btn-primary" :disabled="busy || loading">{{ reassignUncertain ? 'Thử lại đổi KTV' : 'Xác nhận đổi KTV' }}</button>
@@ -292,7 +293,7 @@
       </form>
 
       <!-- Form thêm dịch vụ phát sinh inline -->
-      <form v-if="extraPetTarget?.maChiTietDon === pet.maChiTietDon" data-testid="extra-service-form" class="space-y-3 rounded-xl border border-app-border bg-app-subtle p-4" @submit.prevent="submitExtra">
+      <form v-if="extraPetTarget?.maChiTietDon === pet.maChiTietDon" data-testid="extra-service-form" class="space-y-3 border-t border-app-border pt-4" @submit.prevent="submitExtra">
         <h4>Thêm dịch vụ phát sinh cho {{ pet.tenThuCung }}</h4>
         <div v-if="extraComboDuplicateWarning" data-testid="extra-combo-warning" role="alert" class="rounded-xl border border-amber-200 bg-pastel-amber px-3 py-2 text-xs font-semibold text-amber-900 space-y-2">
           <p>{{ extraComboDuplicateWarning }}</p>
@@ -304,7 +305,7 @@
         <p v-else-if="petHasCombo" data-testid="extra-combo-hint" class="rounded-xl border border-amber-200 bg-pastel-amber px-3 py-2 text-xs font-medium text-amber-900">
           Thú cưng đang có Combo: hãy xác nhận kỹ trước khi thêm dịch vụ phát sinh riêng.
         </p>
-        <fieldset :disabled="locked" class="grid gap-3 sm:grid-cols-2">
+        <fieldset :disabled="locked" class="form-grid">
           <label class="label">Dịch vụ lẻ<select v-model="extraForm.maDichVu" data-testid="extra-service" class="field" @change="onExtraServiceChange"><option value="">Không chọn</option><option v-for="s in catalogServices" :key="s.id" :value="s.id">{{ s.tenDichVu }}</option></select></label>
           <label class="label">Hoặc Combo<select v-model="extraForm.maCombo" data-testid="extra-combo" class="field" @change="onExtraComboChange"><option value="">Không chọn</option><option v-for="c in catalogCombos" :key="c.id" :value="c.id">{{ c.tenCombo }}</option></select></label>
           <label class="label">Khung giờ thực hiện *<select v-model.number="extraForm.maKhungGio" data-testid="extra-slot" class="field" required><option value="">Chọn ca</option><option v-for="s in extraShifts" :key="s.maCa" :value="s.maKhungGio" :disabled="!s.maKhungGio">{{ s.tenCa }}</option></select></label>
@@ -317,7 +318,7 @@
       </form>
 
       <!-- Form tiếp nhận inline -->
-      <form v-if="intakePet?.maChiTietDon === pet.maChiTietDon" data-testid="checkin-form" class="space-y-4 rounded-xl border border-primary-200 bg-app-subtle p-4" novalidate :aria-busy="busy || loading" @submit.prevent="checkIn">
+      <form v-if="intakePet?.maChiTietDon === pet.maChiTietDon" data-testid="checkin-form" class="space-y-4 border-t border-app-border pt-4" novalidate :aria-busy="busy || loading" @submit.prevent="checkIn">
         <h4>Tiếp nhận {{ pet.tenThuCung }}</h4>
         <div class="flex gap-2">
           <button type="button" class="btn" :disabled="locked || loading" @click="loadReferences">Tải lại ca và danh mục</button>
@@ -325,7 +326,7 @@
         </div>
         <p v-if="loading" role="status">Đang tải dữ liệu tiếp nhận…</p>
         <p v-if="!loading && !shifts.length" role="status">Không có ca thao tác hiện tại. Chưa thể tiếp nhận bình thường.</p>
-        <fieldset :disabled="locked || loading" class="grid gap-4 sm:grid-cols-2">
+        <fieldset :disabled="locked || loading" class="form-grid">
           <legend>Thông tin thực tế, do người tiếp nhận xác nhận</legend>
           <label class="label">Ca thao tác hiện tại *<select v-model.number="maCa" class="field" required @change="loadEmployees"><option value="">Chọn ca</option><option v-for="shift in shifts" :key="shift.maCa" :value="shift.maCa">{{ shift.tenCa }}</option></select></label>
           <AssigneeSelect v-model="form.maNhanVien" :candidates="employees" :shift="selectedShift" :loading="loading" label="Nhân viên phụ trách" test-id="employee" />
@@ -335,9 +336,9 @@
           <label class="label">Quyết định giá *<select v-model="form.quyetDinhGia" data-testid="price" class="field" required><option value="">Chọn sau khi trao đổi với khách</option><option value="SIZE_THUC_TE">Tính theo size thực tế</option><option value="THU_GON">Thu gọn dịch vụ</option></select></label>
           <label v-if="form.quyetDinhGia === 'THU_GON'" class="label">Nội dung thu gọn *<textarea v-model="form.noiDungThuGon" class="field" required maxlength="1000" /></label>
           <label class="label">Ảnh tiếp nhận *<input data-testid="intake-photo" type="file" accept="image/jpeg,image/png,image/webp" required @change="setPhoto" /></label>
-          <label class="label">Mã hồ sơ tiêm chủng (nếu có)<input v-model.number="form.maHoSoTiemChung" class="field" type="number" min="1" /></label>
+          <label class="label">Mã hồ sơ tiêm (nếu có)<input v-model.number="form.maHoSoTiemChung" class="field" type="number" min="1" /></label>
           <label class="flex items-start gap-2"><input v-model="form.xacNhanGiayHopLe" data-testid="vaccine-valid" type="checkbox" />Đã kiểm tra giấy tiêm chủng hợp lệ</label>
-          <label v-if="form.xacNhanGiayHopLe" class="label sm:col-span-2">Lý do xác minh giấy tiêm (bắt buộc nếu giấy thiếu hạn)<textarea v-model="form.lyDoXacMinh" data-testid="vaccine-verify-reason" class="field" rows="2" maxlength="1000" placeholder="Ghi rõ khi giấy tiêm thiếu ngày hết hạn..." /></label>
+          <label v-if="form.xacNhanGiayHopLe" class="label form-wide">Lý do xác minh giấy tiêm (bắt buộc nếu giấy thiếu hạn)<textarea v-model="form.lyDoXacMinh" data-testid="vaccine-verify-reason" class="field" rows="2" maxlength="1000" placeholder="Ghi rõ khi giấy tiêm thiếu ngày hết hạn..." /></label>
           <label class="flex items-start gap-2"><input v-model="form.xacNhanKhach" data-testid="consent" type="checkbox" required />Khách đã đồng thuận với dịch vụ và quyết định giá</label>
         </fieldset>
         <button type="submit" class="btn-primary" :disabled="busy || loading || reviewUncertain">{{ intakeUncertain ? 'Thử lại yêu cầu tiếp nhận' : 'Xác nhận tiếp nhận' }}</button>
@@ -353,7 +354,7 @@
       v-if="canReschedule || canCancelConfirmed"
       data-testid="detail-more"
       :open="rescheduleUncertain || cancelUncertain"
-      class="rounded-2xl border border-app-border bg-app-surface p-4"
+      class="booking-more rounded-2xl border border-app-border bg-app-surface p-4"
     >
       <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-bold text-stone-800">
         <span>Thao tác khác</span>
@@ -362,7 +363,7 @@
       <div class="mt-3 space-y-4">
         <form v-if="canReschedule" data-testid="reschedule-form" class="space-y-3 rounded-xl border border-app-border bg-app-subtle p-4" @submit.prevent="reschedule">
           <h3>Dời lịch hẹn</h3>
-          <fieldset :disabled="locked" class="grid gap-3 sm:grid-cols-2">
+          <fieldset :disabled="locked" class="form-grid">
             <label class="label">Ngày nhận mới *<input v-model="rescheduleForm.ngay" data-testid="reschedule-date" class="field" type="date" required @change="loadRescheduleShifts" /></label>
             <label class="label">Ca mới *<select v-model.number="rescheduleForm.maKhungGio" data-testid="reschedule-slot" class="field" required><option value="">Chọn ca</option><option v-for="s in rescheduleShifts" :key="s.maCa" :value="s.maKhungGio" :disabled="!s.moNhanKhach || !s.maKhungGio">{{ s.tenCa }} · {{ s.gioBatDau }}–{{ s.gioKetThuc }}</option></select></label>
             <label class="label">Ngày trả mới *<input v-model="rescheduleForm.ngayTra" data-testid="reschedule-checkout" class="field" type="date" required /></label>
@@ -1300,3 +1301,44 @@ async function review(decision) {
 
 defineExpose({ locked });
 </script>
+
+<style scoped>
+.booking-facts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr));
+}
+
+/* Biểu mẫu chia cột theo bề rộng khung, không theo bề rộng màn hình. */
+.booking-detail :deep(.panel),
+.booking-more {
+  container-type: inline-size;
+}
+
+.booking-detail :deep(.panel) {
+  padding: 1rem;
+  box-shadow: none;
+}
+
+.booking-detail :deep(.form-grid) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem 0.875rem;
+}
+
+.booking-detail :deep(.form-grid > *) {
+  min-width: 0;
+}
+
+.booking-detail :deep(.form-grid > legend) {
+  margin-bottom: 0.625rem;
+}
+
+@container (min-width: 400px) {
+  .booking-detail :deep(.form-grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .booking-detail :deep(.form-wide) {
+    grid-column: 1 / -1;
+  }
+}
+</style>

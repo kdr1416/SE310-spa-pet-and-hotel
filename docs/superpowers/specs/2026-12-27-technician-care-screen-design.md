@@ -150,8 +150,8 @@ Cả trang chỉ mở một form một lúc.
 
 - Luôn là bước: từng phần của combo, và dịch vụ phát sinh.
 - Dịch vụ lẻ bình thường: chỉ thành bước khi bé ở Hotel hoặc có từ hai buổi. Bé một buổi thì máy chủ tự hoàn tất khi báo xong, không bắt KTV tích thêm.
-- Buổi của ngày sau: hiện mờ, ghi ngày, chưa tích được.
-- Chỉ tích được khi bé đang làm. Dưới danh sách có dòng "Tích rồi không bỏ được."
+- Buổi của ngày sau: hiện mờ, chưa tích được, ghi "tích được từ 30/12".
+- Chỉ tích được khi bé đang làm. Dưới danh sách có dòng "Tích rồi không bỏ được." khi còn bước tích được.
 
 ### 6.5. Khi chưa báo xong được
 
@@ -171,6 +171,7 @@ Trường hợp giao diện không biết trước, máy chủ từ chối thì 
 Nội dung:
 
 - Bé, chủ và 4 số cuối điện thoại, dịch vụ theo từng buổi, phòng, ngày trả, tình trạng lông, dị ứng, sức khỏe, chăm sóc riêng kèm ghi chú thuốc.
+- Mỗi dịch vụ hiện một lần, không có ô tích. Buổi của ngày sau ghi "Đến ngày mới tích được". Bé đang lưu trú không có nút **Báo xong** ở đây.
 - Dị ứng trống: "Chưa ghi nhận". Nếu người xem **không phải** người phụ trách: "Chỉ người phụ trách xem được". Sức khỏe và ghi chú thuốc cũng vậy.
 - Nhật ký: giờ, nội dung, ảnh. Nhật ký đón sớm vẫn có nhãn "Bằng chứng đón sớm".
 - Ghi thêm: ghi chú tối đa 2000 ký tự, ảnh tùy chọn, phải có ít nhất một thứ.
